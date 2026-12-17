@@ -18,7 +18,12 @@ test("one shared dependency, two independent services, only one CDN",()=>{
     assert.ok(bot.y>app.y && db.x<app.x && db.y>app.y && db.y<bot.y);
     assert.ok(frames[0].x+frames[0].width<cdn.x);
     assert.ok(frames[0].x+frames[0].width>app.x+nodeWidth);
-    assert.ok(canvas<=width+.01);
+    if (width < 400) {
+      assert.ok(nodeWidth >= 152 && canvas > width);
+      assert.ok(cdn.x + nodeWidth <= canvas);
+    } else {
+      assert.ok(canvas<=width+.01);
+    }
   }
 });
 

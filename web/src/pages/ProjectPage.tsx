@@ -21,7 +21,6 @@ type Tab = "board" | "resources" | "collectors" | "tasks" | "alerts" | "memory" 
 const SIZES: Widget["size"][] = ["sm", "md", "lg", "xl"];
 
 function ProjectOverview({ d, onTab }: { d: ProjectDetail; onTab: (tab: Tab) => void }) {
-  const [expanded, setExpanded] = useState(false);
   const { resources, collectors, tasks24h, openAlerts, lastActivity } = d.summary;
   const healthy = collectors.filter(c => c.status === "ok").length;
   const facts: [Tab, string, string | number][] = [
@@ -32,11 +31,7 @@ function ProjectOverview({ d, onTab }: { d: ProjectDetail; onTab: (tab: Tab) => 
   ];
   return (
     <div className="project-overview">
-      <section className="panel architecture" data-expanded={expanded}>
-        <button className="phone-architecture" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
-          <Network size={16}/>项目架构
-          <span>{expanded ? "收起" : "展开"}</span><ChevronDown size={15}/>
-        </button>
+      <section className="panel architecture">
         <div className="dash-title">
           <h2><Network />项目架构</h2>
           <button onClick={() => onTab("resources")}>链路与资源 <ChevronRight size={14} /></button>

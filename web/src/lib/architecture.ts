@@ -76,7 +76,9 @@ export function layoutGraph({nodes,edges}: Graph, width: number, diskCount=0, on
   const hostIds = [...new Set([...nodes.values()].map(hostOf).filter((id):id is string=>!!id))];
   const gutter=hostIds.length ? width<550 ? 6 : 11 : 1;
   width-=gutter*2;
-  const nodeWidth = Math.min(230,Math.max(width < 540 && count > 3 ? 126 : 81,(width-(count-1)*gap)/count));
+  // Let narrow diagrams scroll instead of compressing resource cards to fit.
+  const minNodeWidth = width < 760 ? 152 : 81;
+  const nodeWidth = Math.min(230,Math.max(minNodeWidth,(width-(count-1)*gap)/count));
   const small = nodeWidth<140;
   const hasUsage=[...nodes.values()].some(r=>r.container||r.kind==="database");
   const nodeHeight = hasUsage ? small ? 146 : 126 : small ? 100 : 86;
