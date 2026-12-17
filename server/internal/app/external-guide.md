@@ -86,7 +86,8 @@ ph_upsert_widget {"project_id":"<项目ID>","title":"分区请求和目标","typ
 
 - 项目组件 pinned=true 时可以给首页项目行单独写 view.miniCode，使用同样的 Widget 和 ctx，推荐高度 72 像素。省略时保留精简数值卡。不要把完整项目大图塞进手机首页的小卡片。
 - 项目面板的重点图用 chart 的 config.featured=true。要替换由架构自动生成的流量图，配置另一个 chart 并设置 config.placement="traffic"。移除该位置标记或删除这个替代组件就会恢复自动流量图。保留架构上的流量指标，避免丢失默认配置。
-- 首页默认用量柱显示分时增量，左轴按项目堆叠，右轴蓝线来自原始采样的合计，累计模式按计数器的归零规则处理。各项目的首次累计读数可能包含接入前用量，柱图不把它全部计入接入时段。ctx.usage.trend 是这条蓝线，ctx.usage.total 仅为各时段的柱高。单位或数量级差异大时可用自绘 SVG 分开刻度。
+- 首页首张用量图可设 config.usageLayout="projects"。config.kind="area" 绘制带渐变的项目曲线，"line" 绘制普通折线。每个项目一条线，点图例可单独查看，再点恢复。每个 series 填 project、metric 和 counter，用 factor 统一单位，保留同项目下不重复的各来源，例如前端与后端。日累计按北京时间跨日重置。下方排行按时段内新增用量计算。维护现有图请保留 usageLayout。逐序列 kind 或 view.code 会覆盖内置布局。
+- config.usageLayout="stacked" 或省略时，首页用量柱显示分时增量，左轴按项目堆叠，右轴蓝线来自原始采样的合计，累计模式按计数器的归零规则处理。各项目的首次累计读数可能包含接入前用量，柱图不把它全部计入接入时段。ctx.usage.trend 是这条蓝线，ctx.usage.total 仅为各时段的柱高。单位或数量级差异大时可用自绘 SVG 分开刻度。
 - ctx.lines 为数组。ctx.widget.series 为原始序列，ctx.widget.inputs 为附加序列，ctx.metric(name) 和 ctx.series(name) 按指标名取值。ctx.theme.series 是主题色数组，另有 text、muted、panel、ok、warn、down。可以写任意 React 元素、内联样式和 svg，不能导入第三方库或直接联网。先由采集器取得数据。代码由浏览器在独立 iframe 编译运行，服务端只保存源码、解析数据。避免无限循环或大规模 DOM，注意手机端文字换行和可触控区域。
 - 使用模拟数据只能确认界面。交付前检查实际样本的时间和单位、电脑和手机宽度、暗色和亮色。能打开本实例时，在「设置 → 看板组件」或项目的组件菜单中预览，检查图形和错误提示。
 

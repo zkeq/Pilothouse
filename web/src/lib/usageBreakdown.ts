@@ -32,7 +32,7 @@ export function sum(values: Amount[]): Amount {
 // Use the original chart samples, independent of the coarser per-project bars.
 // Collectors run at different times. A daily counter contributes its latest
 // reading only within its Beijing day. Interval data must never carry over.
-export function totalTrend(lines: UsageSeries[], data: Breakdown, minutes?: number): Reading[] {
+export function totalTrend(lines: UsageSeries[], data: Pick<Breakdown, "from" | "to">, minutes?: number): Reading[] {
   const step = (minutes || 0) * 60;
   const start = step ? data.from - data.from % step : data.from;
   const events = lines.flatMap(({points, counter}, id) =>
@@ -60,6 +60,24 @@ export function totalTrend(lines: UsageSeries[], data: Breakdown, minutes?: numb
     else points.push({ t, v: total });
   }
   return points;
+}
+
+// Keep the configured order (and colors) when projects change rank. Use the
+// original window, not the calendar-day boundary used for the ranking buckets.
+export function projectTrends(lines: (UsageSeries & {project: string; color?: string})[],
+  window: Pick<Breakdown, "from" | "to">, minutes?: number) {
+  const byProject = new Map<string, typeof lines>();
+  for (const line of lines) {
+    const group = byProject.get(line.project);
+    if (group) group.push(line);
+    else byProject.set(line.project, [line]);
+  }
+  return Array.from(byProject, ([project, group]) => ({
+    project,
+    counter: group.every(s => s.counter === "daily") ? "daily" : undefined,
+    color: group.find(s => s.color)?.color,
+    points: totalTrend(group, window, minutes),
+  }));
 }
 
 // Group by the project reference. Labels are free text and can recur across projects.

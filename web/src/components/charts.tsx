@@ -77,6 +77,7 @@ function chartNumber(value: number, decimals?: number) {
 
 export interface ChartSeries {
   label: string;
+  counter?: string;
   color?: string;
   kind?: "line" | "bar" | "area";
   stack?: string;
@@ -104,6 +105,9 @@ export function TimeChart({
   timeLabel,
   tooltipTime,
   showAxisUnit,
+  formatValue,
+  showLegend = true,
+  asOf = false,
   bucketMinutes,
 }: {
   series: ChartSeries[];
@@ -116,6 +120,9 @@ export function TimeChart({
   timeLabel?: (ts: number) => string;
   tooltipTime?: (ts: number) => string;
   showAxisUnit?: boolean;
+  formatValue?: (v: number) => string;
+  showLegend?: boolean;
+  asOf?: boolean;
   bucketMinutes?: number;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
@@ -149,8 +156,8 @@ export function TimeChart({
     const ticks = niceTicks(vmin, vmax * 1.02 || 1, width < 480 ? 3 : 5);
     const yMin = ticks[0];
     const yMax = ticks[ticks.length - 1];
-    const padL = Math.max(width < 400 ? 38 : 45, ...ticks.map(t =>
-      Math.ceil((chartNumber(t).length + (showAxisUnit ? unit.length + 1 : 0)) * 6.5) + 10));
+    const tickLabels = ticks.map(t => formatValue?.(t) ?? chartNumber(t) + (showAxisUnit ? " " + unit : ""));
+    const padL = Math.max(width < 400 ? 38 : 45, ...tickLabels.map(label => Math.ceil(label.length * 6.5) + 10));
     const padR = 9;
     const padT = 8;
     const padB = 22;
@@ -158,8 +165,8 @@ export function TimeChart({
     const ih = height - padT - padB;
     const x = (t: number) => padL + ((t - t0) / (t1 - t0 || 1)) * iw;
     const y = (v: number) => padT + ih - ((v - yMin) / (yMax - yMin || 1)) * ih;
-    return { t0, t1, ticks, x, y, padL, padT, iw, ih, yMin };
-  }, [samples, width, height, from, to, showAxisUnit, unit]);
+    return { t0, t1, ticks, tickLabels, x, y, padL, padT, iw, ih, yMin };
+  }, [samples, width, height, from, to, showAxisUnit, unit, formatValue]);
 
   const fmt = (v: number) => chartNumber(v, decimals);
   const span = geo ? geo.t1 - geo.t0 : 0;
@@ -187,7 +194,7 @@ export function TimeChart({
     let best = 0;
     let bd = Infinity;
     // Independent counters can have different missing intervals.
-    const points = bucketMinutes || bars.length ? samples : base;
+    const points = asOf || bucketMinutes || bars.length ? samples : base;
     points.forEach((p) => {
       const d = Math.abs(geo.x(p.t) - px);
       if (d < bd) {
@@ -208,16 +215,26 @@ export function TimeChart({
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [hover === null]);
   const hoverT = hover !== null && geo && hover>=geo.t0 && hover<=geo.t1 && samples.some(p=>p.t===hover) ? hover : undefined;
-  const nearest = (pts: Point[], t: number) => {
+  const readingAt = ({points: pts, counter}: ChartSeries, t: number) => {
+    if (asOf && !bucketMinutes) {
+      // Independently sampled projects may have started at different times.
+      const midnight = Math.floor((t + 28800) / 86400) * 86400 - 28800;
+      for (let i = pts.length - 1; i >= 0; i--) {
+        if (pts[i].t > t) continue;
+        if (counter === "daily" && pts[i].t < midnight) return undefined;
+        return pts[i];
+      }
+      return undefined;
+    }
     let best = pts[0];
     for (const p of pts) if (Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
-    return best;
+    return bucketMinutes && best.t !== t ? undefined : best;
   };
 
   return (
     <div className="chart-wrap" ref={ref} onBlur={() => setHover(null)} tabIndex={-1} style={{ minHeight: height }}>
       {live.length>0 && live.every(s=>s.points.length===1) && <small className="muted" style={{display:"block",marginBottom:6}}>首个采样点 · 下次采集后显示趋势线</small>}
-      {live.length > 1 && (
+      {showLegend && live.length > 1 && (
         <div className="legend">
           {live.map((s, i) => (
             <span key={s.label}>
@@ -247,11 +264,11 @@ export function TimeChart({
               </linearGradient>
             ))}
           </defs>
-          {geo.ticks.map((t) => (
+          {geo.ticks.map((t, i) => (
             <g key={t}>
               <line x1={geo.padL} x2={geo.padL + geo.iw} y1={geo.y(t)} y2={geo.y(t)} stroke="var(--line)" strokeDasharray={t === geo.yMin ? undefined : "2 4"} />
               <text x={geo.padL - 8} y={geo.y(t) + 4} textAnchor="end" fontSize="10.5" fill="var(--muted)" fontFamily="var(--font-mono)">
-                {chartNumber(t)}{showAxisUnit ? " " + unit : ""}
+                {geo.tickLabels[i]}
               </text>
             </g>
           ))}
@@ -292,8 +309,8 @@ export function TimeChart({
               <line x1={geo.x(hoverT)} x2={geo.x(hoverT)} y1={geo.padT} y2={geo.padT + geo.ih} stroke="var(--text-2)" strokeOpacity="0.45" />
               {live.map((s, i) => {
                   if ((s.kind ?? kind) === "bar") return null;
-                  const p = nearest(s.points, hoverT);
-                  if (bucketMinutes && p.t !== hoverT) return null;
+                  const p = readingAt(s, hoverT);
+                  if (!p) return null;
                   return <circle key={i} cx={geo.x(p.t)} cy={geo.y(p.v)} r={4} fill={s.color ?? SERIES[i % SERIES.length]} stroke="var(--panel)" strokeWidth="2" />;
                 })}
             </g>
@@ -306,7 +323,7 @@ export function TimeChart({
             {(tooltipTime ?? intervalTime)(hoverT)}
           </div>
           {live.map((s, i) => {
-            const p = nearest(s.points, hoverT);
+            const p = readingAt(s, hoverT);
             return (
               <div className="tip-row" key={s.label}>
                 <span className="row" style={{ gap: 6 }}>
@@ -314,7 +331,7 @@ export function TimeChart({
                   <span className="text2">{s.label}</span>
                 </span>
                 <span className="mono tnum">
-                  {bucketMinutes && p.t !== hoverT ? "—" : <>{fmt(p.v)}
+                  {!p ? "—" : formatValue ? formatValue(p.v) : <>{fmt(p.v)}
                   {unit && <span className="muted"> {unit}</span>}</>}
                 </span>
               </div>

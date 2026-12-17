@@ -1,14 +1,14 @@
 import { useId, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, ChartColumnStacked, ChevronDown, ChevronRight, X } from "lucide-react";
-import { smoothPath } from "./charts";
+import { ArrowUpRight, ChartColumnStacked, ChartSpline, ChevronDown, ChevronRight, X } from "lucide-react";
+import { SERIES, smoothPath, TimeChart } from "./charts";
 import { WidgetBody } from "./Widget";
 import { api } from "../lib/api";
 import { boardRange, rangeHours, type BoardRange } from "../lib/boardRange";
-import { relTime } from "../lib/format";
+import { relTime, usageCurveLabel } from "../lib/format";
 import type { Overview, Point, Widget } from "../lib/types";
-import { bucketLabels, groupUsage, sum, totalTrend, usageAmount, usageShare, type Breakdown, type UsageGroup } from "../lib/usageBreakdown";
+import { bucketLabels, groupUsage, projectTrends, sum, totalTrend, usageAmount, usageShare, type Breakdown, type UsageGroup } from "../lib/usageBreakdown";
 import "./usage-trend.css";
 
 const previewCount = 3;
@@ -34,7 +34,8 @@ export function UsageTrend({chart, projects}: {chart: Widget; projects: Overview
   const groups = useMemo(() => data ? groupUsage(data.sources,
     new Map(projects.map(({project}) => [project.id,project.name]))) : [], [data, projects]);
   const minutes = chartData?.usageBucketMinutes;
-  const line = useMemo(() => data ? totalTrend(chartData?.series ?? [],data,minutes) : [], [data,chartData,minutes]);
+  const perProject = chart.config.usageLayout === "projects" && !chart.config.view?.code;
+  const line = useMemo(() => data && !perProject ? totalTrend(chartData?.series ?? [],data,minutes) : [], [data,chartData,minutes,perProject]);
   const daily = chartData?.series?.some((s: {counter?: string}) => s.counter === "daily" || !s.counter);
   const lineLabel = minutes ? minutes + " 分钟合计" : chartData?.usageCurve !== "cumulative"
     ? "分时合计" : daily ? "当日累计" : "累计总量";
@@ -42,15 +43,46 @@ export function UsageTrend({chart, projects}: {chart: Widget; projects: Overview
 
   return <section className="panel trend usage-trend">
     <div className="dash-title">
-      <h2><ChartColumnStacked />{chart.title}</h2>
+      <h2>{perProject ? <ChartSpline /> : <ChartColumnStacked />}{chart.title}
+        {perProject && chartData?.usageCurve && <small className="curve-mode">{usageCurveLabel(chartData.usageCurve,minutes)}</small>}
+      </h2>
       <div className="period" role="group" aria-label="用量时间范围">
         {options.map(p => <button key={p} aria-pressed={range === p} onClick={() => setRange(p)}>{p.replace("d", " 天")}</button>)}
       </div>
     </div>
     {chartData && chart.config.view?.code ? <div className="usage-view" style={{height:chart.config.view.height,overflow:"auto"}}><WidgetBody w={{...chart,data:chartData}}/></div>
+      : perProject && chartData && groups.length ? <ProjectUsage chart={{...chart,data:chartData}} groups={groups} />
       : data && groups.length ? <StackedUsage key={range} line={line} lineLabel={lineLabel} height={chart.config.view?.height} data={data} groups={groups} unit={chart.config.unit ?? ""} />
       : <div className="usage-empty" role="status">{query.isError ? <>用量加载失败 <button onClick={() => query.refetch()}>重试</button></> : "正在加载用量…"}</div>}
   </section>;
+}
+
+function ProjectUsage({chart: {config, data}, groups}: {chart: Widget; groups: UsageGroup[]}) {
+  const [focus, setFocus] = useState("");
+  const unit = config.unit ?? "";
+  const trends = useMemo(() => projectTrends(data.series ?? [], {from:data.from, to:data.to}, data.usageBucketMinutes), [data]);
+  const palette = [...SERIES, "var(--stack-8)", "var(--stack-9)"];
+  const colors = new Map(trends.map(({project, color}, i) =>
+    [project, color ?? palette[i] ?? `hsl(${(i * 137.5) % 360} 65% 55%)`]));
+  const ranked = groups.map(g => ({...g, color:colors.get(g.id) ?? g.color}));
+  const names = new Map(ranked.map(g => [g.id, g.name]));
+  const series = trends.map(s => ({...s, label:names.get(s.project) ?? s.project, color:colors.get(s.project)}));
+  const single = series.find(s => s.project === focus);
+  return <div className="project-usage" onKeyDown={e => {if (e.key === "Escape") setFocus("");}}>
+    <div className="legend" role="group" aria-label="选择项目单独查看，再次选择恢复全部">
+      {series.map(s => <button key={s.project} aria-pressed={single === s}
+        title={single === s ? "显示全部项目" : "单独查看 " + s.label}
+        onClick={() => setFocus(single === s ? "" : s.project)}>
+        <i style={{background:s.color}} />{s.label}
+      </button>)}
+    </div>
+    <TimeChart key={focus} series={single ? [single] : series} showLegend={false} asOf
+      from={data.from} to={data.to} unit={unit} showAxisUnit decimals={config.decimals}
+      formatValue={/^(B|KB|MB|GB|TB|PB)$/.test(unit) ? v => usageAmount(v, unit) : undefined}
+      kind={config.kind === "line" ? "line" : "area"} height={config.view?.height ?? 213} bucketMinutes={data.usageBucketMinutes} />
+    <div className="usage-caption">时段内新增用量{data.breakdown.updatedAt > 0 && <time>{relTime(data.breakdown.updatedAt)}更新</time>}</div>
+    <UsageRanking ranked={ranked} selected={null} unit={unit} total={sum(groups.map(g => g.total))} />
+  </div>;
 }
 
 function ticksFor(peak: number) {
@@ -68,8 +100,6 @@ function StackedUsage({data,groups,unit,height,line,lineLabel}: UsageProps) {
   const [hover, setHover] = useState<number | null>(null);
   const [pinned, setPinned] = useState<number | null>(null);
   const [highlight, setHighlight] = useState("");
-  const [expanded, setExpanded] = useState(false);
-  const [open, setOpen] = useState<string[]>([]);
   const totals = groups[0].values.map((_, i) => sum(groups.map(g => g.values[i])));
   const labels = totals.map((_,i) => bucketLabels(data,i));
   const tick = ticksFor(Math.max(...totals.map(t => t ?? 0)));
@@ -97,7 +127,6 @@ function StackedUsage({data,groups,unit,height,line,lineLabel}: UsageProps) {
     .sort((a,b) => byAmount(a.values[detail], b.values[detail]));
   const step = data.step === 86400 ? "每天" : data.step === 3600 ? "每小时" : "每 " + data.step/60 + " 分钟";
   const last = totals.length - 1;
-  const toggle = (id: string) => setOpen(prev => prev.includes(id) ? prev.filter(k => k !== id) : [...prev, id]);
 
   return <div onKeyDown={e => { if(e.key === "Escape") {setHover(null); setPinned(null);} }}>
     <div className="usage-info">
@@ -155,6 +184,19 @@ function StackedUsage({data,groups,unit,height,line,lineLabel}: UsageProps) {
         {tip.length > previewCount && <div><span>其他 {tip.length-previewCount} 个项目</span><b>{amount(sum(tip.slice(previewCount).map(g=>g.values[detail])))}</b></div>}
       </div>}
     </div>
+    <UsageRanking ranked={ranked} selected={selected} unit={unit} total={total} setHighlight={setHighlight} />
+  </div>;
+}
+
+function UsageRanking({ranked,selected,unit,total,setHighlight}: {
+  ranked: UsageGroup[]; selected: number | null; unit: string; total: number | null; setHighlight?: (id:string) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [open, setOpen] = useState<string[]>([]);
+  const toggle = (id: string) => setOpen(prev => prev.includes(id) ? prev.filter(k => k !== id) : [...prev, id]);
+  const amount = (v: number | null) => usageAmount(v, unit);
+  const value = (g: UsageGroup) => selected === null ? g.total : g.values[selected];
+  return <>
     <div className="usage-list" aria-label="项目用量排行">
       {(expanded ? ranked : ranked.slice(0,previewCount)).map(g => {
         const multi = g.sources.length > 1;
@@ -164,8 +206,8 @@ function StackedUsage({data,groups,unit,height,line,lineLabel}: UsageProps) {
           <i style={{background:g.color}}/><span title={g.name}>{g.name}</span>
           <b>{amount(value(g))}</b><small>{usageShare(value(g),total)}</small>
         </>;
-        return <div key={g.id} onMouseEnter={() => setHighlight(g.id)} onMouseLeave={() => setHighlight("")}
-          onFocus={() => setHighlight(g.id)} onBlur={() => setHighlight("")}>
+        return <div key={g.id} onMouseEnter={() => setHighlight?.(g.id)} onMouseLeave={() => setHighlight?.("")}
+          onFocus={() => setHighlight?.(g.id)} onBlur={() => setHighlight?.("")}>
           {multi ? <button className="usage-row" aria-expanded={show} onClick={() => toggle(g.id)}>{content}</button>
             : <Link className="usage-row" to={"/projects/"+g.id}>{content}</Link>}
           {multi && show && g.sources.map(s => {
@@ -177,8 +219,8 @@ function StackedUsage({data,groups,unit,height,line,lineLabel}: UsageProps) {
         </div>;
       })}
     </div>
-    {groups.length > previewCount && <button className="usage-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      {expanded ? "收起" : "查看全部 " + groups.length + " 个项目"}<ChevronDown size={14}/>
+    {ranked.length > previewCount && <button className="usage-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      {expanded ? "收起" : "查看全部 " + ranked.length + " 个项目"}<ChevronDown size={14}/>
     </button>}
-  </div>;
+  </>;
 }

@@ -379,7 +379,7 @@ function overviewBoard(period: BoardRange = "24h") {
     return {project,metric,label,values};
   });
   return [
-    w("o1", "", "全部项目访问趋势", "chart", "xl", false, 0, { kind: "area", unit: "次" }, {
+    w("o1", "", "项目访问趋势", "chart", "xl", false, 0, { kind: "area", usageLayout: "projects", unit: "次" }, {
       usageCurve:demoCurve, usageBucketMinutes:demoCurve==="interval"?demoBucketMinutes:undefined,
       series: sources.map(({project,metric,label}) => {
         const raw = M[project][metric].filter(p=>p.t<=to).map(p=>({t:p.t,v:Math.round(p.v)}));

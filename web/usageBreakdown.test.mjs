@@ -1,9 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bucketLabels, groupUsage, sum, totalTrend, usageAmount, usageShare } from "./src/lib/usageBreakdown.ts";
+import { bucketLabels, groupUsage, projectTrends, sum, totalTrend, usageAmount, usageShare } from "./src/lib/usageBreakdown.ts";
 
 const midnight = Date.parse("2026-12-17T00:00:00+08:00") / 1000;
 const data = {from:midnight-3600,to:midnight+3600,step:3600};
+
+test("one trend per project merges only its sources, respects counters and preserves order", () => {
+  const lines = [
+    {project:"blog", counter:"daily", points:[{t:midnight-120,v:1},{t:midnight+50,v:2}]},
+    {project:"docs", counter:"daily", points:[{t:midnight-60,v:99}]},
+    {project:"blog", counter:"daily", color:"orange", points:[{t:midnight-60,v:5},{t:midnight+80,v:3}]},
+  ];
+  const series = projectTrends(lines,data);
+  assert.deepEqual(series.map(s=>s.project),["blog","docs"]);
+  assert.equal(series[0].color,"orange");
+  assert.deepEqual(series[0].points.map(p=>p.v),[1,6,2,5]);
+  assert.deepEqual(series[1].points,lines[1].points);
+  assert.deepEqual(projectTrends(lines,data,5)[0].points.map(p=>p.v),[6,5]);
+});
 
 test("group sources by project id and preserve missing observations", () => {
   const sources = [
