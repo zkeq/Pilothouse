@@ -1,0 +1,543 @@
+// In-browser mock of the Pilothouse API. Used by "演示数据" mode so the UI can
+// be explored without a server. Data is generated deterministically per load.
+import type { StreamEvent } from "./api";
+
+const now = () => Math.floor(Date.now() / 1000);
+const iso = (secAgo: number) => new Date(Date.now() - secAgo * 1000).toISOString();
+
+let seed = 7;
+function rnd() {
+  seed = (seed * 16807) % 2147483647;
+  return (seed - 1) / 2147483646;
+}
+
+/** Generates a 24h (or longer) series sampled every `step` seconds with a daily wave. */
+function series(base: number, amp: number, noise: number, hours = 24, step = 300, opts: { floor?: number; trend?: number } = {}) {
+  const pts: { t: number; v: number }[] = [];
+  const end = now() - (now() % step);
+  const n = Math.floor((hours * 3600) / step);
+  for (let i = n; i >= 0; i--) {
+    const t = end - i * step;
+    const hour = new Date(t * 1000).getHours() + new Date(t * 1000).getMinutes() / 60;
+    const wave = Math.sin(((hour - 8) / 24) * Math.PI * 2);
+    let v = base + amp * wave + (rnd() - 0.5) * noise + (opts.trend ?? 0) * (n - i);
+    if (opts.floor !== undefined) v = Math.max(opts.floor, v);
+    pts.push({ t, v: Math.round(v * 10) / 10 });
+  }
+  return pts;
+}
+
+function down(pts: { t: number; v: number }[], max: number) {
+  if (pts.length <= max) return pts;
+  const k = Math.ceil(pts.length / max);
+  const out: { t: number; v: number }[] = [];
+  for (let i = 0; i < pts.length; i += k) {
+    const slice = pts.slice(i, i + k);
+    out.push({ t: slice[0].t, v: Math.round((slice.reduce((s, p) => s + p.v, 0) / slice.length) * 10) / 10 });
+  }
+  return out;
+}
+
+const M: Record<string, Record<string, { t: number; v: number }[]>> = {
+  prj_lingxi: {
+    "cdn.visits_5m": series(420, 300, 120, 48, 300, { floor: 20 }),
+    "cdn.traffic_mb_5m": series(640, 420, 160, 48, 300, { floor: 40 }),
+    "web.latency_ms": series(182, 40, 60, 24, 300, { floor: 60 }),
+    "api.latency_ms": series(96, 22, 40, 24, 300, { floor: 30 }),
+    "api.up": series(1, 0, 0),
+    "srv.hk1.cpu_pct": series(38, 18, 14, 24, 300, { floor: 3 }),
+    "srv.hk1.mem_pct": series(71, 4, 3),
+    "srv.hk1.disk_pct": series(63.4, 0, 0.2, 24, 300, { trend: 0.004 }),
+    "srv.hk1.net_tx_kbps": series(5200, 3400, 1500, 24, 300, { floor: 200 }),
+  },
+  prj_chaoxi: {
+    "cf.requests_5m": series(2300, 1500, 600, 48, 300, { floor: 100 }),
+    "cf.cache_hit_pct": series(91, 3, 3),
+    "web.latency_ms": series(64, 12, 26, 24, 300, { floor: 20 }),
+    "web.up": series(1, 0, 0),
+  },
+  prj_beidou: {
+    "gw.qps": series(146, 80, 50, 24, 300, { floor: 4 }),
+    "gw.error_pct": series(0.4, 0.2, 0.5, 24, 300, { floor: 0 }),
+    "srv.sh2.cpu_pct": series(52, 22, 18, 24, 300, { floor: 4 }),
+    "srv.sh2.mem_pct": series(83, 5, 4),
+    "srv.sh2.disk_pct": series(87.1, 0, 0.3, 24, 300, { trend: 0.006 }),
+    "srv.sh2.disk_free_gb": series(25.6, 0, 0.3, 24, 300, { trend: -0.012 }),
+  },
+  prj_mira: {
+    "eo.visits_5m": series(66, 50, 28, 48, 300, { floor: 2 }),
+    "eo.traffic_mb_5m": series(84, 60, 30, 48, 300, { floor: 2 }),
+    "web.up": series(1, 0, 0),
+  },
+};
+
+function sumLast(pid: string, metric: string, hours: number, offsetHours = 0) {
+  const pts = M[pid]?.[metric] ?? [];
+  const to = now() - offsetHours * 3600;
+  const from = to - hours * 3600;
+  return pts.filter((p) => p.t > from && p.t <= to).reduce((s, p) => s + p.v, 0);
+}
+
+function last(pid: string, metric: string) {
+  const pts = M[pid]?.[metric] ?? [];
+  return pts.length ? pts[pts.length - 1].v : undefined;
+}
+
+function range(pid: string, metric: string, hours = 24, max = 160) {
+  const pts = M[pid]?.[metric] ?? [];
+  return down(
+    pts.filter((p) => p.t > now() - hours * 3600),
+    max,
+  );
+}
+
+// --- entities ---------------------------------------------------------------
+
+const projects = [
+  { id: "prj_lingxi", name: "灵犀写作", description: "AI 写作 SaaS · 付费用户 1,284", tags: ["商业", "SaaS"], color: "", order: 0 },
+  { id: "prj_chaoxi", name: "潮汐短链", description: "短链与跳转统计服务", tags: ["工具"], color: "", order: 1 },
+  { id: "prj_beidou", name: "北斗 API 网关", description: "内部服务统一网关", tags: ["基础设施"], color: "", order: 2 },
+  { id: "prj_mira", name: "Mira 官网", description: "品牌官网与文档站", tags: ["官网"], color: "", order: 3 },
+].map((p) => ({
+  ...p,
+  memory: "",
+  memorySources: [],
+  ingestToken: "ing_demo",
+  createdAt: iso(86400 * 40),
+  updatedAt: iso(3600),
+}));
+
+projects[0].memory = `<!-- source: hk-api-1:/srv/lingxi/OPERATIONS.md -->
+# 灵犀写作 运维手册（由 Codex 在开发过程中维护）
+
+## 部署
+- 前端：EdgeOne Pages，站点 lingxi.app，分支 main 自动部署
+- 后端：hk-api-1 上 docker compose（/srv/lingxi），容器 lingxi-api、lingxi-worker、redis
+
+## 常见问题
+- **生成任务卡住**：先看 \`docker logs lingxi-worker --since 10m\`，多半是上游模型限流，等待即可
+- **API 502**：检查 lingxi-api 健康状态；内存超过 1.5G 需要重启
+
+## 规则
+- 修复后必须 **等 skill 任务全部结束** 再重启 lingxi-worker
+- 不要在 20:00–23:00 高峰期做数据库迁移`;
+projects[0].memorySources = [{ path: "/srv/lingxi/OPERATIONS.md", serverId: "srv_hk1", bytes: 1834, loadedAt: iso(86400 * 2) }] as any;
+
+const resources: any[] = [
+  { id: "res_l1", projectIds: ["prj_lingxi"], kind: "cdn", provider: "edgeone", name: "EdgeOne 加速", endpoint: "lingxi.app", upstream: "res_l2", meta: { zone: "zone-2q8f" }, notes: "" },
+  { id: "res_l2", projectIds: ["prj_lingxi"], kind: "frontend", provider: "edgeone", name: "EdgeOne Pages", endpoint: "https://lingxi.app", upstream: "res_l3", meta: {}, notes: "" },
+  { id: "res_l3", projectIds: ["prj_lingxi"], kind: "backend", provider: "self", name: "API · api.lingxi.app", endpoint: "https://api.lingxi.app", upstream: "res_l4", meta: {}, notes: "" },
+  { id: "res_l4", projectIds: ["prj_lingxi"], kind: "container", provider: "docker", name: "lingxi-api", endpoint: "", serverId: "srv_hk1", container: "lingxi-api", meta: {}, notes: "" },
+  { id: "res_l5", projectIds: ["prj_lingxi"], kind: "container", provider: "docker", name: "lingxi-worker", endpoint: "", serverId: "srv_hk1", container: "lingxi-worker", meta: {}, notes: "" },
+  { id: "res_l6", projectIds: ["prj_lingxi", "prj_beidou"], kind: "server", provider: "tencentcloud", name: "hk-api-1", endpoint: "43.154.x.x", serverId: "srv_hk1", meta: {}, notes: "" },
+  { id: "res_c1", projectIds: ["prj_chaoxi"], kind: "cdn", provider: "cloudflare", name: "Cloudflare Zone", endpoint: "chx.ink", upstream: "res_c2", meta: {}, notes: "" },
+  { id: "res_c2", projectIds: ["prj_chaoxi"], kind: "backend", provider: "cloudflare", name: "Workers · redirect", endpoint: "https://chx.ink", upstream: "res_c3", meta: {}, notes: "" },
+  { id: "res_c3", projectIds: ["prj_chaoxi"], kind: "database", provider: "cloudflare", name: "D1 · links", endpoint: "", meta: {}, notes: "" },
+  { id: "res_b1", projectIds: ["prj_beidou"], kind: "backend", provider: "self", name: "gateway", endpoint: "https://gw.internal.example", upstream: "res_b2", meta: {}, notes: "" },
+  { id: "res_b2", projectIds: ["prj_beidou"], kind: "container", provider: "docker", name: "beidou-gateway", endpoint: "", serverId: "srv_sh2", container: "beidou-gateway", meta: {}, notes: "" },
+  { id: "res_b3", projectIds: ["prj_beidou"], kind: "server", provider: "aliyun", name: "sh-core-2", endpoint: "47.101.x.x", serverId: "srv_sh2", meta: {}, notes: "" },
+  { id: "res_m1", projectIds: ["prj_mira"], kind: "frontend", provider: "edgeone", name: "EdgeOne Pages", endpoint: "https://mira.design", meta: {}, notes: "" },
+];
+
+function col(id: string, pid: string, name: string, type: string, status: string, message: string, ago: number, extra: any = {}) {
+  return { id, projectId: pid, name, type, status, lastStatus: status, message, lastMessage: message, lastRun: iso(ago), interval: 300, enabled: true, metricPrefix: "", config: {}, lastDurationMs: 380, lastValues: {}, failCount: 0, ...extra };
+}
+
+const collectors: any[] = [
+  col("col_l1", "prj_lingxi", "EdgeOne 访问统计", "command", "ok", "近 5 分钟 412 次访问", 64, { resourceId: "res_l1", metricPrefix: "cdn.", config: { command: "~/.pilothouse-scripts/edgeone-l7.sh zone-2q8f" } }),
+  col("col_l2", "prj_lingxi", "前端在线", "http", "ok", "HTTP 200 · 176ms", 64, { resourceId: "res_l2", metricPrefix: "web.", config: { url: "https://lingxi.app" } }),
+  col("col_l3", "prj_lingxi", "API 健康", "http", "ok", "HTTP 200 · 92ms", 64, { resourceId: "res_l3", metricPrefix: "api.", config: { url: "https://api.lingxi.app/healthz" } }),
+  col("col_l4", "prj_lingxi", "lingxi-api 容器", "docker", "ok", "容器 running (healthy) · CPU 12.4% · 内存 812MB", 64, { resourceId: "res_l4" }),
+  col("col_l5", "prj_lingxi", "lingxi-worker 容器", "docker", "ok", "容器 running · CPU 31.0% · 内存 1204MB", 64, { resourceId: "res_l5" }),
+  col("col_l6", "prj_lingxi", "hk-api-1 健康", "server", "ok", "CPU 41% · 内存 72% · 磁盘 63%", 64, { resourceId: "res_l6", metricPrefix: "srv.hk1." }),
+  col("col_c1", "prj_chaoxi", "Cloudflare 请求量", "command", "ok", "近 5 分钟 2,410 请求 · 缓存 92%", 120, { resourceId: "res_c1", metricPrefix: "cf." }),
+  col("col_c2", "prj_chaoxi", "跳转在线", "http", "ok", "HTTP 301 · 58ms", 120, { resourceId: "res_c2", metricPrefix: "web." }),
+  col("col_b1", "prj_beidou", "网关指标", "ssh_command", "ok", "QPS 151 · 错误率 0.3%", 40, { resourceId: "res_b1", metricPrefix: "gw." }),
+  col("col_b2", "prj_beidou", "beidou-gateway 容器", "docker", "ok", "容器 running · CPU 22.1% · 内存 640MB", 40, { resourceId: "res_b2" }),
+  col("col_b3", "prj_beidou", "sh-core-2 健康", "server", "warn", "CPU 55% · 内存 84% · 磁盘 87% · 磁盘 87%，建议扩容；按当前增速约 9 天写满", 40, { resourceId: "res_b3", metricPrefix: "srv.sh2." }),
+  col("col_m1", "prj_mira", "EdgeOne 访问统计", "command", "ok", "近 5 分钟 71 次访问", 210, { resourceId: "res_m1", metricPrefix: "eo." }),
+  col("col_m2", "prj_mira", "官网在线", "http", "ok", "HTTP 200 · 143ms", 210, { resourceId: "res_m1", metricPrefix: "web." }),
+];
+
+const skillNames = ["周报生成", "竞品摘要", "SEO 文章批量", "用户画像刷新", "长文润色", "日报推送", "选题挖掘", "邮件营销文案", "知识库同步", "图片配文", "课程大纲", "评论回复草稿", "关键词扩展", "落地页改写"];
+const tasks: any[] = skillNames.map((name, i) => {
+  const status = i === 3 ? "failed" : i === 12 ? "running" : i === 13 ? "queued" : "success";
+  const ago = (skillNames.length - i) * 2900 + 400;
+  return {
+    id: "tsk_" + i,
+    projectId: "prj_lingxi",
+    externalId: "skill-" + (1217 * 100 + i),
+    name,
+    group: "skill",
+    status,
+    progress: status === "success" ? 100 : status === "running" ? 64 : status === "failed" ? 38 : 0,
+    message: status === "failed" ? "上游模型 429 Too Many Requests，重试 3 次后放弃" : status === "running" ? "第 7/11 段" : "",
+    startedAt: iso(ago + 600),
+    finishedAt: status === "success" || status === "failed" ? iso(ago) : undefined,
+    updatedAt: iso(ago),
+  };
+});
+
+const alerts: any[] = [
+  { id: "alt_1", projectId: "prj_lingxi", source: "task:prj_lingxi:skill-121703", severity: "critical", title: "任务失败：用户画像刷新", message: "上游模型 429 Too Many Requests，重试 3 次后放弃", status: "firing", count: 1, createdAt: iso(31000), updatedAt: iso(31000) },
+  { id: "alt_2", projectId: "prj_beidou", source: "rule:rul_disk", severity: "warning", title: "sh-core-2 磁盘偏高", message: "srv.sh2.disk_pct = 87.1（阈值 > 85）", status: "firing", count: 14, createdAt: iso(9400), updatedAt: iso(40) },
+  { id: "alt_3", projectId: "prj_chaoxi", source: "collector:col_c2", severity: "critical", title: "跳转在线 异常", message: "dial tcp: i/o timeout", status: "resolved", count: 2, createdAt: iso(86400 + 5000), updatedAt: iso(86400 + 4400), resolvedAt: iso(86400 + 4400) },
+];
+
+const activity: any[] = [
+  { id: "a1", projectId: "prj_lingxi", kind: "task", text: "任务完成：关键词扩展", at: iso(3300) },
+  { id: "a2", projectId: "prj_beidou", kind: "alert", text: "告警：sh-core-2 磁盘偏高 — srv.sh2.disk_pct = 87.1", at: iso(9400) },
+  { id: "a3", projectId: "prj_lingxi", kind: "action", text: "Agent 执行了「重启 lingxi-worker」(exit 0)", at: iso(20400) },
+  { id: "a4", projectId: "prj_lingxi", kind: "alert", text: "告警：任务失败：用户画像刷新", at: iso(31000) },
+  { id: "a5", projectId: "prj_mira", kind: "project", text: "Agent 更新了项目 Mira 官网", at: iso(86400 * 2) },
+];
+
+const servers: any[] = [
+  { id: "local", name: "本机 (pilothouse-hk)", host: "127.0.0.1", port: 0, user: "-", authType: "local", hasPassword: false, hasKey: false, tags: ["pilothouse"], facts: { os: "Ubuntu 24.04.1 LTS", cpus: "2", memMb: "3911" }, status: "ok", lastSeen: iso(60), lastError: "", projectIds: [], collectors: [] },
+  { id: "srv_hk1", name: "hk-api-1", host: "43.154.x.x", port: 22, user: "root", authType: "password", hasPassword: true, hasKey: false, tags: ["腾讯云", "香港"], facts: { os: "Debian GNU/Linux 12", cpus: "4", memMb: "7940", containers: "6", arch: "x86_64" }, status: "ok", lastSeen: iso(64), lastError: "", projectIds: ["prj_lingxi", "prj_beidou"], collectors: [collectors[5]] },
+  { id: "srv_sh2", name: "sh-core-2", host: "47.101.x.x", port: 22, user: "ops", authType: "key", hasPassword: false, hasKey: true, tags: ["阿里云", "上海"], facts: { os: "Ubuntu 22.04.4 LTS", cpus: "8", memMb: "15988", containers: "11", arch: "x86_64" }, status: "warn", lastSeen: iso(40), lastError: "", projectIds: ["prj_beidou"], collectors: [collectors[10]] },
+];
+
+function w(id: string, pid: string, title: string, type: string, size: string, pinned: boolean, order: number, config: any, data: any) {
+  return { id, projectId: pid, title, type, size, pinned, order, config, data, updatedAt: iso(3600) };
+}
+
+function statData(pid: string, metric: string, agg: "sum" | "last", hours = 24) {
+  if (agg === "sum") return { value: sumLast(pid, metric, hours), previous: sumLast(pid, metric, hours, hours), spark: range(pid, metric, hours, 48), at: now() };
+  const pts = range(pid, metric, hours, 48);
+  return { value: last(pid, metric), previous: pts[0]?.v, spark: pts, at: now() };
+}
+
+function taskCounts(pid: string) {
+  const counts: Record<string, number> = { total: 0 };
+  const hourly = Array.from({ length: 24 }, () => ({}) as Record<string, number>);
+  for (const t of tasks.filter((t) => t.projectId === pid)) {
+    counts[t.status] = (counts[t.status] ?? 0) + 1;
+    counts.total++;
+    const h = Math.floor((Date.now() - new Date(t.updatedAt).getTime()) / 3600000);
+    if (h >= 0 && h < 24) hourly[23 - h][t.status] = (hourly[23 - h][t.status] ?? 0) + 1;
+  }
+  return { counts, hourly, expected: 16 };
+}
+
+function statusItems(pid: string) {
+  return {
+    items: collectors
+      .filter((c) => c.projectId === pid)
+      .map((c) => ({ id: c.id, label: c.name, type: c.type, status: c.status, message: c.message, lastRun: c.lastRun })),
+  };
+}
+
+function chart(pid: string, metrics: [string, string][], hours = 24) {
+  return { series: metrics.map(([m, label]) => ({ metric: m, label, points: range(pid, m, hours) })), from: now() - hours * 3600, to: now() };
+}
+
+function boards(): Record<string, any[]> {
+  return {
+    prj_lingxi: [
+      w("w1", "prj_lingxi", "24h 访问次数", "stat", "sm", true, 0, { metric: "cdn.visits_5m", agg: "sum", unit: "次" }, statData("prj_lingxi", "cdn.visits_5m", "sum")),
+      w("w2", "prj_lingxi", "24h 流量", "stat", "sm", true, 1, { metric: "cdn.traffic_mb_5m", agg: "sum", unit: "MB" }, statData("prj_lingxi", "cdn.traffic_mb_5m", "sum")),
+      w("w3", "prj_lingxi", "Skill 任务 · 今日", "progress", "sm", true, 2, { source: "tasks", group: "skill" }, taskCounts("prj_lingxi")),
+      w("w4", "prj_lingxi", "API 延迟", "stat", "sm", false, 3, { metric: "api.latency_ms", unit: "ms", warnAbove: 300 }, statData("prj_lingxi", "api.latency_ms", "last")),
+      w("w5", "prj_lingxi", "访问趋势（每 5 分钟）", "chart", "lg", false, 4, { kind: "area", unit: "次" }, chart("prj_lingxi", [["cdn.visits_5m", "访问次数"]])),
+      w("w6", "prj_lingxi", "链路在线", "status", "lg", false, 5, {}, statusItems("prj_lingxi")),
+      w("w7", "prj_lingxi", "前后端延迟", "chart", "lg", false, 6, { kind: "line", unit: "ms" }, chart("prj_lingxi", [["web.latency_ms", "前端"], ["api.latency_ms", "API"]])),
+      w("w8", "prj_lingxi", "hk-api-1 资源", "gauge", "sm", false, 7, { metric: "srv.hk1.mem_pct", unit: "%", warn: 80, crit: 90, label: "内存" }, { value: last("prj_lingxi", "srv.hk1.mem_pct") }),
+      w("w9", "prj_lingxi", "hk-api-1 磁盘", "gauge", "sm", false, 8, { metric: "srv.hk1.disk_pct", unit: "%", warn: 80, crit: 90, label: "磁盘" }, { value: last("prj_lingxi", "srv.hk1.disk_pct") }),
+      w("w10", "prj_lingxi", "Skill 任务流水", "tasks", "lg", false, 9, { group: "skill", limit: 8 }, { tasks: [...tasks].reverse().slice(0, 8) }),
+      w("w11", "prj_lingxi", "付费转化（自定义组件）", "custom", "md", false, 10, {
+        code: `function Widget({ ctx }) {
+  const paid = 1284, trial = 9311;
+  const pct = (paid / trial * 100);
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:10}}>
+      <div style={{fontSize:34,fontFamily:"var(--font-display)"}}>{ctx.fmt(pct,1)}<span style={{fontSize:14,color:ctx.theme.muted}}> %</span></div>
+      <div style={{color:ctx.theme.muted,fontSize:12}}>{paid} 付费 / {trial} 试用</div>
+      <ctx.Sparkline points={ctx.series("cdn.visits_5m")} height={36} />
+    </div>
+  );
+}`,
+        series: ["cdn.visits_5m"],
+      }, { metrics: {}, series: { "cdn.visits_5m": range("prj_lingxi", "cdn.visits_5m", 24, 60) } }),
+    ],
+    prj_chaoxi: [
+      w("c1", "prj_chaoxi", "24h 请求数", "stat", "sm", true, 0, { metric: "cf.requests_5m", agg: "sum", unit: "次" }, statData("prj_chaoxi", "cf.requests_5m", "sum")),
+      w("c2", "prj_chaoxi", "缓存命中率", "stat", "sm", true, 1, { metric: "cf.cache_hit_pct", unit: "%" }, statData("prj_chaoxi", "cf.cache_hit_pct", "last")),
+      w("c3", "prj_chaoxi", "跳转延迟", "stat", "sm", true, 2, { metric: "web.latency_ms", unit: "ms" }, statData("prj_chaoxi", "web.latency_ms", "last")),
+      w("c4", "prj_chaoxi", "请求趋势", "chart", "xl", false, 3, { kind: "bar", unit: "次" }, chart("prj_chaoxi", [["cf.requests_5m", "请求"]], 6)),
+      w("c5", "prj_chaoxi", "链路在线", "status", "lg", false, 4, {}, statusItems("prj_chaoxi")),
+    ],
+    prj_beidou: [
+      w("b1", "prj_beidou", "网关 QPS", "stat", "sm", true, 0, { metric: "gw.qps", unit: "" }, statData("prj_beidou", "gw.qps", "last")),
+      w("b2", "prj_beidou", "错误率", "stat", "sm", true, 1, { metric: "gw.error_pct", unit: "%", decimals: 2, warnAbove: 1 }, statData("prj_beidou", "gw.error_pct", "last")),
+      w("b3", "prj_beidou", "sh-core-2 磁盘", "gauge", "sm", true, 2, { metric: "srv.sh2.disk_pct", unit: "%", warn: 80, crit: 90, label: "约 9 天写满" }, { value: last("prj_beidou", "srv.sh2.disk_pct") }),
+      w("b4", "prj_beidou", "CPU / 内存", "chart", "lg", false, 3, { kind: "line", unit: "%" }, chart("prj_beidou", [["srv.sh2.cpu_pct", "CPU"], ["srv.sh2.mem_pct", "内存"]])),
+      w("b5", "prj_beidou", "剩余磁盘", "chart", "lg", false, 4, { kind: "area", unit: "GB" }, chart("prj_beidou", [["srv.sh2.disk_free_gb", "可用空间"]])),
+    ],
+    prj_mira: [
+      w("m1", "prj_mira", "24h 访问次数", "stat", "sm", true, 0, { metric: "eo.visits_5m", agg: "sum", unit: "次" }, statData("prj_mira", "eo.visits_5m", "sum")),
+      w("m2", "prj_mira", "24h 流量", "stat", "sm", true, 1, { metric: "eo.traffic_mb_5m", agg: "sum", unit: "MB" }, statData("prj_mira", "eo.traffic_mb_5m", "sum")),
+      w("m3", "prj_mira", "访问趋势", "chart", "xl", false, 2, { kind: "area", unit: "次" }, chart("prj_mira", [["eo.visits_5m", "访问"]])),
+    ],
+  };
+}
+
+function overviewBoard() {
+  const visits = Object.entries(M).map(([pid, ms]) => {
+    const key = Object.keys(ms).find((k) => k.includes("visits") || k.includes("requests"));
+    return key ? sumLast(pid, key, 24) : 0;
+  });
+  return [
+    w("o1", "", "全部项目访问趋势", "chart", "xl", false, 0, { kind: "area", unit: "次" }, {
+      series: [
+        { metric: "cdn.visits_5m", label: "灵犀写作", points: range("prj_lingxi", "cdn.visits_5m") },
+        { metric: "cf.requests_5m", label: "潮汐短链", points: range("prj_chaoxi", "cf.requests_5m") },
+        { metric: "eo.visits_5m", label: "Mira 官网", points: range("prj_mira", "eo.visits_5m") },
+      ],
+      from: now() - 86400,
+      to: now(),
+      totals: visits,
+    }),
+  ];
+}
+
+const status: Record<string, string> = { prj_lingxi: "down", prj_chaoxi: "ok", prj_beidou: "warn", prj_mira: "ok" };
+
+function summary(p: any) {
+  const b = boards()[p.id] ?? [];
+  const t = tasks.filter((x) => x.projectId === p.id);
+  const t24: Record<string, number> = {};
+  t.forEach((x) => {
+    t24[x.status] = (t24[x.status] ?? 0) + 1;
+    t24.total = (t24.total ?? 0) + 1;
+  });
+  return {
+    project: p,
+    status: status[p.id],
+    resources: resources.filter((r) => r.projectIds.includes(p.id)),
+    collectors: collectors.filter((c) => c.projectId === p.id).map((c) => ({ id: c.id, name: c.name, type: c.type, resourceId: c.resourceId, status: c.status, message: c.message, lastRun: c.lastRun })),
+    openAlerts: alerts.filter((a) => a.projectId === p.id && a.status === "firing").length,
+    tasks24h: t24,
+    pinned: b.filter((x) => x.pinned),
+    pinnedData: b.filter((x) => x.pinned),
+    lastActivity: activity.find((a) => a.projectId === p.id),
+  };
+}
+
+// --- demo agent -----------------------------------------------------------------
+
+type Listener = (e: StreamEvent) => void;
+const listeners = new Map<string, Set<Listener>>();
+function emit(topic: string, e: StreamEvent) {
+  listeners.get(topic)?.forEach((l) => l(e));
+}
+
+const sessions: any[] = [];
+let pendingAsk: { sid: string; reqId: string } | null = null;
+
+function pushItem(sid: string, item: any) {
+  const s = sessions.find((x) => x.id === sid);
+  if (!s) return;
+  const i = s.items.findIndex((x: any) => x.id === item.id);
+  if (i >= 0) s.items[i] = item;
+  else s.items.push(item);
+  emit("/api/agent/sessions/" + sid + "/stream", { type: "item", data: item });
+}
+
+function setBusy(sid: string, busy: boolean) {
+  const s = sessions.find((x) => x.id === sid);
+  if (s) s.busy = busy;
+  emit("/api/agent/sessions/" + sid + "/stream", { type: "status", data: { busy } });
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+let itemSeq = 0;
+const nid = () => "itm_demo_" + ++itemSeq;
+
+async function streamText(sid: string, text: string) {
+  const id = nid();
+  pushItem(sid, { id, role: "assistant", text: "", at: new Date().toISOString() });
+  let acc = "";
+  for (const ch of text.match(/.{1,6}/gs) ?? []) {
+    acc += ch;
+    emit("/api/agent/sessions/" + sid + "/stream", { type: "delta", data: { id, text: ch } });
+    await wait(18);
+  }
+  pushItem(sid, { id, role: "assistant", text: acc, at: new Date().toISOString() });
+}
+
+async function tool(sid: string, name: string, args: any, result: string, ms = 700) {
+  const id = nid();
+  pushItem(sid, { id, role: "tool", tool: { callId: id, name, args, status: "running", isError: false }, at: new Date().toISOString() });
+  await wait(ms);
+  pushItem(sid, { id, role: "tool", tool: { callId: id, name, args, result, status: "done", isError: false }, at: new Date().toISOString() });
+}
+
+async function runDemoAgent(sid: string, text: string) {
+  setBusy(sid, true);
+  await wait(400);
+  if (/cloudflare|cf|wrangler|短链/i.test(text) || sessions.find((s) => s.id === sid)?.stage === undefined) {
+    await tool(sid, "ph_overview", {}, '{"projects":[{"id":"prj_chaoxi","name":"潮汐短链","status":"ok"}, …]}', 500);
+    await tool(sid, "bash", { command: "npm i -g wrangler --registry=https://registry.npmmirror.com" }, "added 1 package in 9s\nwrangler 3.99.0", 1400);
+    await tool(sid, "bash", { command: "nohup wrangler login --browser=false > /tmp/wrangler-login.log 2>&1 &\nsleep 2; cat /tmp/wrangler-login.log" }, "Visit this link to authenticate: https://dash.cloudflare.com/oauth2/auth?response_type=code&client_id=54d11594-…", 900);
+    pushItem(sid, {
+      id: nid(),
+      role: "link",
+      link: { url: "https://dash.cloudflare.com/oauth2/auth?response_type=code&client_id=demo", title: "登录 Cloudflare", provider: "cloudflare", instructions: "在手机或电脑浏览器中打开并授权。授权后浏览器会跳到 localhost:8976，打不开没关系，把地址栏的完整地址粘贴到下面即可。", relay: true, done: false },
+      at: new Date().toISOString(),
+    });
+    await wait(600);
+    await streamText(sid, "授权链接已发给你（也推送到了 Bark）。授权完成后我会列出账号下的 Zone。\n\n为了演示，假设你已经授权，账号下发现 3 个站点：");
+    const reqId = "ask_demo_" + itemSeq;
+    pendingAsk = { sid, reqId };
+    pushItem(sid, {
+      id: reqId,
+      role: "ask",
+      ask: {
+        requestId: reqId,
+        title: "选择要接入监控的站点",
+        kind: "ask",
+        answered: false,
+        questions: [{ id: "q1", question: "要把哪些 Cloudflare Zone 关联到「潮汐短链」？", multi: true, options: [{ label: "chx.ink", description: "Workers · 24h 51.2 万请求" }, { label: "go.chx.ink", description: "Redirect Rules" }, { label: "status.chx.ink", description: "Pages" }] }],
+      },
+      at: new Date().toISOString(),
+    });
+    const s = sessions.find((x) => x.id === sid);
+    if (s) s.stage = "ask";
+    setBusy(sid, false);
+    return;
+  }
+  await streamText(sid, "这是演示模式，Agent 不会真正执行命令。连接你自己的 Pilothouse 服务端后，这里就是 oh-my-pi 驱动的运维 Agent：它可以安装 CLI、引导授权、SSH 到服务器、配置采集器和面板。");
+  setBusy(sid, false);
+}
+
+async function continueDemo(sid: string, answer: any) {
+  setBusy(sid, true);
+  const picked = (answer?.q1 ?? []).join("、") || "chx.ink";
+  await wait(300);
+  await tool(sid, "ph_upsert_resource", { project_ids: ["prj_chaoxi"], kind: "cdn", provider: "cloudflare", name: picked }, '{"id":"res_c1"}', 500);
+  await tool(sid, "bash", { command: "~/.pilothouse-scripts/cf-zone-analytics.sh chx.ink" }, '{"metrics":{"requests_5m":2410,"cache_hit_pct":92.1},"message":"近 5 分钟 2,410 请求 · 缓存 92%"}', 900);
+  await tool(sid, "ph_upsert_collector", { project_id: "prj_chaoxi", name: "Cloudflare 请求量", type: "command", interval_sec: 300, metric_prefix: "cf." }, '{"id":"col_c1","firstRun":{"status":"ok"}}', 700);
+  await tool(sid, "ph_upsert_widget", { project_id: "prj_chaoxi", title: "24h 请求数", type: "stat", pinned: true, config: { metric: "cf.requests_5m", agg: "sum" } }, "组件已保存 id=c1", 500);
+  await streamText(sid, `已接入 **${picked}**：\n\n- 采集器「Cloudflare 请求量」每 **5 分钟** 采样一次（请求数、缓存命中率）\n- 首页「潮汐短链」一行新增 **24h 请求数** 与 **缓存命中率**\n- 跳转服务连续 2 次不可达会推送告警\n\n下一步可以：\n1. 把 D1 数据库的行数和写入量也加进来\n2. 设置“缓存命中率 < 80%”告警`);
+  setBusy(sid, false);
+}
+
+// --- router -----------------------------------------------------------------------
+
+export async function demoRequest(method: string, path: string, body: any): Promise<any> {
+  await wait(120 + Math.random() * 160);
+  const [p, qs] = path.split("?");
+  const q = new URLSearchParams(qs ?? "");
+  const seg = p.split("/").filter(Boolean); // ["api", ...]
+  const mutation = method !== "GET";
+
+  if (p === "/api/ping") return { app: "pilothouse", version: "demo", name: "demo" };
+  if (p === "/api/overview") {
+    const open = alerts.filter((a) => a.status === "firing");
+    const t24: Record<string, number> = {};
+    tasks.forEach((t) => {
+      t24[t.status] = (t24[t.status] ?? 0) + 1;
+      t24.total = (t24.total ?? 0) + 1;
+    });
+    return {
+      kpi: {
+        projects: projects.length,
+        projectStatus: { ok: 2, warn: 1, down: 1 },
+        servers: servers.length,
+        serverStatus: { ok: 2, warn: 1 },
+        openAlerts: open.length,
+        criticalAlerts: open.filter((a) => a.severity === "critical").length,
+        tasks24h: t24,
+        collectors: { ok: 12, warn: 1, total: 13 },
+      },
+      projects: projects.map(summary),
+      board: overviewBoard(),
+      activity,
+      alerts: alerts.filter((a) => a.status !== "resolved"),
+      servers: servers.map((s) => ({ id: s.id, name: s.name, status: s.status, host: s.host })),
+    };
+  }
+  if (p === "/api/projects" && !mutation) return projects.map(summary);
+  if (seg[1] === "projects" && seg[2] && !mutation) {
+    const proj = projects.find((x) => x.id === seg[2]);
+    if (!proj) throw new Error("项目不存在");
+    return {
+      summary: summary(proj),
+      collectors: collectors.filter((c) => c.projectId === proj.id),
+      rules: proj.id === "prj_beidou" ? [{ id: "rul_disk", projectId: proj.id, name: "sh-core-2 磁盘偏高", metric: "srv.sh2.disk_pct", op: ">", threshold: 85, for: 2, severity: "warning", enabled: true }] : [],
+      actions:
+        proj.id === "prj_lingxi"
+          ? [
+              { id: "act_1", projectId: proj.id, name: "重启 lingxi-worker", description: "修复后使用；手册要求等 skill 任务全部结束", target: "srv_hk1", command: "cd /srv/lingxi && docker compose restart lingxi-worker", guard: "no_running_tasks", guardGroup: "skill", lastRun: iso(20400), lastResult: "exit=0\n Container lingxi-worker  Restarting\n Container lingxi-worker  Started" },
+              { id: "act_2", projectId: proj.id, name: "查看 worker 最近日志", description: "", target: "srv_hk1", command: "docker logs lingxi-worker --since 10m | tail -80", guard: "none", guardGroup: "", lastResult: "" },
+            ]
+          : [],
+      alerts: alerts.filter((a) => a.projectId === proj.id),
+      servers: servers.filter((s) => s.projectIds.includes(proj.id)),
+      board: boards()[proj.id] ?? [],
+      metrics: Object.keys(M[proj.id] ?? {}),
+      ingestUrl: "https://pilot.example.com/api/ingest/" + proj.id,
+    };
+  }
+  if (p.startsWith("/api/boards/")) return seg[2] === "overview" ? overviewBoard() : boards()[seg[2]] ?? [];
+  if (p === "/api/servers" && !mutation) return servers;
+  if (p === "/api/alerts") {
+    const st = q.get("status");
+    return alerts.filter((a) => !st || a.status === st || (st === "open" && a.status !== "resolved"));
+  }
+  if (p === "/api/activity") return activity;
+  if (p === "/api/tasks") return [...tasks].reverse().filter((t) => !q.get("project") || t.projectId === q.get("project"));
+  if (p === "/api/channels" && !mutation)
+    return [
+      { id: "chn_1", name: "我的 iPhone", type: "bark", config: { server: "https://api.day.app", key: "••••Q8xk" }, minSeverity: "warning", enabled: true, lastError: "", lastSentAt: iso(9400) },
+      { id: "chn_2", name: "运维飞书群", type: "feishu", config: { webhook: "••••a91c" }, minSeverity: "critical", enabled: true, lastError: "", lastSentAt: iso(31000) },
+    ];
+  if (p === "/api/settings" && !mutation)
+    return { engine: "auto", modelBaseUrl: "https://api.deepseek.com/v1", hasApiKey: true, model: "deepseek-chat", models: ["deepseek-chat", "deepseek-reasoner"], thinkingLevel: "medium", ompPath: "/root/.bun/bin/omp", defaultInterval: 300, instanceName: "pilothouse-hk", publicUrl: "https://43-154-x-x.sslip.io", approvalMode: "yolo", version: "demo", detectedUrl: "https://43-154-x-x.sslip.io" };
+  if (p === "/api/settings/models/discover") return { models: ["deepseek-chat", "deepseek-reasoner"], baseUrl: "" };
+  if (p === "/api/agent/status") return { engine: "omp", ompPath: "/root/.bun/bin/omp", ompVersion: "omp 19.7.1", installing: false, log: "", exitErr: "" };
+  if (p === "/api/metrics") return range(q.get("project") ?? "", q.get("metric") ?? "", 24);
+
+  // agent sessions
+  if (p === "/api/agent/sessions" && method === "GET") return sessions.filter((s) => q.get("all") === "1" || s.projectId === (q.get("project") ?? "")).map((s) => ({ id: s.id, projectId: s.projectId, title: s.title, createdAt: s.createdAt, updatedAt: s.createdAt, items: s.items.length }));
+  if (p === "/api/agent/sessions" && method === "POST") {
+    const s = { id: "ses_demo_" + (sessions.length + 1), projectId: body?.projectId ?? "", title: "", items: [] as any[], createdAt: new Date().toISOString(), busy: false, stage: undefined as any };
+    sessions.push(s);
+    return s;
+  }
+  if (seg[1] === "agent" && seg[2] === "sessions" && seg[3]) {
+    const s = sessions.find((x) => x.id === seg[3]);
+    if (!s) throw new Error("会话不存在");
+    if (seg.length === 4 && method === "GET") return { session: { ...s, items: [...s.items] }, busy: s.busy };
+    if (seg[4] === "prompt") {
+      pushItem(s.id, { id: nid(), role: "user", text: body.text, at: new Date().toISOString() });
+      if (!s.title) s.title = String(body.text).slice(0, 40);
+      runDemoAgent(s.id, body.text);
+      return { ok: true };
+    }
+    if (seg[4] === "answer") {
+      const item = s.items.find((x: any) => x.id === body.requestId);
+      if (item) pushItem(s.id, { ...item, ask: { ...item.ask, answered: true, answer: body.answer } });
+      if (pendingAsk && pendingAsk.reqId === body.requestId) {
+        pendingAsk = null;
+        continueDemo(s.id, body.answer);
+      }
+      return { ok: true };
+    }
+    if (seg[4] === "relay") return { result: "HTTP 200 Successfully logged in." };
+    if (seg[4] === "abort") {
+      setBusy(s.id, false);
+      return { ok: true };
+    }
+    return { ok: true };
+  }
+  if (mutation) return { ok: true, demo: true };
+  return [];
+}
+
+export function demoSubscribe(path: string, fn: Listener): () => void {
+  if (!listeners.has(path)) listeners.set(path, new Set());
+  listeners.get(path)!.add(fn);
+  return () => listeners.get(path)?.delete(fn);
+}

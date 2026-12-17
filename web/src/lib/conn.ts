@@ -1,0 +1,74 @@
+export interface Connection {
+  id: string;
+  name: string;
+  url: string;
+  token: string;
+  kind: "server" | "demo";
+}
+
+const KEY = "ph.connections";
+const ACTIVE = "ph.active";
+
+export const DEMO_CONNECTION: Connection = { id: "demo", name: "演示数据", url: "demo://", token: "", kind: "demo" };
+
+export function listConnections(): Connection[] {
+  try {
+    const raw = localStorage.getItem(KEY);
+    const list = raw ? (JSON.parse(raw) as Connection[]) : [];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+function save(list: Connection[]) {
+  localStorage.setItem(KEY, JSON.stringify(list));
+}
+
+export function activeConnection(): Connection | null {
+  const id = localStorage.getItem(ACTIVE);
+  if (!id) return null;
+  if (id === "demo") return DEMO_CONNECTION;
+  return listConnections().find((c) => c.id === id) ?? null;
+}
+
+export function setActive(id: string | null) {
+  if (id) localStorage.setItem(ACTIVE, id);
+  else localStorage.removeItem(ACTIVE);
+}
+
+export function addConnection(c: Omit<Connection, "id" | "kind">): Connection {
+  const list = listConnections();
+  const existing = list.find((x) => x.url === c.url);
+  const conn: Connection = { id: existing?.id ?? Math.random().toString(36).slice(2, 10), kind: "server", ...c };
+  save([...list.filter((x) => x.id !== conn.id), conn]);
+  return conn;
+}
+
+export function removeConnection(id: string) {
+  save(listConnections().filter((c) => c.id !== id));
+  if (localStorage.getItem(ACTIVE) === id) setActive(null);
+}
+
+export function normalizeUrl(u: string): string {
+  let url = u.trim().replace(/\/+$/, "");
+  if (url && !/^https?:\/\//i.test(url)) url = "http://" + url;
+  return url;
+}
+
+/** Decodes the `ph1:` connection code printed by `pilothouse setup` / `pilothouse info`. */
+export function parseConnectionCode(code: string): { url: string; token: string; name: string } | null {
+  const raw = code.trim();
+  if (!raw.startsWith("ph1:")) return null;
+  try {
+    let b64 = raw.slice(4).replace(/-/g, "+").replace(/_/g, "/");
+    while (b64.length % 4) b64 += "=";
+    const bin = atob(b64);
+    const bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+    const obj = JSON.parse(new TextDecoder().decode(bytes));
+    if (!obj.u || !obj.t) return null;
+    return { url: normalizeUrl(obj.u), token: obj.t, name: obj.n || "" };
+  } catch {
+    return null;
+  }
+}

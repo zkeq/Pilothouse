@@ -1,0 +1,316 @@
+import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import type { Point } from "../lib/types";
+import { clock, dayClock, fmtNum } from "../lib/format";
+
+export const SERIES = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)", "var(--s5)", "var(--s6)", "var(--s7)", "var(--s8)"];
+
+function useWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    if (!ref.current) return;
+    const el = ref.current;
+    setW(el.clientWidth);
+    const ro = new ResizeObserver(() => setW(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, w] as const;
+}
+
+export function Sparkline({ points, height = 34, color = "var(--s1)", fill = true }: { points?: Point[] | null; height?: number; color?: string; fill?: boolean }) {
+  const gid = useId().replace(/:/g, "");
+  const pts = points ?? [];
+  if (pts.length < 2) return <div style={{ height }} />;
+  const W = 120;
+  const min = Math.min(...pts.map((p) => p.v));
+  const max = Math.max(...pts.map((p) => p.v));
+  const span = max - min || 1;
+  const t0 = pts[0].t;
+  const tspan = pts[pts.length - 1].t - t0 || 1;
+  const xy = pts.map((p) => [((p.t - t0) / tspan) * W, height - 2 - ((p.v - min) / span) * (height - 6)] as const);
+  const d = xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join("");
+  return (
+    <svg width="100%" height={height} viewBox={`0 0 ${W} ${height}`} preserveAspectRatio="none" aria-hidden style={{ display: "block" }}>
+      {fill && (
+        <>
+          <defs>
+            <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={color} stopOpacity="0.28" />
+              <stop offset="100%" stopColor={color} stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path d={`${d}L${W},${height}L0,${height}Z`} fill={`url(#${gid})`} />
+        </>
+      )}
+      <path d={d} fill="none" stroke={color} strokeWidth="1.6" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function niceTicks(min: number, max: number, count = 4) {
+  if (max === min) {
+    max = min + 1;
+  }
+  const raw = (max - min) / count;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
+  const lo = Math.floor(min / step) * step;
+  const hi = Math.ceil(max / step) * step;
+  const ticks: number[] = [];
+  for (let v = lo; v <= hi + step / 2; v += step) ticks.push(Math.round(v * 1e6) / 1e6);
+  return ticks;
+}
+
+export interface ChartSeries {
+  label: string;
+  points: Point[];
+}
+
+export function TimeChart({
+  series,
+  kind = "area",
+  unit = "",
+  decimals,
+  height = 190,
+  from,
+  to,
+}: {
+  series: ChartSeries[];
+  kind?: "area" | "line" | "bar";
+  unit?: string;
+  decimals?: number;
+  height?: number;
+  from?: number;
+  to?: number;
+}) {
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const [hover, setHover] = useState<number | null>(null);
+  const gid = useId().replace(/:/g, "");
+  const live = series.filter((s) => s.points && s.points.length > 0);
+  const effectiveKind = kind === "bar" && live.length > 1 ? "line" : kind;
+
+  const geo = useMemo(() => {
+    const all = live.flatMap((s) => s.points);
+    if (!all.length || width < 40) return null;
+    const t0 = from && from < all[0].t ? Math.min(from, Math.min(...all.map((p) => p.t))) : Math.min(...all.map((p) => p.t));
+    const t1 = Math.max(to ?? 0, ...all.map((p) => p.t));
+    const vmax = Math.max(...all.map((p) => p.v));
+    const vmin = Math.min(0, ...all.map((p) => p.v));
+    const ticks = niceTicks(vmin, vmax * 1.05 || 1, 4);
+    const yMin = ticks[0];
+    const yMax = ticks[ticks.length - 1];
+    const padL = 44;
+    const padR = 8;
+    const padT = 8;
+    const padB = 22;
+    const iw = width - padL - padR;
+    const ih = height - padT - padB;
+    const x = (t: number) => padL + ((t - t0) / (t1 - t0 || 1)) * iw;
+    const y = (v: number) => padT + ih - ((v - yMin) / (yMax - yMin || 1)) * ih;
+    return { t0, t1, ticks, x, y, padL, padT, iw, ih, yMin };
+  }, [live, width, height, from, to]);
+
+  const fmt = (v: number) => fmtNum(v, decimals);
+  const span = geo ? geo.t1 - geo.t0 : 0;
+  const tfmt = span > 86400 * 1.5 ? dayClock : clock;
+
+  const onMove = (e: RPointerEvent) => {
+    if (!geo || !live.length) return;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const base = live[0].points;
+    let best = 0;
+    let bd = Infinity;
+    base.forEach((p, i) => {
+      const d = Math.abs(geo.x(p.t) - px);
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    });
+    setHover(best);
+  };
+
+  const hoverT = hover !== null && live[0] ? live[0].points[hover]?.t : undefined;
+  const nearest = (pts: Point[], t: number) => {
+    let best = pts[0];
+    for (const p of pts) if (Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
+    return best;
+  };
+
+  return (
+    <div className="chart-wrap" ref={ref} style={{ height: height + (live.length > 1 ? 24 : 0) }}>
+      {live.length > 1 && (
+        <div className="legend">
+          {live.map((s, i) => (
+            <span key={s.label}>
+              <i style={{ background: SERIES[i % SERIES.length] }} />
+              {s.label}
+            </span>
+          ))}
+        </div>
+      )}
+      {!geo ? (
+        <div className="muted" style={{ height, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12.5 }}>
+          {width < 40 ? "" : "暂无数据 · 等待首次采集"}
+        </div>
+      ) : (
+        <svg width={width} height={height} onPointerMove={onMove} onPointerLeave={() => setHover(null)} style={{ display: "block", touchAction: "pan-y" }}>
+          <defs>
+            {live.map((_, i) => (
+              <linearGradient key={i} id={`${gid}-${i}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={SERIES[i]} stopOpacity={live.length > 1 ? 0.14 : 0.26} />
+                <stop offset="100%" stopColor={SERIES[i]} stopOpacity="0" />
+              </linearGradient>
+            ))}
+          </defs>
+          {geo.ticks.map((t) => (
+            <g key={t}>
+              <line x1={geo.padL} x2={geo.padL + geo.iw} y1={geo.y(t)} y2={geo.y(t)} stroke="var(--line)" strokeDasharray={t === geo.yMin ? undefined : "2 4"} />
+              <text x={geo.padL - 8} y={geo.y(t) + 4} textAnchor="end" fontSize="10.5" fill="var(--muted)" fontFamily="var(--font-mono)">
+                {fmtNum(t)}
+              </text>
+            </g>
+          ))}
+          {[0, 0.25, 0.5, 0.75, 1].map((f, i) => {
+            const t = geo.t0 + (geo.t1 - geo.t0) * f;
+            return (
+              <text key={i} x={geo.x(t)} y={height - 5} textAnchor={i === 0 ? "start" : i === 4 ? "end" : "middle"} fontSize="10.5" fill="var(--muted)" fontFamily="var(--font-mono)">
+                {tfmt(t)}
+              </text>
+            );
+          })}
+          {effectiveKind === "bar"
+            ? (() => {
+                const pts = live[0].points;
+                const bw = Math.max(1.5, geo.iw / pts.length - 2);
+                return pts.map((p, i) => {
+                  const h = Math.max(0, geo.y(geo.yMin) - geo.y(p.v));
+                  return <rect key={i} x={geo.x(p.t) - bw / 2} y={geo.y(p.v)} width={bw} height={h} rx={Math.min(2, bw / 2)} fill={SERIES[0]} opacity={hover === null || hover === i ? 0.9 : 0.45} />;
+                });
+              })()
+            : live.map((s, i) => {
+                const d = s.points.map((p, j) => `${j ? "L" : "M"}${geo.x(p.t).toFixed(1)},${geo.y(p.v).toFixed(1)}`).join("");
+                const last = s.points[s.points.length - 1];
+                return (
+                  <g key={s.label}>
+                    {effectiveKind === "area" && <path d={`${d}L${geo.x(last.t)},${geo.y(geo.yMin)}L${geo.x(s.points[0].t)},${geo.y(geo.yMin)}Z`} fill={`url(#${gid}-${i})`} />}
+                    <path d={d} fill="none" stroke={SERIES[i % SERIES.length]} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+                  </g>
+                );
+              })}
+          {hoverT !== undefined && (
+            <g>
+              <line x1={geo.x(hoverT)} x2={geo.x(hoverT)} y1={geo.padT} y2={geo.padT + geo.ih} stroke="var(--text-2)" strokeOpacity="0.45" />
+              {effectiveKind !== "bar" &&
+                live.map((s, i) => {
+                  const p = nearest(s.points, hoverT);
+                  return <circle key={i} cx={geo.x(p.t)} cy={geo.y(p.v)} r={4} fill={SERIES[i]} stroke="var(--panel)" strokeWidth="2" />;
+                })}
+            </g>
+          )}
+        </svg>
+      )}
+      {geo && hoverT !== undefined && (
+        <div className="chart-tip" style={{ left: Math.min(Math.max(geo.x(hoverT), 70), width - 70), top: live.length > 1 ? 28 : 4 }}>
+          <div className="muted mono" style={{ fontSize: 11, marginBottom: 4 }}>
+            {dayClock(hoverT)}
+          </div>
+          {live.map((s, i) => {
+            const p = nearest(s.points, hoverT);
+            return (
+              <div className="tip-row" key={s.label}>
+                <span className="row" style={{ gap: 6 }}>
+                  <span className="swatch" style={{ background: SERIES[i] }} />
+                  <span className="text2">{s.label}</span>
+                </span>
+                <span className="mono tnum">
+                  {fmt(p.v)}
+                  {unit && <span className="muted"> {unit}</span>}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Gauge({ value, max = 100, unit = "%", warn = 80, crit = 90, label }: { value?: number; max?: number; unit?: string; warn?: number; crit?: number; label?: string }) {
+  const v = value ?? 0;
+  const pct = Math.max(0, Math.min(1, v / (max || 100)));
+  const r = 46;
+  const C = Math.PI * r;
+  const color = v >= crit ? "var(--down)" : v >= warn ? "var(--warn)" : "var(--ok)";
+  const state = v >= crit ? "已超过危险线" : v >= warn ? "接近上限" : "健康";
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+      <svg width="100%" viewBox="0 0 120 70" style={{ maxWidth: 180 }} aria-label={`${fmtNum(v)}${unit}`}>
+        <path d="M14 62 A46 46 0 0 1 106 62" fill="none" stroke="var(--panel-3)" strokeWidth="9" strokeLinecap="round" />
+        <path d="M14 62 A46 46 0 0 1 106 62" fill="none" stroke={color} strokeWidth="9" strokeLinecap="round" strokeDasharray={`${C * pct} ${C}`} style={{ transition: "stroke-dasharray .6s" }} />
+        {[warn, crit].map((th, i) => {
+          const a = Math.PI * (1 - Math.min(1, th / (max || 100)));
+          return <line key={i} x1={60 + Math.cos(a) * 38} y1={62 - Math.sin(a) * 38} x2={60 + Math.cos(a) * 54} y2={62 - Math.sin(a) * 54} stroke="var(--bg)" strokeWidth="2" />;
+        })}
+        <text x="60" y="56" textAnchor="middle" fontSize="22" fontWeight="600" fill="var(--text)" fontFamily="var(--font-display)">
+          {value === undefined ? "—" : fmtNum(v)}
+          <tspan fontSize="11" fill="var(--muted)">
+            {unit}
+          </tspan>
+        </text>
+      </svg>
+      <div className="row" style={{ gap: 6, fontSize: 12 }}>
+        <span className="swatch" style={{ background: color, borderRadius: "50%" }} />
+        <span className="text2">{label || state}</span>
+      </div>
+    </div>
+  );
+}
+
+const TASK_COLORS: Record<string, string> = { success: "var(--ok)", failed: "var(--down)", running: "var(--s1)", queued: "var(--faint)", cancelled: "var(--unknown)" };
+
+export function HourBars({ hourly, height = 46 }: { hourly: Record<string, number>[]; height?: number }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const totals = hourly.map((h) => Object.values(h).reduce((a, b) => a + b, 0));
+  const max = Math.max(1, ...totals);
+  return (
+    <div style={{ position: "relative" }}>
+      <div style={{ display: "flex", alignItems: "flex-end", gap: 2, height }} onPointerLeave={() => setHover(null)}>
+        {hourly.map((h, i) => {
+          const order = ["failed", "running", "queued", "cancelled", "success"];
+          return (
+            <div key={i} onPointerEnter={() => setHover(i)} style={{ flex: 1, height: "100%", display: "flex", flexDirection: "column", justifyContent: "flex-end", gap: 1, cursor: "default" }}>
+              {totals[i] === 0 ? (
+                <div style={{ height: 2, background: "var(--panel-3)", borderRadius: 1 }} />
+              ) : (
+                order
+                  .filter((k) => h[k])
+                  .map((k) => <div key={k} style={{ height: `${(h[k] / max) * 100}%`, minHeight: 3, background: TASK_COLORS[k], borderRadius: 2, opacity: hover === null || hover === i ? 1 : 0.5 }} />)
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {hover !== null && totals[hover] > 0 && (
+        <div className="chart-tip" style={{ left: `${((hover + 0.5) / 24) * 100}%`, top: -8, transform: "translate(-50%, -100%)" }}>
+          <div className="muted mono" style={{ fontSize: 11 }}>
+            {23 - hover === 0 ? "最近 1 小时" : `${23 - hover} 小时前`}
+          </div>
+          {Object.entries(hourly[hover]).map(([k, v]) => (
+            <div className="tip-row" key={k}>
+              <span className="row" style={{ gap: 6 }}>
+                <span className="swatch" style={{ background: TASK_COLORS[k] }} />
+                {({ success: "成功", failed: "失败", running: "运行中", queued: "排队", cancelled: "取消" } as Record<string, string>)[k] ?? k}
+              </span>
+              <span className="mono">{v}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export { TASK_COLORS };

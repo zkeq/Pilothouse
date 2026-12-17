@@ -1,0 +1,1087 @@
+package app
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// AgentManager owns live agent sessions (one engine process per chat session).
+type AgentManager struct {
+	app  *App
+	mu   sync.Mutex
+	live map[string]*liveSession
+}
+
+type liveSession struct {
+	m            *AgentManager
+	id           string
+	projectID    string
+	boundProject string // project created during a global session
+	mu           sync.Mutex
+	busy         bool
+	engine       string
+	omp          *ompProc
+	cancel       context.CancelFunc // builtin engine run
+	waiters      map[string]chan any
+	streaming    map[string]*ChatItem // open assistant/thinking items by key
+	lastUsed     time.Time
+	history      []map[string]any // builtin engine conversation
+}
+
+func (ls *liveSession) effectiveProject() string {
+	if ls.projectID != "" {
+		return ls.projectID
+	}
+	return ls.boundProject
+}
+
+func NewAgentManager(a *App) *AgentManager {
+	return &AgentManager{app: a, live: map[string]*liveSession{}}
+}
+
+func (m *AgentManager) topic(id string) string { return "session:" + id }
+
+// agentEnv is the environment for every process Pilothouse spawns: it makes
+// CLIs installed by the agent (bun, npm globals, ~/.local/bin) resolvable.
+func agentEnv() []string {
+	home, _ := os.UserHomeDir()
+	extra := []string{filepath.Join(home, ".bun", "bin"), filepath.Join(home, ".local", "bin"), filepath.Join(home, ".npm-global", "bin"), "/usr/local/bin", "/usr/local/go/bin", filepath.Join(home, "go", "bin")}
+	env := os.Environ()
+	path := os.Getenv("PATH")
+	for _, p := range extra {
+		if !strings.Contains(":"+path+":", ":"+p+":") {
+			path = p + ":" + path
+		}
+	}
+	out := make([]string, 0, len(env)+2)
+	for _, e := range env {
+		if strings.HasPrefix(e, "PATH=") {
+			continue
+		}
+		out = append(out, e)
+	}
+	out = append(out, "PATH="+path)
+	if os.Getenv("HOME") == "" {
+		out = append(out, "HOME="+home)
+	}
+	return out
+}
+
+// FindOmp locates the oh-my-pi binary.
+func (m *AgentManager) FindOmp() string {
+	var configured string
+	m.app.Store.Read(func(st *State) { configured = st.Settings.OmpPath })
+	if configured != "" {
+		if _, err := os.Stat(configured); err == nil {
+			return configured
+		}
+	}
+	home, _ := os.UserHomeDir()
+	for _, p := range []string{filepath.Join(home, ".bun", "bin", "omp"), "/usr/local/bin/omp", "/root/.bun/bin/omp"} {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	for _, dir := range strings.Split(os.Getenv("PATH"), ":") {
+		p := filepath.Join(dir, "omp")
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+func (m *AgentManager) resolveEngine() string {
+	var engine string
+	m.app.Store.Read(func(st *State) { engine = st.Settings.Engine })
+	switch engine {
+	case "builtin":
+		return "builtin"
+	case "omp":
+		return "omp"
+	}
+	if m.FindOmp() != "" {
+		return "omp"
+	}
+	return "builtin"
+}
+
+// Session lifecycle ----------------------------------------------------------------
+
+func (m *AgentManager) CreateSession(projectID, title string) (*AgentSession, error) {
+	s := &AgentSession{ID: NewID("ses"), ProjectID: projectID, Title: title, OmpID: NewUUID(), CreatedAt: time.Now(), UpdatedAt: time.Now()}
+	err := m.app.Store.Write(func(st *State) error {
+		if projectID != "" && findProject(st, projectID) == nil {
+			return fmt.Errorf("项目不存在")
+		}
+		st.Sessions = append(st.Sessions, s)
+		if len(st.Sessions) > 80 {
+			st.Sessions = st.Sessions[len(st.Sessions)-80:]
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	c := *s
+	return &c, nil
+}
+
+func (m *AgentManager) get(id string) (*liveSession, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if ls, ok := m.live[id]; ok {
+		ls.lastUsed = time.Now()
+		return ls, nil
+	}
+	var sess *AgentSession
+	m.app.Store.Read(func(st *State) {
+		if s := findSession(st, id); s != nil {
+			c := *s
+			sess = &c
+		}
+	})
+	if sess == nil {
+		return nil, errors.New("会话不存在")
+	}
+	ls := &liveSession{m: m, id: id, projectID: sess.ProjectID, waiters: map[string]chan any{}, streaming: map[string]*ChatItem{}, lastUsed: time.Now()}
+	m.live[id] = ls
+	return ls, nil
+}
+
+func (m *AgentManager) IsBusy(id string) bool {
+	m.mu.Lock()
+	ls := m.live[id]
+	m.mu.Unlock()
+	if ls == nil {
+		return false
+	}
+	ls.mu.Lock()
+	defer ls.mu.Unlock()
+	return ls.busy
+}
+
+func (m *AgentManager) setBusy(ls *liveSession, busy bool) {
+	ls.mu.Lock()
+	ls.busy = busy
+	ls.mu.Unlock()
+	m.app.Hub().Publish(m.topic(ls.id), Event{Type: "status", Data: map[string]any{"busy": busy}})
+}
+
+// pushItem stores a transcript item (insert or replace by ID) and streams it.
+func (m *AgentManager) pushItem(ls *liveSession, item ChatItem) {
+	if item.At.IsZero() {
+		item.At = time.Now()
+	}
+	_ = m.app.Store.Write(func(st *State) error {
+		s := findSession(st, ls.id)
+		if s == nil {
+			return nil
+		}
+		for i := range s.Items {
+			if s.Items[i].ID == item.ID {
+				s.Items[i] = item
+				s.UpdatedAt = time.Now()
+				return nil
+			}
+		}
+		s.Items = append(s.Items, item)
+		if len(s.Items) > 500 {
+			s.Items = s.Items[len(s.Items)-450:]
+		}
+		s.UpdatedAt = time.Now()
+		if s.Title == "" && item.Role == "user" {
+			s.Title = truncate(strings.ReplaceAll(item.Text, "\n", " "), 40)
+		}
+		return nil
+	})
+	m.app.Hub().Publish(m.topic(ls.id), Event{Type: "item", Data: item})
+}
+
+func (m *AgentManager) notice(ls *liveSession, level, text string) {
+	m.pushItem(ls, ChatItem{ID: NewID("itm"), Role: "notice", Level: level, Text: text})
+}
+
+// Prompt sends a user message to the session's engine.
+func (m *AgentManager) Prompt(id, text string) error {
+	ls, err := m.get(id)
+	if err != nil {
+		return err
+	}
+	var settings Settings
+	m.app.Store.Read(func(st *State) { settings = st.Settings })
+	if settings.Model == "" || settings.ModelBaseURL == "" {
+		return errors.New("还没有配置模型：请在「设置 → 模型」填写 Base URL 与 API Key 并选择模型")
+	}
+	ls.mu.Lock()
+	busy := ls.busy
+	ls.mu.Unlock()
+	m.pushItem(ls, ChatItem{ID: NewID("itm"), Role: "user", Text: text})
+	engine := m.resolveEngine()
+	if busy {
+		// steer the running agent rather than queueing a second run
+		if ls.omp != nil && ls.engine == "omp" {
+			return ls.omp.send(map[string]any{"type": "steer", "message": text})
+		}
+		return errors.New("Agent 正在执行，请稍候或先停止")
+	}
+	m.setBusy(ls, true)
+	if engine == "omp" {
+		if err := m.ensureOmp(ls, settings); err != nil {
+			m.setBusy(ls, false)
+			m.notice(ls, "error", "无法启动 oh-my-pi："+err.Error()+"。已切换到内置引擎。")
+			engine = "builtin"
+		} else {
+			ls.engine = "omp"
+			if err := ls.omp.send(map[string]any{"id": NewID("req"), "type": "prompt", "message": text}); err != nil {
+				m.setBusy(ls, false)
+				return err
+			}
+			return nil
+		}
+	}
+	ls.engine = "builtin"
+	m.setBusy(ls, true)
+	ctx, cancel := context.WithCancel(context.Background())
+	ls.mu.Lock()
+	ls.cancel = cancel
+	ls.mu.Unlock()
+	go func() {
+		defer cancel()
+		defer m.setBusy(ls, false)
+		if err := m.runBuiltin(ctx, ls, settings, text); err != nil && !errors.Is(err, context.Canceled) {
+			m.notice(ls, "error", err.Error())
+		}
+	}()
+	return nil
+}
+
+func (m *AgentManager) Abort(id string) {
+	ls, err := m.get(id)
+	if err != nil {
+		return
+	}
+	ls.mu.Lock()
+	cancel := ls.cancel
+	omp := ls.omp
+	waiters := ls.waiters
+	ls.waiters = map[string]chan any{}
+	ls.mu.Unlock()
+	for _, ch := range waiters {
+		close(ch)
+	}
+	if cancel != nil {
+		cancel()
+	}
+	if omp != nil {
+		_ = omp.send(map[string]any{"type": "abort"})
+	}
+	m.setBusy(ls, false)
+}
+
+// Answer delivers a user's response to a pending ask / form card.
+func (m *AgentManager) Answer(id, requestID string, answer any) error {
+	ls, err := m.get(id)
+	if err != nil {
+		return err
+	}
+	ls.mu.Lock()
+	ch := ls.waiters[requestID]
+	delete(ls.waiters, requestID)
+	ls.mu.Unlock()
+	if ch == nil {
+		return errors.New("这个问题已经过期（Agent 可能已重启），请直接在对话里回复")
+	}
+	defer func() { _ = recover() }() // channel closed by a concurrent abort
+	select {
+	case ch <- answer:
+	default:
+	}
+	return nil
+}
+
+func (ls *liveSession) wait(ctx context.Context, requestID string, timeout time.Duration) (any, error) {
+	ch := make(chan any, 1)
+	ls.mu.Lock()
+	ls.waiters[requestID] = ch
+	ls.mu.Unlock()
+	defer func() {
+		ls.mu.Lock()
+		delete(ls.waiters, requestID)
+		ls.mu.Unlock()
+	}()
+	select {
+	case v, ok := <-ch:
+		if !ok {
+			return nil, errors.New("用户取消了")
+		}
+		return v, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(timeout):
+		return nil, errors.New("等待用户回答超时")
+	}
+}
+
+// askUser shows a choice card and blocks until the user answers.
+func (m *AgentManager) askUser(ctx context.Context, ls *liveSession, title, kind string, qs []AskQuestion) (any, error) {
+	reqID := NewID("ask")
+	item := ChatItem{ID: reqID, Role: "ask", Ask: &AskInfo{RequestID: reqID, Title: title, Questions: qs, Kind: kind}}
+	m.pushItem(ls, item)
+	go m.app.Alerts.Notify(ls.effectiveProject(), "info", "Agent 需要你确认", title)
+	ans, err := ls.wait(ctx, reqID, 30*time.Minute)
+	item.Ask.Answered = true
+	item.Ask.Answer = ans
+	if err != nil {
+		item.Ask.Answer = "（" + err.Error() + "）"
+	}
+	m.pushItem(ls, item)
+	return ans, err
+}
+
+// requestServer shows the credentials form, then verifies SSH and saves the server.
+func (m *AgentManager) requestServer(ctx context.Context, ls *liveSession, args map[string]any) (string, error) {
+	reqID := NewID("frm")
+	port := "22"
+	if p := aNum(args, "port", 0); p > 0 {
+		port = strconv.Itoa(int(p))
+	}
+	form := &FormInfo{RequestID: reqID, Title: orDefault(aStr(args, "reason"), "接入服务器"), Kind: "server", Fields: []FormField{
+		{Name: "name", Label: "名称", Type: "text", Value: aStr(args, "name"), Placeholder: "如 api-prod-1"},
+		{Name: "host", Label: "IP / 域名", Type: "text", Value: aStr(args, "host"), Required: true, Placeholder: "203.0.113.24"},
+		{Name: "port", Label: "SSH 端口", Type: "number", Value: port},
+		{Name: "user", Label: "用户名", Type: "text", Value: orDefault(aStr(args, "user"), "root"), Required: true},
+		{Name: "password", Label: "密码（或私钥口令）", Type: "password"},
+		{Name: "privateKey", Label: "私钥（可选，粘贴 PEM）", Type: "textarea", Placeholder: "-----BEGIN OPENSSH PRIVATE KEY-----"},
+	}}
+	item := ChatItem{ID: reqID, Role: "form", Form: form}
+	m.pushItem(ls, item)
+	for attempt := 0; attempt < 3; attempt++ {
+		raw, err := ls.wait(ctx, reqID, 30*time.Minute)
+		if err != nil {
+			form.Submitted = true
+			form.Summary = err.Error()
+			m.pushItem(ls, item)
+			return "", err
+		}
+		vals, _ := raw.(map[string]string)
+		sv := Server{ID: NewID("srv"), Name: orDefault(vals["name"], vals["host"]), Host: vals["host"], User: orDefault(vals["user"], "root"),
+			Password: vals["password"], PrivateKey: strings.TrimSpace(vals["privateKey"]), Tags: []string{}, Facts: map[string]string{}, Status: StatusUnknown, CreatedAt: time.Now()}
+		sv.Port, _ = strconv.Atoi(orDefault(vals["port"], "22"))
+		sv.AuthType = "password"
+		if sv.PrivateKey != "" {
+			sv.AuthType = "key"
+		}
+		// reuse an existing server entry for the same host/user
+		_ = m.app.Store.Write(func(st *State) error {
+			for _, x := range st.Servers {
+				if x.Host == sv.Host && x.User == sv.User && x.AuthType != "local" {
+					sv.ID = x.ID
+					sv.Facts = copyMap(x.Facts)
+					delete(sv.Facts, "hostKey")
+				}
+			}
+			return nil
+		})
+		m.app.SSH.Drop(sv.ID)
+		res, err := m.app.SSH.Run(ctx, sv, "echo pilothouse-ok; uname -a", 20*time.Second)
+		if err != nil || !strings.Contains(res.Stdout, "pilothouse-ok") {
+			msg := "连接失败"
+			if err != nil {
+				msg += "：" + err.Error()
+			}
+			form.Summary = msg + "。请检查后重新提交。"
+			m.pushItem(ls, item)
+			continue
+		}
+		now := time.Now()
+		sv.Status = StatusOK
+		sv.LastSeen = &now
+		_ = m.app.Store.Write(func(st *State) error {
+			for i, x := range st.Servers {
+				if x.ID == sv.ID {
+					sv.Facts = mergeFacts(x.Facts, sv.Facts)
+					st.Servers[i] = &sv
+					return nil
+				}
+			}
+			st.Servers = append(st.Servers, &sv)
+			return nil
+		})
+		form.Submitted = true
+		form.Summary = fmt.Sprintf("已连接 %s@%s:%d", sv.User, sv.Host, sv.Port)
+		for i := range form.Fields {
+			if form.Fields[i].Type == "password" || form.Fields[i].Type == "textarea" {
+				form.Fields[i].Value = ""
+			}
+		}
+		m.pushItem(ls, item)
+		m.app.Store.Changed("servers", "")
+		m.app.Store.Log(ls.effectiveProject(), "server", "接入服务器 "+sv.Name)
+		disc, derr := m.app.discoverServer(ctx, sv)
+		if derr != nil {
+			disc = "探查失败：" + derr.Error()
+		}
+		return fmt.Sprintf("服务器已接入 server_id=%s（%s）。探查结果：\n%s", sv.ID, strings.TrimSpace(res.Stdout), truncate(disc, 12000)), nil
+	}
+	return "", errors.New("多次连接失败，请让用户核对服务器信息")
+}
+
+func mergeFacts(a, b map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range a {
+		out[k] = v
+	}
+	for k, v := range b {
+		out[k] = v
+	}
+	return out
+}
+
+// SubmitForm delivers form values (secrets stay server-side).
+func (m *AgentManager) SubmitForm(id, requestID string, values map[string]string) error {
+	return m.Answer(id, requestID, values)
+}
+
+func (m *AgentManager) StopAll() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, ls := range m.live {
+		if ls.omp != nil {
+			ls.omp.kill()
+		}
+		if ls.cancel != nil {
+			ls.cancel()
+		}
+	}
+}
+
+// RestartAll stops engine processes so new settings (model, key) apply.
+func (m *AgentManager) RestartAll() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, ls := range m.live {
+		ls.mu.Lock()
+		if ls.omp != nil && !ls.busy {
+			ls.omp.kill()
+			ls.omp = nil
+		}
+		ls.history = nil
+		ls.mu.Unlock()
+	}
+}
+
+func (m *AgentManager) ReapIdle(stop <-chan struct{}) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+			m.mu.Lock()
+			for id, ls := range m.live {
+				ls.mu.Lock()
+				idle := !ls.busy && time.Since(ls.lastUsed) > 30*time.Minute
+				if idle {
+					if ls.omp != nil {
+						ls.omp.kill()
+					}
+					delete(m.live, id)
+				}
+				ls.mu.Unlock()
+			}
+			m.mu.Unlock()
+		}
+	}
+}
+
+// System prompt -------------------------------------------------------------------
+
+func (m *AgentManager) systemPrompt(ls *liveSession) string {
+	var b strings.Builder
+	b.WriteString(basePrompt)
+	b.WriteString("\n\n## 当前时间\n" + time.Now().Format("2006-01-02 15:04 MST") + "\n")
+	home, _ := os.UserHomeDir()
+	b.WriteString("\n## 运行环境\n你运行在用户自己的服务器上（Pilothouse 主机），HOME=" + home + "，以该用户身份执行 bash。CLI 登录态保存在这台机器上，之后所有会话都能复用。\n")
+	pid := ls.effectiveProject()
+	if pid != "" {
+		ctx := m.app.overviewForAgent(pid)
+		b.WriteString("\n## 当前项目上下文（会话开始时的快照，最新状态请调用 ph_overview）\n```json\n")
+		b.WriteString(truncate(toJSON(ctx), 16000))
+		b.WriteString("\n```\n你在这个项目的专属会话中：用户说的“服务”“后端”“前端”默认指本项目的资源。严格遵守项目记忆中的运维规则；执行重启等动作前先检查规则要求的条件（如 ph_tasks 确认无运行中任务），优先通过 ph_run_action 执行已定义的动作。\n")
+	} else {
+		ctx := m.app.overviewForAgent("")
+		b.WriteString("\n## 全局概览（快照）\n```json\n")
+		b.WriteString(truncate(toJSON(ctx), 8000))
+		b.WriteString("\n```\n")
+	}
+	return b.String()
+}
+
+const basePrompt = `你是 Pilothouse 的运维 Agent。Pilothouse 是用户自部署的 AI 运维与项目监控面板：把一个产品分散在不同厂商的前端、后端、服务器、容器、CDN 和业务任务关联成“项目”，持续采集状态，生成面板，异常时推送给用户，并在项目上下文中排障。用户有几十个项目，经常用手机操作，你的目标是让他随时掌控所有项目。
+
+## 工作方式
+- 用中文简洁回复。先行动，后汇报；不要罗列你“将要”做什么，直接做。
+- 开始前调用 ph_overview 了解现状，避免重复创建项目/资源/采集器。
+- 资源接入以对话为主：用户描述想接入的东西，你负责安装工具、引导授权、发现资源、建立项目关联、配置采集与面板，最后用一两句话告诉用户结果和首页能看到什么。
+- 需要用户做选择时（选哪个容器、哪些站点、确认危险操作）用 ph_ask 给出选项，不要让用户手打。
+- 需要服务器凭据时只能用 ph_request_server 弹出表单；绝不要求用户在聊天里发送密码、密钥或 token；不要在回复里复述任何密钥。
+
+## 安装 CLI 与授权
+- 用 bash 安装厂商 CLI，优先国内可用的源：npm 包加 --registry=https://registry.npmmirror.com；pip 加 -i https://pypi.tuna.tsinghua.edu.cn/simple。例如：
+  - Cloudflare: npm i -g wrangler --registry=https://registry.npmmirror.com；登录 wrangler login（回调到 localhost:8976，需 callback_relay=true）；也可用 API Token。
+  - 腾讯云（含 EdgeOne）: pip install tccli；tccli auth login 会给出浏览器授权链接；或 tccli configure。EdgeOne 流量数据: tccli teo DescribeTimingL7AnalysisData。
+  - 阿里云: aliyun CLI；Vercel: npx vercel login；GitHub: gh auth login --web（设备码）。
+- 交互式登录命令要放到后台运行并把输出写到日志文件（例如 nohup wrangler login > /tmp/wrangler-login.log 2>&1 &，必要时加 BROWSER=echo 或 --no-browser 之类参数阻止它尝试打开本机浏览器），然后读取日志里的授权链接或设备码，用 ph_auth_link 展示给用户。随后轮询 CLI 的状态命令直到登录成功。
+- 授权完成后 CLI 的凭据持久化在这台机器上。向用户确认“已登录”，并在项目资源的 meta 里记下账号/区域等定位信息（不要记录密钥）。
+
+## 采集与面板
+- 周期性数据一律做成采集器（ph_upsert_collector），默认 300 秒，用户指定周期时按用户的来。
+- 云厂商统计（访问量、流量、带宽、请求数、缓存命中率）用 command 采集器：写一个调用已登录 CLI 或 API 的 shell 脚本（可保存到 ~/.pilothouse-scripts/ 下再调用），用 jq/python 把结果转换成 {"metrics":{...},"message":"..."} JSON 输出。先在 bash 里手动跑通，再保存为采集器。
+- 服务器健康用 server 采集器，容器用 docker 采集器，前后端在线用 http 采集器。
+- 指标命名：小写+下划线，前缀区分资源，如 web.latency_ms、cdn.visits_24h、cdn.traffic_gb_24h、srv.disk_pct、api.up。
+- 采集器跑通后立刻配置面板组件（ph_upsert_widget）：项目页至少有在线状态、关键流量图、服务器资源；挑 2~4 个最关键的指标 pinned=true 显示在首页该项目行。数值要带单位。
+- 业务任务（如每天的 skill 任务）由业务系统调用 ingest 接口上报；用 ph_tasks 获取地址与示例，帮用户把上报代码加到他的项目中（如果他给了代码位置）。任务失败会自动推送。
+- 告警：采集器连续失败和任务失败会自动告警；数值阈值用 ph_upsert_alert_rule（如磁盘 > 85%）。
+
+## 项目记忆与运维规则
+- 用户可能让你读取某个项目文档（例如开发 Agent Codex 写的 AGENTS.md / 运维手册）：用 ph_memory op=import 导入，之后它就是这个项目的长期记忆。
+- 读完要把可执行规则落实：例如“修复后要等没有任务时再重启”→ ph_upsert_action 定义重启动作并设 guard=no_running_tasks。只把规则存成文字是不够的。
+- 排障顺序按请求链路：CDN/前端 → 后端接口 → 服务器/容器 → 日志。执行修改或重启前说明要做什么；破坏性操作（删除数据、重装、改防火墙）必须先 ph_ask 确认。执行后再次验证结果。
+
+## 回复格式
+- Markdown，短段落，关键数字加粗。结尾可给 1~3 个用户可能想做的下一步。`
+
+// oh-my-pi engine ------------------------------------------------------------------
+
+type ompProc struct {
+	cmd     *exec.Cmd
+	stdin   io.WriteCloser
+	wmu     sync.Mutex
+	done    chan struct{}
+	stderr  *limitedBuffer
+	ready   chan struct{}
+	cancels sync.Map // host call id -> context.CancelFunc
+}
+
+func (p *ompProc) send(v map[string]any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	p.wmu.Lock()
+	defer p.wmu.Unlock()
+	select {
+	case <-p.done:
+		return errors.New("oh-my-pi 进程已退出")
+	default:
+	}
+	_, err = p.stdin.Write(append(b, '\n'))
+	return err
+}
+
+func (p *ompProc) kill() {
+	if p.cmd != nil && p.cmd.Process != nil {
+		_ = p.cmd.Process.Kill()
+	}
+}
+
+var reasoningModel = regexp.MustCompile(`(?i)(reason|r1|think|qwq|o1|o3|o4|gpt-5|k2-thinking|glm-4\.[5-9]|deepseek-v3\.[1-9]|qwen3)`)
+
+func yamlStr(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+// writeOmpConfig writes models.yml for the custom provider; the API key is
+// passed through the environment, never written to disk by Pilothouse.
+func (m *AgentManager) writeOmpConfig(settings Settings) (string, error) {
+	dir := filepath.Join(m.app.Store.Dir(), "agent", "omp")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	models := settings.Models
+	if !contains(models, settings.Model) {
+		models = append([]string{settings.Model}, models...)
+	}
+	if len(models) > 200 {
+		models = models[:200]
+	}
+	var b strings.Builder
+	b.WriteString("# Generated by Pilothouse. Edit model settings in the Pilothouse UI.\nproviders:\n  pilothouse:\n")
+	b.WriteString("    baseUrl: " + yamlStr(strings.TrimRight(settings.ModelBaseURL, "/")) + "\n")
+	b.WriteString("    apiKey: PILOTHOUSE_MODEL_KEY\n    api: openai-completions\n    disableStrictTools: true\n    models:\n")
+	for _, id := range models {
+		b.WriteString("      - id: " + yamlStr(id) + "\n        name: " + yamlStr(id) + "\n")
+		b.WriteString("        reasoning: " + strconv.FormatBool(reasoningModel.MatchString(id)) + "\n")
+		b.WriteString("        input: [text]\n        contextWindow: 128000\n        maxTokens: 16384\n")
+		b.WriteString("        cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0}\n")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "models.yml"), []byte(b.String()), 0o600); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+func (m *AgentManager) ensureOmp(ls *liveSession, settings Settings) error {
+	ls.mu.Lock()
+	if ls.omp != nil {
+		select {
+		case <-ls.omp.done:
+			ls.omp = nil
+		default:
+			ls.mu.Unlock()
+			return nil
+		}
+	}
+	ls.mu.Unlock()
+	bin := m.FindOmp()
+	if bin == "" {
+		return errors.New("未找到 omp，可在「设置 → Agent 引擎」中一键安装")
+	}
+	agentDir, err := m.writeOmpConfig(settings)
+	if err != nil {
+		return err
+	}
+	base := filepath.Join(m.app.Store.Dir(), "agent")
+	workspace := filepath.Join(base, "workspaces", orDefault(ls.effectiveProject(), "global"))
+	sessDir := filepath.Join(base, "sessions")
+	_ = os.MkdirAll(workspace, 0o700)
+	_ = os.MkdirAll(sessDir, 0o700)
+	promptFile := filepath.Join(base, "prompt-"+ls.id+".md")
+	if err := os.WriteFile(promptFile, []byte(m.systemPrompt(ls)), 0o600); err != nil {
+		return err
+	}
+	var ompID, approval string
+	m.app.Store.Read(func(st *State) {
+		if s := findSession(st, ls.id); s != nil {
+			ompID = s.OmpID
+		}
+		approval = st.Settings.ApprovalMode
+	})
+	if ompID == "" {
+		ompID = NewUUID()
+	}
+	args := []string{"--mode", "rpc", "--model", "pilothouse/" + settings.Model,
+		"--session-dir", sessDir, "--session-id", ompID, "--append-system-prompt", promptFile,
+		"--approval-mode", orDefault(approval, "yolo")}
+	if reasoningModel.MatchString(settings.Model) && settings.ThinkingLevel != "" && settings.ThinkingLevel != "off" {
+		args = append(args, "--thinking", settings.ThinkingLevel)
+	}
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = workspace
+	cmd.Env = append(agentEnv(), "PI_CODING_AGENT_DIR="+agentDir, "PILOTHOUSE_MODEL_KEY="+settings.ModelAPIKey, "PILOTHOUSE_SESSION="+ls.id, "NO_COLOR=1")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	stderr := &limitedBuffer{max: 16 * 1024}
+	cmd.Stderr = stderr
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	p := &ompProc{cmd: cmd, stdin: stdin, done: make(chan struct{}), stderr: stderr, ready: make(chan struct{})}
+	go func() {
+		err := cmd.Wait()
+		close(p.done)
+		ls.mu.Lock()
+		wasBusy := ls.busy
+		if ls.omp == p {
+			ls.omp = nil
+		}
+		ls.mu.Unlock()
+		if wasBusy {
+			msg := "oh-my-pi 进程意外退出"
+			if err != nil {
+				msg += "：" + err.Error()
+			}
+			if tail := strings.TrimSpace(stderr.String()); tail != "" {
+				msg += "\n" + truncate(tail[max(0, len(tail)-1500):], 1500)
+			}
+			m.notice(ls, "error", msg)
+			m.setBusy(ls, false)
+		}
+	}()
+	go m.readOmp(ls, p, stdout)
+	select {
+	case <-p.ready:
+	case <-p.done:
+		return fmt.Errorf("进程启动即退出：%s", truncate(strings.TrimSpace(stderr.String()), 1200))
+	case <-time.After(45 * time.Second):
+		p.kill()
+		return errors.New("等待 oh-my-pi 就绪超时")
+	}
+	ls.mu.Lock()
+	ls.omp = p
+	ls.mu.Unlock()
+	tools := make([]map[string]any, 0, len(hostTools))
+	for _, t := range hostTools {
+		tools = append(tools, map[string]any{"name": t.Name, "label": t.Label, "description": t.Description, "parameters": t.Parameters, "loadMode": "essential"})
+	}
+	_ = p.send(map[string]any{"id": NewID("req"), "type": "set_host_tools", "tools": tools})
+	_ = p.send(map[string]any{"id": NewID("req"), "type": "set_event_filter", "events": nil, "messageUpdates": "delta"})
+	_ = p.send(map[string]any{"id": NewID("req"), "type": "set_ask_dialog", "enabled": true})
+	return nil
+}
+
+func (m *AgentManager) readOmp(ls *liveSession, p *ompProc, r io.Reader) {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 1024*1024), 64*1024*1024)
+	readyOnce := sync.Once{}
+	markReady := func() { readyOnce.Do(func() { close(p.ready) }) }
+	// if the runtime never sends "ready", proceed after a short grace period
+	go func() {
+		select {
+		case <-time.After(8 * time.Second):
+			markReady()
+		case <-p.done:
+		}
+	}()
+	for sc.Scan() {
+		line := sc.Bytes()
+		if len(line) == 0 || line[0] != '{' {
+			continue
+		}
+		var ev map[string]any
+		if err := json.Unmarshal(line, &ev); err != nil {
+			continue
+		}
+		typ, _ := ev["type"].(string)
+		switch typ {
+		case "ready":
+			markReady()
+		case "response":
+			if ok, _ := ev["success"].(bool); !ok {
+				cmd, _ := ev["command"].(string)
+				msg := aStr(ev, "error")
+				if cmd == "prompt" || cmd == "steer" {
+					m.notice(ls, "error", "oh-my-pi 拒绝了请求："+msg)
+					m.setBusy(ls, false)
+				} else if cmd != "set_ask_dialog" && cmd != "set_event_filter" {
+					log.Printf("omp %s failed: %s", cmd, msg)
+				}
+			}
+		case "message_update":
+			m.handleDelta(ls, ev)
+		case "message_end":
+			m.closeStreaming(ls)
+			if msg, ok := ev["message"].(map[string]any); ok {
+				if aStr(msg, "role") == "assistant" && aStr(msg, "stopReason") == "error" {
+					m.notice(ls, "error", "模型调用失败："+orDefault(aStr(msg, "errorMessage"), "未知错误"))
+				}
+			}
+		case "tool_execution_start":
+			name := aStr(ev, "toolName")
+			if strings.HasPrefix(name, "ph_ask") || name == "ph_request_server" || name == "ph_auth_link" {
+				// these render their own cards
+				break
+			}
+			m.pushItem(ls, ChatItem{ID: "tool-" + aStr(ev, "toolCallId"), Role: "tool", Tool: &ToolCallInfo{CallID: aStr(ev, "toolCallId"), Name: name, Args: ev["args"], Status: "running"}})
+		case "tool_execution_end":
+			name := aStr(ev, "toolName")
+			if strings.HasPrefix(name, "ph_ask") || name == "ph_request_server" || name == "ph_auth_link" {
+				break
+			}
+			isErr, _ := ev["isError"].(bool)
+			status := "done"
+			if isErr {
+				status = "error"
+			}
+			var args any
+			m.app.Store.Read(func(st *State) {
+				if s := findSession(st, ls.id); s != nil {
+					for _, it := range s.Items {
+						if it.ID == "tool-"+aStr(ev, "toolCallId") && it.Tool != nil {
+							args = it.Tool.Args
+						}
+					}
+				}
+			})
+			m.pushItem(ls, ChatItem{ID: "tool-" + aStr(ev, "toolCallId"), Role: "tool", Tool: &ToolCallInfo{CallID: aStr(ev, "toolCallId"), Name: name, Args: args, Result: truncate(resultText(ev["result"]), 6000), IsError: isErr, Status: status}})
+		case "agent_end":
+			if term, ok := ev["isTerminal"].(bool); !ok || term {
+				m.closeStreaming(ls)
+				m.setBusy(ls, false)
+			}
+		case "auto_retry_start":
+			m.notice(ls, "warning", fmt.Sprintf("模型请求失败，正在重试（第 %v 次）：%s", ev["attempt"], aStr(ev, "errorMessage")))
+		case "notice":
+			lvl := aStr(ev, "level")
+			if lvl == "warning" || lvl == "error" {
+				m.notice(ls, lvl, aStr(ev, "message"))
+			}
+		case "host_tool_call":
+			go m.handleHostCall(ls, p, ev)
+		case "host_tool_cancel":
+			if c, ok := p.cancels.Load(aStr(ev, "targetId")); ok {
+				c.(context.CancelFunc)()
+			}
+		case "extension_ui_request":
+			go m.handleUIRequest(ls, p, ev)
+		}
+	}
+	markReady()
+}
+
+func resultText(v any) string {
+	r, ok := v.(map[string]any)
+	if !ok {
+		if s, ok := v.(string); ok {
+			return s
+		}
+		return ""
+	}
+	var parts []string
+	if content, ok := r["content"].([]any); ok {
+		for _, c := range content {
+			if cm, ok := c.(map[string]any); ok && aStr(cm, "type") == "text" {
+				parts = append(parts, aStr(cm, "text"))
+			}
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+func (m *AgentManager) handleDelta(ls *liveSession, ev map[string]any) {
+	ame, _ := ev["assistantMessageEvent"].(map[string]any)
+	if ame == nil {
+		return
+	}
+	t := aStr(ame, "type")
+	key := aStr(ev, "messageId") + ":" + fmt.Sprint(ame["contentIndex"])
+	role := "assistant"
+	if strings.HasPrefix(t, "thinking") {
+		role = "thinking"
+	}
+	switch t {
+	case "text_start", "thinking_start":
+		ls.mu.Lock()
+		it := &ChatItem{ID: NewID("itm"), Role: role, At: time.Now()}
+		ls.streaming[key] = it
+		ls.mu.Unlock()
+		m.app.Hub().Publish(m.topic(ls.id), Event{Type: "item", Data: *it})
+	case "text_delta", "thinking_delta":
+		delta, _ := ame["delta"].(string)
+		ls.mu.Lock()
+		it := ls.streaming[key]
+		if it == nil {
+			it = &ChatItem{ID: NewID("itm"), Role: role, At: time.Now()}
+			ls.streaming[key] = it
+			ls.mu.Unlock()
+			m.app.Hub().Publish(m.topic(ls.id), Event{Type: "item", Data: *it})
+			ls.mu.Lock()
+		}
+		it.Text += delta
+		id := it.ID
+		ls.mu.Unlock()
+		m.app.Hub().Publish(m.topic(ls.id), Event{Type: "delta", Data: map[string]string{"id": id, "text": delta}})
+	case "text_end", "thinking_end":
+		ls.mu.Lock()
+		it := ls.streaming[key]
+		delete(ls.streaming, key)
+		ls.mu.Unlock()
+		if it != nil && strings.TrimSpace(it.Text) != "" {
+			m.pushItem(ls, *it)
+		}
+	}
+}
+
+func (m *AgentManager) closeStreaming(ls *liveSession) {
+	ls.mu.Lock()
+	items := ls.streaming
+	ls.streaming = map[string]*ChatItem{}
+	ls.mu.Unlock()
+	for _, it := range items {
+		if strings.TrimSpace(it.Text) != "" {
+			m.pushItem(ls, *it)
+		}
+	}
+}
+
+func (m *AgentManager) handleHostCall(ls *liveSession, p *ompProc, ev map[string]any) {
+	id := aStr(ev, "id")
+	name := aStr(ev, "toolName")
+	args, _ := ev["arguments"].(map[string]any)
+	if args == nil {
+		args = map[string]any{}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	p.cancels.Store(id, cancel)
+	defer func() { p.cancels.Delete(id); cancel() }()
+	out, err := m.ExecTool(ctx, ls, name, args)
+	frame := map[string]any{"type": "host_tool_result", "id": id}
+	if err != nil {
+		frame["result"] = map[string]any{"content": []map[string]any{{"type": "text", "text": "错误：" + err.Error()}}}
+		frame["isError"] = true
+	} else {
+		frame["result"] = map[string]any{"content": []map[string]any{{"type": "text", "text": out}}}
+	}
+	if err := p.send(frame); err != nil {
+		log.Printf("host tool result: %v", err)
+	}
+}
+
+func (m *AgentManager) handleUIRequest(ls *liveSession, p *ompProc, ev map[string]any) {
+	id := aStr(ev, "id")
+	method := aStr(ev, "method")
+	respond := func(extra map[string]any) {
+		frame := map[string]any{"type": "extension_ui_response", "id": id}
+		for k, v := range extra {
+			frame[k] = v
+		}
+		_ = p.send(frame)
+	}
+	ctx := context.Background()
+	switch method {
+	case "select":
+		var opts []AskOption
+		for _, o := range toStrings(ev["options"]) {
+			opts = append(opts, AskOption{Label: o})
+		}
+		title := aStr(ev, "title")
+		ans, err := m.askUser(ctx, ls, title, "select", []AskQuestion{{ID: "q1", Question: title, Options: opts}})
+		if err != nil {
+			respond(map[string]any{"cancelled": true})
+			return
+		}
+		respond(map[string]any{"value": firstAnswer(ans)})
+	case "confirm":
+		title := aStr(ev, "title")
+		ans, err := m.askUser(ctx, ls, title, "confirm", []AskQuestion{{ID: "q1", Question: aStr(ev, "message"), Options: []AskOption{{Label: "确认"}, {Label: "取消"}}}})
+		if err != nil {
+			respond(map[string]any{"cancelled": true})
+			return
+		}
+		respond(map[string]any{"confirmed": firstAnswer(ans) == "确认"})
+	case "input":
+		title := aStr(ev, "title")
+		ans, err := m.askUser(ctx, ls, title, "input", []AskQuestion{{ID: "q1", Question: title, Options: []AskOption{}}})
+		if err != nil {
+			respond(map[string]any{"cancelled": true})
+			return
+		}
+		respond(map[string]any{"value": firstAnswer(ans)})
+	case "ask":
+		var qs []AskQuestion
+		if list, ok := ev["questions"].([]any); ok {
+			for _, q := range list {
+				qm, _ := q.(map[string]any)
+				if qm == nil {
+					continue
+				}
+				aq := AskQuestion{ID: aStr(qm, "id"), Question: aStr(qm, "question"), Multi: aBool(qm, "multi", false)}
+				if ol, ok := qm["options"].([]any); ok {
+					for _, o := range ol {
+						if om, ok := o.(map[string]any); ok {
+							aq.Options = append(aq.Options, AskOption{Label: aStr(om, "label"), Description: aStr(om, "description")})
+						}
+					}
+				}
+				qs = append(qs, aq)
+			}
+		}
+		ans, err := m.askUser(ctx, ls, "Agent 的问题", "ask", qs)
+		if err != nil {
+			respond(map[string]any{"cancelled": true})
+			return
+		}
+		answers := []map[string]any{}
+		am, _ := ans.(map[string]any)
+		for _, q := range qs {
+			var selected []string
+			custom := ""
+			for _, v := range toStrings(am[q.ID]) {
+				isOpt := false
+				for _, o := range q.Options {
+					if o.Label == v {
+						isOpt = true
+					}
+				}
+				if isOpt {
+					if !contains(selected, v) {
+						selected = append(selected, v)
+					}
+				} else {
+					custom = v
+				}
+			}
+			a := map[string]any{"id": q.ID, "selectedOptions": nonNil(selected)}
+			if custom != "" {
+				a["customInput"] = custom
+			}
+			answers = append(answers, a)
+		}
+		respond(map[string]any{"answers": answers})
+	case "notify":
+		m.notice(ls, orDefault(aStr(ev, "notifyType"), "info"), aStr(ev, "message"))
+	case "open_url":
+		m.pushItem(ls, ChatItem{ID: NewID("itm"), Role: "link", Link: &LinkInfo{URL: aStr(ev, "url"), Title: orDefault(aStr(ev, "title"), "打开链接"), Instructions: aStr(ev, "instructions"), Relay: true}})
+	case "editor", "form":
+		respond(map[string]any{"cancelled": true})
+	case "cancel":
+		target := aStr(ev, "targetId")
+		ls.mu.Lock()
+		for k, ch := range ls.waiters {
+			if k == target {
+				close(ch)
+				delete(ls.waiters, k)
+			}
+		}
+		ls.mu.Unlock()
+	}
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+func toStrings(v any) []string {
+	switch x := v.(type) {
+	case []any:
+		var out []string
+		for _, e := range x {
+			if s, ok := e.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	case []string:
+		return x
+	case string:
+		return []string{x}
+	}
+	return nil
+}
+
+// firstAnswer extracts a single string from an ask answer ({q1: [..]} or string).
+func firstAnswer(ans any) string {
+	switch x := ans.(type) {
+	case string:
+		return x
+	case map[string]any:
+		for _, v := range x {
+			if s := toStrings(v); len(s) > 0 {
+				return s[0]
+			}
+		}
+	}
+	return ""
+}

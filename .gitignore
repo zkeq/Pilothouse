@@ -1,0 +1,7 @@
+node_modules/
+web/dist/
+.netlify/
+.netlify-cache/
+server/pilothouse
+*.log
+.DS_Store

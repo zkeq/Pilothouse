@@ -1,0 +1,26 @@
+# The web client is a static SPA. The build also cross-compiles the Go server
+# so https://<site>/install.sh and /releases/* serve the one-line installer.
+[build]
+  command = "bash scripts/build-release.sh"
+  publish = "web/dist"
+
+[build.environment]
+  GO_VERSION = "1.26.2"
+  NODE_VERSION = "22"
+
+[[headers]]
+  for = "/install.sh"
+  [headers.values]
+    Content-Type = "text/x-shellscript; charset=utf-8"
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/releases/*"
+  [headers.values]
+    Content-Type = "application/octet-stream"
+    Cache-Control = "public, max-age=300"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

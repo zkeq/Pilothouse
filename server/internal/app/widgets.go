@@ -1,0 +1,328 @@
+package app
+
+import (
+	"math"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+func cfgStr(c map[string]any, k string) string {
+	if v, ok := c[k].(string); ok {
+		return strings.TrimSpace(v)
+	}
+	return ""
+}
+
+func cfgNum(c map[string]any, k string, def float64) float64 {
+	switch v := c[k].(type) {
+	case float64:
+		return v
+	case int:
+		return float64(v)
+	}
+	return def
+}
+
+func cfgBool(c map[string]any, k string, def bool) bool {
+	if v, ok := c[k].(bool); ok {
+		return v
+	}
+	return def
+}
+
+// metricRef splits "project:metric" references used on the overview board.
+func metricRef(defaultProject string, cfg map[string]any, metric string) (string, string) {
+	pid := cfgStr(cfg, "project")
+	if pid == "" {
+		pid = defaultProject
+	}
+	if i := strings.Index(metric, ":"); i > 0 && strings.HasPrefix(metric[:i], "prj_") {
+		return metric[:i], metric[i+1:]
+	}
+	return pid, metric
+}
+
+func aggregate(pts []Point, agg string) (float64, bool) {
+	if len(pts) == 0 {
+		return 0, false
+	}
+	switch agg {
+	case "sum":
+		s := 0.0
+		for _, p := range pts {
+			s += p.V
+		}
+		return s, true
+	case "avg":
+		s := 0.0
+		for _, p := range pts {
+			s += p.V
+		}
+		return s / float64(len(pts)), true
+	case "max":
+		m := pts[0].V
+		for _, p := range pts {
+			m = math.Max(m, p.V)
+		}
+		return m, true
+	case "min":
+		m := pts[0].V
+		for _, p := range pts {
+			m = math.Min(m, p.V)
+		}
+		return m, true
+	case "delta":
+		return pts[len(pts)-1].V - pts[0].V, true
+	}
+	return pts[len(pts)-1].V, true
+}
+
+// ResolveWidget computes the data a widget needs to render.
+func (a *App) ResolveWidget(w *Widget) map[string]any {
+	cfg := w.Config
+	if cfg == nil {
+		cfg = map[string]any{}
+	}
+	now := time.Now()
+	rng := rangeDur(cfgStr(cfg, "range"))
+	since := now.Add(-rng)
+	data := map[string]any{}
+	switch w.Type {
+	case "stat", "gauge":
+		pid, metric := metricRef(w.ProjectID, cfg, cfgStr(cfg, "metric"))
+		agg := cfgStr(cfg, "agg")
+		if w.Type == "gauge" {
+			agg = "last"
+		}
+		pts := a.Store.Metrics.Query(pid, metric, since, 0)
+		if v, ok := aggregate(pts, agg); ok {
+			data["value"] = v
+			data["at"] = pts[len(pts)-1].T
+		}
+		if agg != "" && agg != "last" {
+			prev := a.Store.Metrics.Query(pid, metric, since.Add(-rng), 0)
+			var prevPts []Point
+			for _, p := range prev {
+				if p.T < since.Unix() {
+					prevPts = append(prevPts, p)
+				}
+			}
+			if v, ok := aggregate(prevPts, agg); ok {
+				data["previous"] = v
+			}
+		} else if len(pts) > 1 {
+			data["previous"] = pts[0].V
+		}
+		if w.Type == "stat" && cfgBool(cfg, "sparkline", true) {
+			data["spark"] = a.Store.Metrics.Query(pid, metric, since, 48)
+		}
+	case "chart":
+		var series []map[string]any
+		if list, ok := cfg["series"].([]any); ok {
+			for _, s := range list {
+				sm, _ := s.(map[string]any)
+				if sm == nil {
+					if name, ok := s.(string); ok {
+						sm = map[string]any{"metric": name}
+					} else {
+						continue
+					}
+				}
+				pid, metric := metricRef(w.ProjectID, sm, cfgStr(sm, "metric"))
+				if cfgStr(sm, "project") == "" {
+					pid, metric = metricRef(w.ProjectID, cfg, cfgStr(sm, "metric"))
+				}
+				series = append(series, map[string]any{"metric": metric, "label": orDefault(cfgStr(sm, "label"), metric), "points": nonNilPts(a.Store.Metrics.Query(pid, metric, since, 160))})
+			}
+		} else if m := cfgStr(cfg, "metric"); m != "" {
+			pid, metric := metricRef(w.ProjectID, cfg, m)
+			series = append(series, map[string]any{"metric": metric, "label": metric, "points": nonNilPts(a.Store.Metrics.Query(pid, metric, since, 160))})
+		}
+		data["series"] = series
+		data["from"] = since.Unix()
+		data["to"] = now.Unix()
+	case "status":
+		ids := toStrings(cfg["collectors"])
+		var items []map[string]any
+		a.Store.Read(func(st *State) {
+			for _, c := range st.Collectors {
+				if (len(ids) > 0 && contains(ids, c.ID)) || (len(ids) == 0 && c.ProjectID == w.ProjectID && c.Enabled) {
+					items = append(items, map[string]any{"id": c.ID, "label": c.Name, "type": c.Type, "status": orDefault(c.LastStatus, StatusUnknown), "message": c.LastMessage, "lastRun": c.LastRun, "values": c.LastValues})
+				}
+			}
+		})
+		data["items"] = items
+	case "progress":
+		if cfgStr(cfg, "metric") != "" {
+			pid, metric := metricRef(w.ProjectID, cfg, cfgStr(cfg, "metric"))
+			if p, ok := a.Store.Metrics.Last(pid, metric); ok {
+				data["value"] = p.V
+			}
+			data["max"] = cfgNum(cfg, "max", 100)
+			break
+		}
+		group := cfgStr(cfg, "group")
+		counts := map[string]int{}
+		var buckets [24]map[string]int
+		a.Store.Read(func(st *State) {
+			for _, t := range st.Tasks {
+				if t.ProjectID != w.ProjectID || (group != "" && t.Group != group) || t.UpdatedAt.Before(since) {
+					continue
+				}
+				counts[t.Status]++
+				counts["total"]++
+				if rng <= 24*time.Hour {
+					h := int(now.Sub(t.UpdatedAt).Hours())
+					if h >= 0 && h < 24 {
+						if buckets[23-h] == nil {
+							buckets[23-h] = map[string]int{}
+						}
+						buckets[23-h][t.Status]++
+					}
+				}
+			}
+		})
+		data["counts"] = counts
+		hourly := make([]map[string]int, 24)
+		for i, b := range buckets {
+			if b == nil {
+				b = map[string]int{}
+			}
+			hourly[i] = b
+		}
+		data["hourly"] = hourly
+		if expected := cfgNum(cfg, "expected", 0); expected > 0 {
+			data["expected"] = expected
+		}
+	case "tasks":
+		group := cfgStr(cfg, "group")
+		limit := int(cfgNum(cfg, "limit", 20))
+		onlyFailed := cfgBool(cfg, "onlyFailed", false)
+		var list []Task
+		a.Store.Read(func(st *State) {
+			for _, t := range st.Tasks {
+				if t.ProjectID == w.ProjectID && (group == "" || t.Group == group) && (!onlyFailed || t.Status == "failed") {
+					list = append(list, *t)
+				}
+			}
+		})
+		sort.Slice(list, func(i, j int) bool { return list[i].UpdatedAt.After(list[j].UpdatedAt) })
+		if len(list) > limit {
+			list = list[:limit]
+		}
+		data["tasks"] = list
+	case "table":
+		cid := cfgStr(cfg, "collector_id")
+		a.Store.Read(func(st *State) {
+			if c := findCollector(st, cid); c != nil {
+				data["rows"] = c.LastData
+				data["at"] = c.LastRun
+			}
+		})
+		if data["rows"] == nil {
+			data["rows"] = cfg["rows"]
+		}
+	case "alerts":
+		limit := int(cfgNum(cfg, "limit", 10))
+		var list []Alert
+		a.Store.Read(func(st *State) {
+			for i := len(st.Alerts) - 1; i >= 0 && len(list) < limit; i-- {
+				al := st.Alerts[i]
+				if w.ProjectID == "" || al.ProjectID == w.ProjectID {
+					list = append(list, *al)
+				}
+			}
+		})
+		data["alerts"] = list
+	case "custom":
+		pid := orDefault(cfgStr(cfg, "project"), w.ProjectID)
+		latest := map[string]float64{}
+		series := map[string][]Point{}
+		for _, n := range a.Store.Metrics.Names(pid) {
+			if p, ok := a.Store.Metrics.Last(pid, n); ok {
+				latest[n] = p.V
+			}
+		}
+		for _, n := range toStrings(cfg["series"]) {
+			series[n] = nonNilPts(a.Store.Metrics.Query(pid, n, since, 120))
+		}
+		data["metrics"] = latest
+		data["series"] = series
+		if cid := cfgStr(cfg, "collector_id"); cid != "" {
+			a.Store.Read(func(st *State) {
+				if c := findCollector(st, cid); c != nil {
+					data["data"] = c.LastData
+				}
+			})
+		}
+		var tasks []Task
+		a.Store.Read(func(st *State) {
+			for i := len(st.Tasks) - 1; i >= 0 && len(tasks) < 50; i-- {
+				if st.Tasks[i].ProjectID == pid {
+					tasks = append(tasks, *st.Tasks[i])
+				}
+			}
+		})
+		data["tasks"] = tasks
+	}
+	return data
+}
+
+func nonNilPts(p []Point) []Point {
+	if p == nil {
+		return []Point{}
+	}
+	return p
+}
+
+type ResolvedWidget struct {
+	*Widget
+	Data map[string]any `json:"data"`
+}
+
+func (a *App) Board(projectID string) []ResolvedWidget {
+	var ws []*Widget
+	a.Store.Read(func(st *State) {
+		for _, w := range st.Widgets {
+			if w.ProjectID == projectID {
+				c := *w
+				ws = append(ws, &c)
+			}
+		}
+	})
+	sort.SliceStable(ws, func(i, j int) bool { return ws[i].Order < ws[j].Order })
+	out := make([]ResolvedWidget, len(ws))
+	for i, w := range ws {
+		out[i] = ResolvedWidget{Widget: w, Data: a.ResolveWidget(w)}
+	}
+	return out
+}
+
+// Public URL --------------------------------------------------------------------
+
+var publicURL struct {
+	sync.Mutex
+	seen string
+}
+
+func (a *App) notePublicURL(u string) {
+	publicURL.Lock()
+	publicURL.seen = u
+	publicURL.Unlock()
+}
+
+func (a *App) PublicURL() string {
+	var configured string
+	a.Store.Read(func(st *State) { configured = st.Settings.PublicURL })
+	if configured != "" {
+		return strings.TrimRight(configured, "/")
+	}
+	publicURL.Lock()
+	defer publicURL.Unlock()
+	if publicURL.seen != "" {
+		return publicURL.seen
+	}
+	return "http://<pilothouse-host>:8848"
+}

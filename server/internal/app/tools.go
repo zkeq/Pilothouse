@@ -1,0 +1,1121 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// ToolDef describes a host tool exposed to the agent (same shape for omp and the builtin engine).
+type ToolDef struct {
+	Name        string         `json:"name"`
+	Label       string         `json:"label,omitempty"`
+	Description string         `json:"description"`
+	Parameters  map[string]any `json:"parameters"`
+}
+
+func obj(props map[string]any, required ...string) map[string]any {
+	o := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	if len(required) > 0 {
+		o["required"] = required
+	}
+	return o
+}
+
+func pStr(desc string) map[string]any  { return map[string]any{"type": "string", "description": desc} }
+func pNum(desc string) map[string]any  { return map[string]any{"type": "number", "description": desc} }
+func pBool(desc string) map[string]any { return map[string]any{"type": "boolean", "description": desc} }
+func pEnum(desc string, vals ...string) map[string]any {
+	return map[string]any{"type": "string", "description": desc, "enum": vals}
+}
+func pStrList(desc string) map[string]any {
+	return map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": desc}
+}
+func pFreeObj(desc string) map[string]any {
+	return map[string]any{"type": "object", "description": desc, "additionalProperties": true}
+}
+
+var hostTools = []ToolDef{
+	{Name: "ph_overview", Label: "查看面板状态", Description: "读取 Pilothouse 当前状态。不传 project_id 返回全部项目概览、服务器与通知渠道；传 project_id 返回该项目的资源链路、采集器、面板组件、告警规则、运维动作、已有指标名与项目记忆。开始任何工作前先调用。",
+		Parameters: obj(map[string]any{"project_id": pStr("项目 ID（可选）")})},
+	{Name: "ph_upsert_project", Label: "创建/更新项目", Description: "创建或更新一个项目。项目是把分散在不同厂商的前端、后端、服务器、CDN、业务任务归到一起的容器。",
+		Parameters: obj(map[string]any{"id": pStr("已有项目 ID，更新时传"), "name": pStr("项目名"), "description": pStr("一句话说明"), "tags": pStrList("标签")}, "name")},
+	{Name: "ph_upsert_resource", Label: "关联资源", Description: "创建或更新项目资源（前端、后端、CDN、服务器、容器、域名、数据库等），描述部署位置与请求链路。一个资源可以属于多个项目（例如共享服务器）。upstream 填下一跳资源 ID，用于画出 用户→CDN→前端→后端→容器 的链路。",
+		Parameters: obj(map[string]any{
+			"id": pStr("更新时传"), "project_ids": pStrList("所属项目 ID 列表"),
+			"kind":     pEnum("资源角色", "frontend", "backend", "cdn", "server", "container", "database", "domain", "queue", "storage", "other"),
+			"provider": pStr("厂商/平台，如 edgeone, cloudflare, tencentcloud, aliyun, docker, vercel, self"),
+			"name":     pStr("显示名"), "endpoint": pStr("访问地址/域名/区域 ID"), "server_id": pStr("所在服务器 ID（容器/后端）"),
+			"container": pStr("容器名"), "upstream": pStr("请求的下一跳资源 ID"), "meta": pFreeObj("其他键值，如 zone_id、site_id、region"), "notes": pStr("备注"),
+		}, "project_ids", "kind", "name")},
+	{Name: "ph_request_server", Label: "请求服务器凭据", Description: "在对话中弹出服务器登录表单，让用户填写 IP、端口、账号、密码或私钥。凭据不会经过模型。会阻塞直到用户提交，随后自动测试 SSH 连接并返回 server_id 与系统信息。需要接入新服务器时必须用它，不要让用户把密码发在聊天里。",
+		Parameters: obj(map[string]any{"name": pStr("建议的服务器名"), "host": pStr("已知的 IP/域名（可预填）"), "user": pStr("预填用户名，默认 root"), "port": pNum("预填端口，默认 22"), "reason": pStr("为什么需要这台服务器")})},
+	{Name: "ph_server_exec", Label: "在服务器执行", Description: "通过 SSH 在已接入的服务器上执行 shell 命令（server_id=local 表示 Pilothouse 所在主机）。返回 stdout/stderr/退出码。用于排障、查看日志、查看 docker。",
+		Parameters: obj(map[string]any{"server_id": pStr("服务器 ID"), "command": pStr("shell 命令"), "timeout_sec": pNum("超时秒数，默认 60")}, "server_id", "command")},
+	{Name: "ph_server_discover", Label: "探查服务器", Description: "探查一台服务器：系统信息、CPU/内存/磁盘、Docker 容器列表（名称/镜像/状态/端口）、监听端口。接入服务器后用它找出候选容器，再用 ph_ask 让用户选择要关联的容器。",
+		Parameters: obj(map[string]any{"server_id": pStr("服务器 ID")}, "server_id")},
+	{Name: "ph_ask", Label: "请用户选择", Description: "在对话中给用户一个选择框（单选或多选，用户也可以自由输入）。阻塞直到用户回答，返回所选项。用于：选择要关联的容器、确认要监控哪些指标、执行危险操作前确认。",
+		Parameters: obj(map[string]any{
+			"question": pStr("问题"), "title": pStr("卡片标题"),
+			"options": map[string]any{"type": "array", "description": "选项", "items": obj(map[string]any{"label": pStr("选项文本"), "description": pStr("补充说明")}, "label")},
+			"multi":   pBool("是否多选"),
+		}, "question", "options")},
+	{Name: "ph_auth_link", Label: "展示授权链接", Description: "在对话中醒目地展示一个 CLI 登录/授权链接（OAuth 链接或设备码页面），用户在手机或电脑浏览器打开完成授权。若 CLI 授权完成后会跳转到 http://localhost:PORT/... 回调地址（例如 wrangler login），设置 callback_relay=true：用户可以把浏览器地址栏里失败的 localhost 地址粘贴回来，Pilothouse 会在本机代为请求，从而完成登录。调用后立即返回，然后你应等待 CLI 进程完成（建议后台运行 CLI 并轮询其输出或状态命令）。",
+		Parameters: obj(map[string]any{"url": pStr("授权链接"), "title": pStr("如：登录 Cloudflare"), "provider": pStr("厂商"), "instructions": pStr("给用户的简短说明"), "user_code": pStr("设备码（如有）"), "callback_relay": pBool("回调指向 localhost 时为 true")}, "url", "title")},
+	{Name: "ph_upsert_collector", Label: "配置采集器", Description: "创建或更新一个周期采集器，保存后会立即运行一次并返回结果。类型：\n- http: config{url, method?, expectStatus?(如 \"200,301\"), keyword?, slowMs?, insecure?}；指标 up, latency_ms, status_code, cert_days\n- server: config{serverId}；指标 cpu_pct, load1, mem_pct, mem_used_mb, mem_total_mb, disk_pct, disk_free_gb, disk_total_gb, disk_max_pct, disk_days_left, net_rx_kbps, net_tx_kbps, uptime_h, containers_running\n- docker: config{serverId, container}；指标 up, cpu_pct, mem_mb, mem_pct, restarts, uptime_h, pids\n- command: config{command}，在 Pilothouse 主机执行（可调用已登录的 CLI，如 tccli、wrangler、curl 厂商 API），输出一个数字或 JSON {\"status\":\"ok|warn|down\",\"message\":\"...\",\"metrics\":{\"visits_24h\":123},\"data\":[{...表格行}]}\n- ssh_command: config{serverId, command}，在远程服务器执行，输出格式同 command\n- push: 不主动采集，由外部系统通过 ingest 接口推送\n指标最终名称 = metric_prefix + 指标名，例如 metric_prefix=\"api.\" 得到 api.latency_ms。interval_sec 默认 300（5 分钟），由用户决定。",
+		Parameters: obj(map[string]any{
+			"id": pStr("更新时传"), "project_id": pStr("项目 ID"), "resource_id": pStr("关联资源 ID"), "name": pStr("名称"),
+			"type":         pEnum("采集类型", "http", "server", "docker", "command", "ssh_command", "push"),
+			"interval_sec": pNum("采集周期秒数，默认 300"), "metric_prefix": pStr("指标前缀，如 web. / api. / srv."),
+			"config": pFreeObj("类型相关配置，值均为字符串"), "fail_after": pNum("连续失败几次后告警，默认 2"), "enabled": pBool("是否启用，默认 true"),
+		}, "project_id", "name", "type")},
+	{Name: "ph_run_collector", Label: "立即采集", Description: "立即运行一次采集器并返回结果，用于验证配置。",
+		Parameters: obj(map[string]any{"id": pStr("采集器 ID")}, "id")},
+	{Name: "ph_upsert_widget", Label: "配置面板组件", Description: "在项目面板（或 project_id=\"overview\" 的首页总控台）上创建/更新组件。pinned=true 时组件会出现在首页该项目那一行（建议每个项目置顶 2~4 个最关键的数字）。\n类型与 config：\n- stat: {metric, unit?, decimals?, agg?: last|sum|avg|max|min|delta, range?: \"24h\", sparkline?: true, warnAbove?, critAbove?, warnBelow?, critBelow?, hint?}\n- chart: {series:[{metric, label?, project?}], range?: 1h|6h|24h|7d|30d, kind?: area|line|bar, unit?, decimals?}\n- gauge: {metric, max?: 100, unit?: \"%\", warn?: 80, crit?: 90}\n- status: {collectors?: [采集器ID...]}（省略则列出项目全部采集器）\n- progress: {source: \"tasks\", group?, range?: \"24h\"} 业务任务完成度；或 {metric, max}\n- tasks: {group?, limit?: 20, onlyFailed?}\n- table: {collector_id, columns?: [{key, label}]}，展示 command 采集器输出的 data 数组\n- alerts: {limit?}\n- resources: {} 资源链路图\n- markdown: {text}\n- custom: {code}，code 是一个 React 函数组件源码（JSX），必须命名为 Widget，签名 function Widget({ ctx })。ctx 提供 ctx.metric(name) 最新值、ctx.series(name) 点数组[{t,v}]、ctx.data 采集器 data、ctx.fmt(n, decimals)、ctx.Sparkline 组件({points,height})、ctx.tasks 最近任务、ctx.theme 颜色。只用内联样式。\n首页总控台组件引用指标时在 config 中加 project 字段指明项目 ID。size: sm(1/4) md(1/3) lg(1/2) xl(整行)。",
+		Parameters: obj(map[string]any{
+			"id": pStr("更新时传"), "project_id": pStr("项目 ID，或 overview"), "title": pStr("标题"),
+			"type": pEnum("组件类型", "stat", "chart", "gauge", "status", "progress", "tasks", "table", "alerts", "resources", "markdown", "custom"),
+			"size": pEnum("宽度", "sm", "md", "lg", "xl"), "pinned": pBool("置顶到首页项目行"), "order": pNum("排序"), "config": pFreeObj("类型相关配置"),
+		}, "project_id", "title", "type")},
+	{Name: "ph_query_metrics", Label: "查询指标", Description: "查询项目指标。不传 metric 时列出所有指标名与最新值；传 metric 时返回该时间范围的统计与采样点。",
+		Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "metric": pStr("指标名"), "range": pStr("1h|6h|24h|7d|30d，默认 24h")}, "project_id")},
+	{Name: "ph_push_metrics", Label: "写入指标", Description: "直接写入一组指标值（时间为当前）。适合一次性补录或你在排障中计算出的值；周期性数据请用采集器。",
+		Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "metrics": pFreeObj("指标名→数值")}, "project_id", "metrics")},
+	{Name: "ph_upsert_alert_rule", Label: "配置告警规则", Description: "为指标设置阈值告警，触发后推送到所有通知渠道。采集器失败与业务任务失败会自动告警，无需配置。",
+		Parameters: obj(map[string]any{"id": pStr("更新时传"), "project_id": pStr("项目 ID"), "name": pStr("规则名"), "metric": pStr("指标全名"), "op": pEnum("比较", ">", ">=", "<", "<=", "==", "!="), "threshold": pNum("阈值"), "for": pNum("连续几次满足才触发，默认 1"), "severity": pEnum("级别", "info", "warning", "critical")}, "project_id", "name", "metric", "op", "threshold")},
+	{Name: "ph_memory", Label: "项目记忆", Description: "读写项目记忆（运维文档：部署方式、修复方法、重启条件等规则）。op=get 读取；set 覆盖；append 追加一段；import 从文件导入（path 为文件路径，server_id 不填表示 Pilothouse 主机，填则从远程服务器读取，例如开发 Agent 写的 AGENTS.md / OPERATIONS.md），导入后记录来源以便日后刷新。",
+		Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "op": pEnum("操作", "get", "set", "append", "import"), "content": pStr("set/append 的内容（Markdown）"), "path": pStr("import 的文件路径"), "server_id": pStr("文件所在服务器")}, "project_id", "op")},
+	{Name: "ph_tasks", Label: "业务任务", Description: "查看项目的业务任务（如每天的 skill 任务）运行情况，并返回让业务系统上报任务状态的接口地址与示例。重启服务前用它确认没有运行中的任务。",
+		Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "status": pEnum("过滤状态", "queued", "running", "success", "failed", "cancelled"), "limit": pNum("条数，默认 30")}, "project_id")},
+	{Name: "ph_upsert_action", Label: "定义运维动作", Description: "把运维规则落实为可执行动作，例如“重启后端：docker restart api，仅在没有运行中任务时允许”。guard=no_running_tasks 时执行前会检查业务任务（可用 guard_group 限定任务分组）。动作也会显示为项目页上的按钮。",
+		Parameters: obj(map[string]any{"id": pStr("更新时传"), "project_id": pStr("项目 ID"), "name": pStr("动作名"), "description": pStr("说明"), "target": pStr("local 或服务器 ID"), "command": pStr("shell 命令"), "guard": pEnum("前置条件", "none", "no_running_tasks"), "guard_group": pStr("只检查该分组任务")}, "project_id", "name", "target", "command")},
+	{Name: "ph_run_action", Label: "执行运维动作", Description: "执行一个运维动作。会先检查前置条件，不满足时拒绝执行并返回原因（例如仍有任务在跑）。",
+		Parameters: obj(map[string]any{"id": pStr("动作 ID")}, "id")},
+	{Name: "ph_notify", Label: "推送通知", Description: "立即向用户已配置的通知渠道（Bark、飞书、钉钉、企业微信、Telegram 等）推送一条消息。",
+		Parameters: obj(map[string]any{"title": pStr("标题"), "message": pStr("内容"), "severity": pEnum("级别", "info", "warning", "critical"), "project_id": pStr("关联项目")}, "title", "message")},
+	{Name: "ph_delete", Label: "删除对象", Description: "删除一个对象。",
+		Parameters: obj(map[string]any{"entity": pEnum("类型", "project", "resource", "server", "collector", "widget", "rule", "action"), "id": pStr("ID")}, "entity", "id")},
+}
+
+// Arg helpers -------------------------------------------------------------------
+
+func aStr(a map[string]any, k string) string {
+	switch v := a[k].(type) {
+	case string:
+		return strings.TrimSpace(v)
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	case bool:
+		return strconv.FormatBool(v)
+	}
+	return ""
+}
+
+func aNum(a map[string]any, k string, def float64) float64 {
+	switch v := a[k].(type) {
+	case float64:
+		return v
+	case string:
+		if f, err := strconv.ParseFloat(v, 64); err == nil {
+			return f
+		}
+	}
+	return def
+}
+
+func aBool(a map[string]any, k string, def bool) bool {
+	switch v := a[k].(type) {
+	case bool:
+		return v
+	case string:
+		return v == "true" || v == "1"
+	}
+	return def
+}
+
+func aHas(a map[string]any, k string) bool { _, ok := a[k]; return ok }
+
+func aStrList(a map[string]any, k string) []string {
+	out := []string{}
+	switch v := a[k].(type) {
+	case []any:
+		for _, x := range v {
+			if s, ok := x.(string); ok && s != "" {
+				out = append(out, s)
+			}
+		}
+	case string:
+		for _, s := range strings.Split(v, ",") {
+			if s = strings.TrimSpace(s); s != "" {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
+func aStrMap(a map[string]any, k string) map[string]string {
+	out := map[string]string{}
+	m, _ := a[k].(map[string]any)
+	for key, v := range m {
+		switch x := v.(type) {
+		case string:
+			out[key] = x
+		case float64:
+			out[key] = strconv.FormatFloat(x, 'f', -1, 64)
+		case bool:
+			out[key] = strconv.FormatBool(x)
+		default:
+			b, _ := json.Marshal(x)
+			out[key] = string(b)
+		}
+	}
+	return out
+}
+
+func aMap(a map[string]any, k string) map[string]any {
+	if m, ok := a[k].(map[string]any); ok {
+		return m
+	}
+	return map[string]any{}
+}
+
+func toJSON(v any) string {
+	b, err := json.MarshalIndent(v, "", " ")
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+	return string(b)
+}
+
+func rangeDur(r string) time.Duration {
+	switch r {
+	case "1h":
+		return time.Hour
+	case "6h":
+		return 6 * time.Hour
+	case "12h":
+		return 12 * time.Hour
+	case "7d":
+		return 7 * 24 * time.Hour
+	case "30d":
+		return 30 * 24 * time.Hour
+	}
+	return 24 * time.Hour
+}
+
+// Tool execution ---------------------------------------------------------------
+
+// ExecTool runs a host tool on behalf of an agent session.
+func (m *AgentManager) ExecTool(ctx context.Context, ls *liveSession, name string, args map[string]any) (string, error) {
+	a := m.app
+	st := a.Store
+	switch name {
+	case "ph_overview":
+		pid := aStr(args, "project_id")
+		if pid == "" {
+			pid = ls.projectID
+		}
+		return toJSON(a.overviewForAgent(pid)), nil
+
+	case "ph_upsert_project":
+		var p Project
+		err := st.Write(func(s *State) error {
+			var x *Project
+			if id := aStr(args, "id"); id != "" {
+				x = findProject(s, id)
+				if x == nil {
+					return fmt.Errorf("项目 %s 不存在", id)
+				}
+			} else {
+				if dup := findProject(s, aStr(args, "name")); dup != nil {
+					x = dup
+				} else {
+					x = &Project{ID: NewID("prj"), CreatedAt: time.Now(), IngestToken: NewSecret("ing_"), Tags: []string{}, Order: len(s.Projects)}
+					s.Projects = append(s.Projects, x)
+				}
+			}
+			if v := aStr(args, "name"); v != "" {
+				x.Name = v
+			}
+			if aHas(args, "description") {
+				x.Description = aStr(args, "description")
+			}
+			if aHas(args, "tags") {
+				x.Tags = aStrList(args, "tags")
+			}
+			x.UpdatedAt = time.Now()
+			p = *x
+			return nil
+		})
+		if err != nil {
+			return "", err
+		}
+		if ls.projectID == "" && ls.boundProject == "" {
+			ls.boundProject = p.ID
+		}
+		st.Changed("projects", p.ID)
+		st.Log(p.ID, "project", "Agent 更新了项目 "+p.Name)
+		return toJSON(map[string]any{"id": p.ID, "name": p.Name, "ingestToken": "已生成（在 ph_tasks 中查看接入方式）"}), nil
+
+	case "ph_upsert_resource":
+		var r Resource
+		err := st.Write(func(s *State) error {
+			var x *Resource
+			if id := aStr(args, "id"); id != "" {
+				x = findResource(s, id)
+				if x == nil {
+					return fmt.Errorf("资源 %s 不存在", id)
+				}
+			} else {
+				x = &Resource{ID: NewID("res"), CreatedAt: time.Now(), Meta: map[string]string{}}
+				s.Resources = append(s.Resources, x)
+			}
+			if aHas(args, "project_ids") {
+				ids := aStrList(args, "project_ids")
+				for _, id := range ids {
+					if findProject(s, id) == nil {
+						return fmt.Errorf("项目 %s 不存在", id)
+					}
+				}
+				x.ProjectIDs = ids
+			}
+			for k, ptr := range map[string]*string{"kind": &x.Kind, "provider": &x.Provider, "name": &x.Name, "endpoint": &x.Endpoint, "server_id": &x.ServerID, "container": &x.Container, "upstream": &x.Upstream, "notes": &x.Notes} {
+				if aHas(args, k) {
+					*ptr = aStr(args, k)
+				}
+			}
+			if aHas(args, "meta") {
+				x.Meta = aStrMap(args, "meta")
+			}
+			r = *x
+			return nil
+		})
+		if err != nil {
+			return "", err
+		}
+		for _, pid := range r.ProjectIDs {
+			st.Changed("resources", pid)
+		}
+		return toJSON(r), nil
+
+	case "ph_request_server":
+		return m.requestServer(ctx, ls, args)
+
+	case "ph_server_exec":
+		sv, ok := a.serverCopy(aStr(args, "server_id"))
+		if !ok {
+			return "", fmt.Errorf("服务器 %s 不存在，先用 ph_request_server 接入", aStr(args, "server_id"))
+		}
+		res, err := a.SSH.Run(ctx, sv, aStr(args, "command"), time.Duration(aNum(args, "timeout_sec", 60))*time.Second)
+		if err != nil && res.ExitCode == 0 {
+			return "", err
+		}
+		out := fmt.Sprintf("exit=%d (%dms)\n--- stdout ---\n%s", res.ExitCode, res.Duration, truncate(res.Stdout, 30000))
+		if strings.TrimSpace(res.Stderr) != "" {
+			out += "\n--- stderr ---\n" + truncate(res.Stderr, 8000)
+		}
+		if err != nil {
+			out += "\n--- error ---\n" + err.Error()
+		}
+		return out, nil
+
+	case "ph_server_discover":
+		sv, ok := a.serverCopy(aStr(args, "server_id"))
+		if !ok {
+			return "", fmt.Errorf("服务器不存在")
+		}
+		return a.discoverServer(ctx, sv)
+
+	case "ph_ask":
+		var opts []AskOption
+		if list, ok := args["options"].([]any); ok {
+			for _, o := range list {
+				switch x := o.(type) {
+				case map[string]any:
+					opts = append(opts, AskOption{Label: aStr(x, "label"), Description: aStr(x, "description")})
+				case string:
+					opts = append(opts, AskOption{Label: x})
+				}
+			}
+		}
+		q := AskQuestion{ID: "q1", Question: aStr(args, "question"), Options: opts, Multi: aBool(args, "multi", false)}
+		ans, err := m.askUser(ctx, ls, orDefault(aStr(args, "title"), "需要你确认"), "ask", []AskQuestion{q})
+		if err != nil {
+			return "", err
+		}
+		return toJSON(ans), nil
+
+	case "ph_auth_link":
+		item := ChatItem{ID: NewID("itm"), Role: "link", At: time.Now(), Link: &LinkInfo{
+			URL: aStr(args, "url"), Title: aStr(args, "title"), Provider: aStr(args, "provider"),
+			Instructions: aStr(args, "instructions"), UserCode: aStr(args, "user_code"), Relay: aBool(args, "callback_relay", false),
+		}}
+		m.pushItem(ls, item)
+		go a.Alerts.Notify(ls.effectiveProject(), "info", "需要授权："+item.Link.Title, item.Link.URL)
+		return "授权卡片已展示给用户（同时推送到了通知渠道）。现在等待 CLI 完成登录：检查 CLI 进程输出或运行其状态命令（如 wrangler whoami / tccli configure list）确认。如用户回复已完成授权即可继续。", nil
+
+	case "ph_upsert_collector":
+		return m.upsertCollector(ctx, args)
+
+	case "ph_run_collector":
+		res, err := a.Scheduler.RunNow(ctx, aStr(args, "id"))
+		if err != nil {
+			return "", err
+		}
+		return toJSON(res), nil
+
+	case "ph_upsert_widget":
+		var w Widget
+		err := st.Write(func(s *State) error {
+			pid := aStr(args, "project_id")
+			if pid == "overview" || pid == "global" {
+				pid = ""
+			}
+			if pid != "" && findProject(s, pid) == nil {
+				return fmt.Errorf("项目 %s 不存在", pid)
+			}
+			var x *Widget
+			if id := aStr(args, "id"); id != "" {
+				x = findWidget(s, id)
+				if x == nil {
+					return fmt.Errorf("组件 %s 不存在", id)
+				}
+			} else {
+				n := 0
+				for _, w := range s.Widgets {
+					if w.ProjectID == pid {
+						n++
+					}
+				}
+				x = &Widget{ID: NewID("wdg"), ProjectID: pid, Size: "md", Order: n, Config: map[string]any{}}
+				s.Widgets = append(s.Widgets, x)
+			}
+			x.ProjectID = pid
+			if v := aStr(args, "title"); v != "" {
+				x.Title = v
+			}
+			if v := aStr(args, "type"); v != "" {
+				x.Type = v
+			}
+			if v := aStr(args, "size"); v != "" {
+				x.Size = v
+			}
+			if aHas(args, "pinned") {
+				x.Pinned = aBool(args, "pinned", false)
+			}
+			if aHas(args, "order") {
+				x.Order = int(aNum(args, "order", 0))
+			}
+			if aHas(args, "config") {
+				x.Config = aMap(args, "config")
+			}
+			x.UpdatedAt = time.Now()
+			w = *x
+			return nil
+		})
+		if err != nil {
+			return "", err
+		}
+		st.Changed("widgets", w.ProjectID)
+		data := a.ResolveWidget(&w)
+		preview := toJSON(data)
+		return fmt.Sprintf("组件已保存 id=%s。当前数据预览：\n%s", w.ID, truncate(preview, 3000)), nil
+
+	case "ph_query_metrics":
+		pid := aStr(args, "project_id")
+		metric := aStr(args, "metric")
+		if metric == "" {
+			names := st.Metrics.Names(pid)
+			out := map[string]any{}
+			for _, n := range names {
+				if p, ok := st.Metrics.Last(pid, n); ok {
+					out[n] = map[string]any{"last": p.V, "at": time.Unix(p.T, 0).Format(time.RFC3339)}
+				}
+			}
+			return toJSON(out), nil
+		}
+		pts := st.Metrics.Query(pid, metric, time.Now().Add(-rangeDur(aStr(args, "range"))), 60)
+		if len(pts) == 0 {
+			return "该时间段没有数据", nil
+		}
+		mn, mx, sum := pts[0].V, pts[0].V, 0.0
+		for _, p := range pts {
+			if p.V < mn {
+				mn = p.V
+			}
+			if p.V > mx {
+				mx = p.V
+			}
+			sum += p.V
+		}
+		return toJSON(map[string]any{"count": len(pts), "min": mn, "max": mx, "avg": sum / float64(len(pts)), "last": pts[len(pts)-1].V, "points": pts}), nil
+
+	case "ph_push_metrics":
+		pid := aStr(args, "project_id")
+		vals := map[string]float64{}
+		for k, v := range aMap(args, "metrics") {
+			if f, ok := v.(float64); ok {
+				vals[k] = f
+				st.Metrics.Add(pid, k, time.Now(), f)
+			}
+		}
+		a.Alerts.EvaluateRules(pid, vals)
+		st.Changed("metrics", pid)
+		return fmt.Sprintf("已写入 %d 个指标", len(vals)), nil
+
+	case "ph_upsert_alert_rule":
+		var r AlertRule
+		err := st.Write(func(s *State) error {
+			var x *AlertRule
+			if id := aStr(args, "id"); id != "" {
+				for _, y := range s.Rules {
+					if y.ID == id {
+						x = y
+					}
+				}
+				if x == nil {
+					return fmt.Errorf("规则 %s 不存在", id)
+				}
+			} else {
+				x = &AlertRule{ID: NewID("rul"), Enabled: true}
+				s.Rules = append(s.Rules, x)
+			}
+			x.ProjectID = orDefault(aStr(args, "project_id"), x.ProjectID)
+			x.Name = orDefault(aStr(args, "name"), x.Name)
+			x.Metric = orDefault(aStr(args, "metric"), x.Metric)
+			x.Op = orDefault(aStr(args, "op"), x.Op)
+			if aHas(args, "threshold") {
+				x.Threshold = aNum(args, "threshold", 0)
+			}
+			x.For = int(aNum(args, "for", float64(x.For)))
+			x.Severity = orDefault(aStr(args, "severity"), orDefault(x.Severity, "warning"))
+			r = *x
+			return nil
+		})
+		if err != nil {
+			return "", err
+		}
+		st.Changed("rules", r.ProjectID)
+		return toJSON(r), nil
+
+	case "ph_memory":
+		return m.memoryTool(ctx, args)
+
+	case "ph_tasks":
+		pid := aStr(args, "project_id")
+		status := aStr(args, "status")
+		limit := int(aNum(args, "limit", 30))
+		var tasks []Task
+		var token string
+		st.Read(func(s *State) {
+			if p := findProject(s, pid); p != nil {
+				token = p.IngestToken
+			}
+			for i := len(s.Tasks) - 1; i >= 0 && len(tasks) < limit; i-- {
+				t := s.Tasks[i]
+				if t.ProjectID == pid && (status == "" || t.Status == status) {
+					tasks = append(tasks, *t)
+				}
+			}
+		})
+		running := a.RunningTasks(pid, "")
+		base := a.PublicURL()
+		return toJSON(map[string]any{
+			"running": len(running), "recent": tasks,
+			"ingest": map[string]any{
+				"url":     base + "/api/ingest/" + pid + "/tasks",
+				"header":  "Authorization: Bearer " + token,
+				"example": `curl -X POST ` + base + `/api/ingest/` + pid + `/tasks -H "Authorization: Bearer ` + token + `" -H "Content-Type: application/json" -d '{"externalId":"run-20261217-01","name":"日报生成","group":"skill","status":"running","progress":40}'`,
+				"status":  "queued | running | success | failed | cancelled（失败会立即推送告警）",
+				"metrics": base + "/api/ingest/" + pid + "/metrics  body: {\"metrics\":{\"name\":1.0}}",
+			},
+		}), nil
+
+	case "ph_upsert_action":
+		var act Action
+		err := st.Write(func(s *State) error {
+			var x *Action
+			if id := aStr(args, "id"); id != "" {
+				for _, y := range s.Actions {
+					if y.ID == id {
+						x = y
+					}
+				}
+				if x == nil {
+					return fmt.Errorf("动作 %s 不存在", id)
+				}
+			} else {
+				x = &Action{ID: NewID("act"), CreatedAt: time.Now(), Guard: "none"}
+				s.Actions = append(s.Actions, x)
+			}
+			for k, ptr := range map[string]*string{"project_id": &x.ProjectID, "name": &x.Name, "description": &x.Description, "target": &x.Target, "command": &x.Command, "guard": &x.Guard, "guard_group": &x.GuardGroup} {
+				if aHas(args, k) {
+					*ptr = aStr(args, k)
+				}
+			}
+			act = *x
+			return nil
+		})
+		if err != nil {
+			return "", err
+		}
+		st.Changed("actions", act.ProjectID)
+		return toJSON(act), nil
+
+	case "ph_run_action":
+		res, err := a.RunAction(ctx, aStr(args, "id"), "agent")
+		if err != nil {
+			return "", err
+		}
+		return res, nil
+
+	case "ph_notify":
+		pid := orDefault(aStr(args, "project_id"), ls.effectiveProject())
+		a.Alerts.Notify(pid, orDefault(aStr(args, "severity"), "info"), aStr(args, "title"), aStr(args, "message"))
+		var n int
+		st.Read(func(s *State) {
+			for _, c := range s.Channels {
+				if c.Enabled {
+					n++
+				}
+			}
+		})
+		if n == 0 {
+			return "当前没有启用的通知渠道。请提示用户在「设置 → 通知渠道」中添加 Bark / 飞书 / 钉钉 / 企业微信 / Telegram 等。", nil
+		}
+		return fmt.Sprintf("已推送到 %d 个渠道", n), nil
+
+	case "ph_delete":
+		return a.DeleteEntity(aStr(args, "entity"), aStr(args, "id"))
+	}
+	return "", fmt.Errorf("unknown tool %s", name)
+}
+
+func (m *AgentManager) upsertCollector(ctx context.Context, args map[string]any) (string, error) {
+	a := m.app
+	var id string
+	err := a.Store.Write(func(s *State) error {
+		pid := aStr(args, "project_id")
+		if findProject(s, pid) == nil {
+			return fmt.Errorf("项目 %s 不存在", pid)
+		}
+		var x *Collector
+		if cid := aStr(args, "id"); cid != "" {
+			x = findCollector(s, cid)
+			if x == nil {
+				return fmt.Errorf("采集器 %s 不存在", cid)
+			}
+		} else {
+			x = &Collector{ID: NewID("col"), CreatedAt: time.Now(), Enabled: true, Interval: s.Settings.DefaultInterval, FailAfter: 2, Config: map[string]string{}, LastStatus: StatusUnknown}
+			s.Collectors = append(s.Collectors, x)
+		}
+		x.ProjectID = pid
+		for k, ptr := range map[string]*string{"resource_id": &x.ResourceID, "name": &x.Name, "type": &x.Type, "metric_prefix": &x.MetricPrefix} {
+			if aHas(args, k) {
+				*ptr = aStr(args, k)
+			}
+		}
+		if aHas(args, "interval_sec") {
+			x.Interval = int(aNum(args, "interval_sec", 300))
+		}
+		if aHas(args, "fail_after") {
+			x.FailAfter = int(aNum(args, "fail_after", 2))
+		}
+		if aHas(args, "enabled") {
+			x.Enabled = aBool(args, "enabled", true)
+		}
+		if aHas(args, "config") {
+			x.Config = aStrMap(args, "config")
+		}
+		if (x.Type == "server" || x.Type == "docker" || x.Type == "ssh_command") && findServer(s, x.Config["serverId"]) == nil {
+			return fmt.Errorf("config.serverId=%q 不是已接入的服务器", x.Config["serverId"])
+		}
+		id = x.ID
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	a.Store.Changed("collectors", aStr(args, "project_id"))
+	if aStr(args, "type") == "push" {
+		return toJSON(map[string]any{"id": id, "note": "push 类型不主动采集；用 ph_tasks 查看 ingest 地址"}), nil
+	}
+	res, _ := a.Scheduler.RunNow(ctx, id)
+	return toJSON(map[string]any{"id": id, "firstRun": res}), nil
+}
+
+func (m *AgentManager) memoryTool(ctx context.Context, args map[string]any) (string, error) {
+	a := m.app
+	pid := aStr(args, "project_id")
+	op := aStr(args, "op")
+	var mem string
+	var found bool
+	a.Store.Read(func(s *State) {
+		if p := findProject(s, pid); p != nil {
+			mem, found = p.Memory, true
+		}
+	})
+	if !found {
+		return "", fmt.Errorf("项目 %s 不存在", pid)
+	}
+	content := aStr(args, "content")
+	var src *MemorySource
+	switch op {
+	case "get":
+		if mem == "" {
+			return "（项目记忆为空）", nil
+		}
+		return mem, nil
+	case "set":
+		mem = content
+	case "append":
+		if mem != "" {
+			mem += "\n\n"
+		}
+		mem += content
+	case "import":
+		path := aStr(args, "path")
+		serverID := aStr(args, "server_id")
+		var text string
+		if serverID == "" || serverID == "local" {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return "", err
+			}
+			text = string(b)
+		} else {
+			sv, ok := a.serverCopy(serverID)
+			if !ok {
+				return "", fmt.Errorf("服务器不存在")
+			}
+			res, err := a.SSH.Run(ctx, sv, "cat "+shellQuote(path), 30*time.Second)
+			if err != nil {
+				return "", err
+			}
+			if res.ExitCode != 0 {
+				return "", errors.New(res.Stderr)
+			}
+			text = res.Stdout
+		}
+		header := fmt.Sprintf("<!-- source: %s%s -->\n", map[bool]string{true: serverID + ":", false: ""}[serverID != "" && serverID != "local"], path)
+		marker := strings.SplitN(header, "\n", 2)[0]
+		// replace an earlier import of the same file
+		if i := strings.Index(mem, marker); i >= 0 {
+			rest := mem[i+len(marker):]
+			end := strings.Index(rest, "<!-- source:")
+			if end >= 0 {
+				mem = mem[:i] + rest[end:]
+			} else {
+				mem = mem[:i]
+			}
+		}
+		if strings.TrimSpace(mem) != "" {
+			mem = strings.TrimRight(mem, "\n") + "\n\n"
+		}
+		mem += header + text
+		src = &MemorySource{Path: path, ServerID: serverID, Bytes: len(text), LoadedAt: time.Now()}
+	default:
+		return "", fmt.Errorf("未知 op %s", op)
+	}
+	_ = a.Store.Write(func(s *State) error {
+		if p := findProject(s, pid); p != nil {
+			p.Memory = mem
+			p.UpdatedAt = time.Now()
+			if src != nil {
+				kept := p.MemorySources[:0]
+				for _, x := range p.MemorySources {
+					if !(x.Path == src.Path && x.ServerID == src.ServerID) {
+						kept = append(kept, x)
+					}
+				}
+				p.MemorySources = append(kept, *src)
+			}
+		}
+		return nil
+	})
+	a.Store.Changed("memory", pid)
+	a.Store.Log(pid, "memory", "项目记忆已更新")
+	return fmt.Sprintf("项目记忆已更新（%d 字）。请把其中可执行的规则（如重启条件）用 ph_upsert_action 落实为带 guard 的动作。", len([]rune(mem))), nil
+}
+
+// RunAction executes a runbook action after checking its guard.
+func (a *App) RunAction(ctx context.Context, id, by string) (string, error) {
+	var act Action
+	var ok bool
+	a.Store.Read(func(s *State) {
+		for _, x := range s.Actions {
+			if x.ID == id {
+				act, ok = *x, true
+			}
+		}
+	})
+	if !ok {
+		return "", fmt.Errorf("动作 %s 不存在", id)
+	}
+	if act.Guard == "no_running_tasks" {
+		running := a.RunningTasks(act.ProjectID, act.GuardGroup)
+		if len(running) > 0 {
+			names := []string{}
+			for i, t := range running {
+				if i >= 8 {
+					break
+				}
+				names = append(names, fmt.Sprintf("%s(%s %.0f%%)", orDefault(t.Name, t.ExternalID), t.Status, t.Progress))
+			}
+			return fmt.Sprintf("拒绝执行「%s」：仍有 %d 个任务未结束：%s。等任务结束后再试。", act.Name, len(running), strings.Join(names, "、")), nil
+		}
+	}
+	var res ExecResult
+	var err error
+	if act.Target == "" || act.Target == "local" {
+		res, err = RunLocal(ctx, act.Command, 5*time.Minute, nil)
+	} else {
+		sv, found := a.serverCopy(act.Target)
+		if !found {
+			return "", fmt.Errorf("服务器 %s 不存在", act.Target)
+		}
+		res, err = a.SSH.Run(ctx, sv, act.Command, 5*time.Minute)
+	}
+	result := fmt.Sprintf("exit=%d\n%s", res.ExitCode, truncate(res.Stdout+res.Stderr, 8000))
+	if err != nil {
+		result += "\n" + err.Error()
+	}
+	now := time.Now()
+	_ = a.Store.Write(func(s *State) error {
+		for _, x := range s.Actions {
+			if x.ID == id {
+				x.LastRun = &now
+				x.LastResult = truncate(result, 2000)
+			}
+		}
+		return nil
+	})
+	a.Store.Log(act.ProjectID, "action", fmt.Sprintf("%s执行了「%s」(exit %d)", map[string]string{"agent": "Agent ", "user": "你"}[by], act.Name, res.ExitCode))
+	a.Store.Changed("actions", act.ProjectID)
+	return result, nil
+}
+
+// DeleteEntity removes an object by kind.
+func (a *App) DeleteEntity(entity, id string) (string, error) {
+	var pid string
+	found := false
+	err := a.Store.Write(func(s *State) error {
+		switch entity {
+		case "project":
+			out := s.Projects[:0]
+			for _, p := range s.Projects {
+				if p.ID == id {
+					found = true
+					continue
+				}
+				out = append(out, p)
+			}
+			s.Projects = out
+			if found {
+				pid = id
+				ws := s.Widgets[:0]
+				for _, w := range s.Widgets {
+					if w.ProjectID != id {
+						ws = append(ws, w)
+					}
+				}
+				s.Widgets = ws
+				cs := s.Collectors[:0]
+				for _, c := range s.Collectors {
+					if c.ProjectID != id {
+						cs = append(cs, c)
+					}
+				}
+				s.Collectors = cs
+				rs := s.Resources[:0]
+				for _, r := range s.Resources {
+					r.ProjectIDs = removeString(r.ProjectIDs, id)
+					if len(r.ProjectIDs) > 0 {
+						rs = append(rs, r)
+					}
+				}
+				s.Resources = rs
+			}
+		case "resource":
+			out := s.Resources[:0]
+			for _, r := range s.Resources {
+				if r.ID == id {
+					found = true
+					if len(r.ProjectIDs) > 0 {
+						pid = r.ProjectIDs[0]
+					}
+					continue
+				}
+				out = append(out, r)
+			}
+			s.Resources = out
+		case "server":
+			if id == "local" {
+				return errors.New("本机服务器不能删除")
+			}
+			out := s.Servers[:0]
+			for _, x := range s.Servers {
+				if x.ID == id {
+					found = true
+					continue
+				}
+				out = append(out, x)
+			}
+			s.Servers = out
+		case "collector":
+			out := s.Collectors[:0]
+			for _, x := range s.Collectors {
+				if x.ID == id {
+					found, pid = true, x.ProjectID
+					continue
+				}
+				out = append(out, x)
+			}
+			s.Collectors = out
+		case "widget":
+			out := s.Widgets[:0]
+			for _, x := range s.Widgets {
+				if x.ID == id {
+					found, pid = true, x.ProjectID
+					continue
+				}
+				out = append(out, x)
+			}
+			s.Widgets = out
+		case "rule":
+			out := s.Rules[:0]
+			for _, x := range s.Rules {
+				if x.ID == id {
+					found, pid = true, x.ProjectID
+					continue
+				}
+				out = append(out, x)
+			}
+			s.Rules = out
+		case "action":
+			out := s.Actions[:0]
+			for _, x := range s.Actions {
+				if x.ID == id {
+					found, pid = true, x.ProjectID
+					continue
+				}
+				out = append(out, x)
+			}
+			s.Actions = out
+		default:
+			return fmt.Errorf("未知类型 %s", entity)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", fmt.Errorf("%s %s 不存在", entity, id)
+	}
+	if entity == "project" {
+		a.Store.Metrics.DeleteProject(id)
+	}
+	if entity == "server" {
+		a.SSH.Drop(id)
+	}
+	a.Store.Changed(entity+"s", pid)
+	return "已删除", nil
+}
+
+// discoverServer gathers facts and docker containers.
+func (a *App) discoverServer(ctx context.Context, sv Server) (string, error) {
+	script := `export LC_ALL=C
+echo "@@os"; (. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME") || uname -sr
+echo "@@kernel"; uname -r
+echo "@@arch"; uname -m
+echo "@@hostname"; hostname
+echo "@@cpus"; nproc
+echo "@@mem"; free -m 2>/dev/null | sed -n 2p
+echo "@@disk"; df -hP -x tmpfs -x devtmpfs -x overlay -x squashfs 2>/dev/null
+echo "@@docker"; docker ps -a --format '{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.Ports}}' 2>&1 | head -80
+echo "@@compose"; docker compose ls 2>/dev/null | head -30
+echo "@@listen"; (ss -tlnpH 2>/dev/null || netstat -tlnp 2>/dev/null) | head -40
+echo "@@services"; systemctl list-units --type=service --state=running --no-legend 2>/dev/null | awk '{print $1}' | grep -vE '^(systemd|dbus|getty|user@|cron|rsyslog|ssh|polkit|networkd|snapd|unattended|multipathd|serial-getty)' | head -40
+echo "@@end"`
+	res, err := a.SSH.Run(ctx, sv, script, 60*time.Second)
+	if err != nil {
+		return "", err
+	}
+	sec := splitSections(res.Stdout)
+	first := func(k string) string {
+		if len(sec[k]) > 0 {
+			return strings.TrimSpace(sec[k][0])
+		}
+		return ""
+	}
+	facts := map[string]string{"os": first("os"), "kernel": first("kernel"), "arch": first("arch"), "hostname": first("hostname"), "cpus": first("cpus")}
+	if f := strings.Fields(first("mem")); len(f) >= 2 {
+		facts["memMb"] = f[1]
+	}
+	var containers []map[string]string
+	for _, l := range sec["docker"] {
+		p := strings.Split(l, "|")
+		if len(p) >= 4 {
+			c := map[string]string{"name": p[0], "image": p[1], "state": p[2], "status": p[3]}
+			if len(p) >= 5 {
+				c["ports"] = p[4]
+			}
+			containers = append(containers, c)
+		}
+	}
+	facts["containers"] = strconv.Itoa(len(containers))
+	now := time.Now()
+	_ = a.Store.Write(func(s *State) error {
+		if x := findServer(s, sv.ID); x != nil {
+			if x.Facts == nil {
+				x.Facts = map[string]string{}
+			}
+			for k, v := range facts {
+				if v != "" {
+					x.Facts[k] = v
+				}
+			}
+			x.LastSeen = &now
+			if x.Status == StatusUnknown || x.Status == StatusDown {
+				x.Status = StatusOK
+			}
+			x.LastError = ""
+		}
+		return nil
+	})
+	a.Store.Changed("servers", "")
+	dockerNote := ""
+	if len(sec["docker"]) > 0 && len(containers) == 0 {
+		dockerNote = strings.Join(sec["docker"], "\n")
+	}
+	return toJSON(map[string]any{
+		"facts": facts, "disks": sec["disk"], "containers": containers, "dockerNote": dockerNote,
+		"compose": sec["compose"], "listening": sec["listen"], "services": sec["services"],
+	}), nil
+}
+
+// overviewForAgent builds a compact JSON view of state for the model.
+func (a *App) overviewForAgent(projectID string) any {
+	var out any
+	a.Store.Read(func(s *State) {
+		if projectID != "" {
+			p := findProject(s, projectID)
+			if p == nil {
+				out = map[string]any{"error": "项目不存在", "projects": projectNames(s)}
+				return
+			}
+			sum := summarize(s, p)
+			var widgets, rules, actions []map[string]any
+			for _, w := range s.Widgets {
+				if w.ProjectID == p.ID {
+					widgets = append(widgets, map[string]any{"id": w.ID, "title": w.Title, "type": w.Type, "size": w.Size, "pinned": w.Pinned, "config": w.Config})
+				}
+			}
+			for _, r := range s.Rules {
+				if r.ProjectID == p.ID {
+					rules = append(rules, map[string]any{"id": r.ID, "name": r.Name, "metric": r.Metric, "op": r.Op, "threshold": r.Threshold})
+				}
+			}
+			for _, x := range s.Actions {
+				if x.ProjectID == p.ID {
+					actions = append(actions, map[string]any{"id": x.ID, "name": x.Name, "target": x.Target, "command": x.Command, "guard": x.Guard})
+				}
+			}
+			var cols []map[string]any
+			for _, c := range s.Collectors {
+				if c.ProjectID == p.ID {
+					cols = append(cols, map[string]any{"id": c.ID, "name": c.Name, "type": c.Type, "interval": c.Interval, "prefix": c.MetricPrefix, "config": c.Config, "status": c.LastStatus, "message": c.LastMessage, "enabled": c.Enabled})
+				}
+			}
+			mem := p.Memory
+			out = map[string]any{
+				"project": map[string]any{"id": p.ID, "name": p.Name, "description": p.Description, "tags": p.Tags},
+				"status":  sum.Status, "openAlerts": sum.OpenAlerts, "tasks24h": sum.Tasks24h,
+				"resources": sum.Resources, "collectors": cols, "widgets": widgets, "rules": rules, "actions": actions,
+				"metrics":       a.Store.Metrics.Names(p.ID),
+				"memory":        truncate(mem, 6000),
+				"memorySources": p.MemorySources,
+			}
+			return
+		}
+		var projects []map[string]any
+		for _, p := range s.Projects {
+			sum := summarize(s, p)
+			projects = append(projects, map[string]any{"id": p.ID, "name": p.Name, "status": sum.Status, "resources": len(sum.Resources), "collectors": len(sum.Collectors), "openAlerts": sum.OpenAlerts})
+		}
+		var servers []map[string]any
+		for _, sv := range s.Servers {
+			servers = append(servers, map[string]any{"id": sv.ID, "name": sv.Name, "host": sv.Host, "status": sv.Status, "facts": sv.Facts})
+		}
+		var channels []string
+		for _, c := range s.Channels {
+			if c.Enabled {
+				channels = append(channels, c.Type+":"+c.Name)
+			}
+		}
+		var overview []map[string]any
+		for _, w := range s.Widgets {
+			if w.ProjectID == "" {
+				overview = append(overview, map[string]any{"id": w.ID, "title": w.Title, "type": w.Type})
+			}
+		}
+		out = map[string]any{"projects": projects, "servers": servers, "notifyChannels": channels, "overviewWidgets": overview}
+	})
+	return out
+}
+
+func projectNames(s *State) []string {
+	var out []string
+	for _, p := range s.Projects {
+		out = append(out, p.ID+" "+p.Name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// RelayCallback performs the GET a CLI expects on its localhost OAuth callback.
+func RelayCallback(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if !(strings.HasPrefix(raw, "http://localhost") || strings.HasPrefix(raw, "http://127.0.0.1") || strings.HasPrefix(raw, "http://[::1]")) {
+		return "", errors.New("只能转发 localhost / 127.0.0.1 回调地址")
+	}
+	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) > 5 {
+			return errors.New("too many redirects")
+		}
+		return nil
+	}}
+	resp, err := client.Get(raw)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	return fmt.Sprintf("HTTP %d %s", resp.StatusCode, truncate(stripTags(string(body)), 300)), nil
+}
+
+func stripTags(s string) string {
+	var b strings.Builder
+	in := false
+	for _, r := range s {
+		switch {
+		case r == '<':
+			in = true
+		case r == '>':
+			in = false
+		case !in:
+			b.WriteRune(r)
+		}
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
+}
