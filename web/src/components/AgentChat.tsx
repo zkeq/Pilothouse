@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUp,
@@ -30,6 +30,9 @@ import { toast } from "./ui";
 import { AgentSteps, CopyText, copyText, groupSteps } from "./AgentSteps";
 import { useAgentStatus, useSettings } from "../lib/queries";
 import { Link } from "react-router-dom";
+import { useChatScroll } from "./useChatScroll";
+import { applyChatEvents } from "../lib/agentStream";
+import type { StreamEvent } from "../lib/api";
 import { activeConnection } from "../lib/conn";
 
 function AskCard({ item, sessionId }: { item: ChatItem; sessionId: string }) {
@@ -318,7 +321,6 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
   const [posting,setPosting]=useState(false);
   const [offline,setOffline]=useState(false);
   const [failure,setFailure]=useState("");
-  const [scrolled,setScrolled]=useState(false);
   const [reload,setReload]=useState(0);
   const scope="ph.chat."+activeConnection()?.id+"."+projectId;
   const drafts=useRef(new Map<string,string>());
@@ -331,8 +333,7 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
   const [loading, setLoading] = useState(true);
   const [showHistory, setShowHistory] = useState(false);
   const [filter, setFilter] = useState("");
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
+  const {scrollRef,scrolled,jump} = useChatScroll(sessionId,loading);
   const taRef = useRef<HTMLTextAreaElement>(null);
 
   const loadSessions = useCallback(async () => {
@@ -369,11 +370,24 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
     sessionStorage.setItem(scope,sessionId);
     let serial=0;
     let revision=0;
+    let frame=0;
+    let queue: StreamEvent[]=[];
+    let changed=false;
+    const flush=()=>{
+      cancelAnimationFrame(frame);
+      frame=0;
+      if(!alive || !queue.length) return;
+      const batch=queue;
+      queue=[];
+      setItems(items=>applyChatEvents(items,batch));
+    };
     const sync=async()=>{
+      flush();
       const request=++serial, at=revision;
       try {
         const r=await get<{session:{items:ChatItem[]};busy:boolean}>(`/api/agent/sessions/${sessionId}`);
         if(!alive || request!==serial) return;
+        flush();
         setFailure("");
         if(at===revision){setItems(r.session.items ?? []);setBusy(r.busy)}
         else setItems(list=>{
@@ -397,58 +411,33 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
       if (!alive) return;
       if (!ev.type) return;
       revision++;
-      if (ev.type === "item") {
-        const it = ev.data as ChatItem;
-        setItems((list) => {
-          const i = list.findIndex((x) => x.id === it.id);
-          if (i >= 0) {
-            const copy = list.slice();
-            copy[i] = it;
-            return copy;
-          }
-          return [...list, it];
-        });
-        if (it.role === "tool" && it.tool?.status === "done" && it.tool?.name?.startsWith("ph_upsert_")) {
-          // the agent changed something: refresh dashboards
-          qc.invalidateQueries();
-        }
-      } else if (ev.type === "tool_progress") {
-        setItems(list=>list.map(x=>x.id===ev.data.id && x.tool ? {...x,tool:{...x.tool,result:ev.data.text}}:x));
-      } else if (ev.type === "delta") {
-        const { id, text: part, offset, role, at } = ev.data;
-        setBusy(true);
-        setItems(list=>{
-          const i=list.findIndex(x=>x.id===id);
-          if(i<0) return [...list,{id,role:role||"assistant",at:at||new Date().toISOString(),text:part,streaming:true}];
-          const old=list[i].text || "";
-          if(offset!==undefined && old.length>=offset+part.length) return list;
-          const copy=list.slice();
-          copy[i]={...list[i],streaming:true,text:old.slice(0,offset ?? old.length)+part};
-          return copy;
-        });
-      } else if (ev.type === "status") {
+      if (ev.type === "status") {
+        flush();
         setBusy(!!ev.data.busy);
-        if (!ev.data.busy) { sync(); loadSessions(); }
+        if (!ev.data.busy) {
+          sync();
+          loadSessions();
+          if (changed) {
+            changed=false;
+            for(const key of ["project","overview","servers","alerts"]) qc.invalidateQueries({queryKey:[key]});
+          }
+        }
+        return;
+      }
+      if (ev.type === "item" && ev.data.tool?.status === "done" && ev.data.tool?.name?.startsWith("ph_upsert_")) changed=true;
+      if (ev.type === "delta" || (ev.type==="item" && ev.data.tool?.status==="running")) setBusy(true);
+      if (ev.type==="item" || ev.type==="tool_progress" || ev.type==="delta") {
+        queue.push(ev);
+        if(!frame) frame=requestAnimationFrame(flush);
       }
     }, live=>{ if(alive){setOffline(!live); if(live) sync()} });
     return () => {
       alive = false;
+      cancelAnimationFrame(frame);
       document.removeEventListener("visibilitychange",resume);
       unsub();
     };
   }, [sessionId, qc, loadSessions,scope]);
-
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [items, busy, loading]);
-
-  const onScroll = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    setScrolled(!stick.current);
-  };
 
   const ensureSession = async () => {
     if (sessionId) return sessionId;
@@ -463,8 +452,7 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
     if (!content.trim() || posting || loading) return;
     setPosting(true);
     setText("");
-    stick.current = true;
-    setScrolled(false);
+    jump();
     try {
       const id = await ensureSession();
       await post("/api/agent/sessions/"+id+"/prompt", {text:content});
@@ -479,7 +467,6 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
     if(sessionId) drafts.current.set(sessionId,text);
     setItems([]);setLoading(true);setBusy(false);
     setText(drafts.current.get(id) || "");
-    setScrolled(false);stick.current=true;
     setSessionId(id);
   };
 
@@ -559,7 +546,7 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
       {failure && <button className="notice error" onClick={()=>setReload(n=>n+1)}>{failure}</button>}
 
       {settings && !settings.model && <Link className="notice" to="/settings">配置模型以开始对话 →</Link>}
-      <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
+      <div className="chat-scroll" ref={scrollRef}><div className="chat-transcript">
         {loading ? (
           <div className="stack">
             <div className="skel" style={{ height: 18, width: "60%" }} />
@@ -574,11 +561,12 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
           </div>
         ) : groupSteps(items).map(it=> Array.isArray(it)
           ? <AgentSteps key={it[0].id} items={it} busy={busy && items.indexOf(it[0])>turnStart}/>
-          : <Item key={it.id} item={it} busy={busy} sessionId={sessionId!} reuse={reuse}/>)}
-        {(busy||posting) && !items[items.length-1]?.streaming && (!activeStep || pending) && <div className="chat-progress" role="status"><Loader2 size={14} className="spin"/>{pending?"等待你确认":posting ? "正在发送…" : "正在处理…"}</div>}
+          : <Item key={it.id} item={it} busy={busy && (it.role==="ask" || it.role==="form" || !!it.streaming)} sessionId={sessionId!} reuse={reuse}/>)}
+        {(busy||posting) && <div style={{visibility: activeStep || items[items.length-1]?.streaming ? "hidden" : "visible"}} className="chat-progress" role="status"><Loader2 size={14} className="spin"/>{pending?"等待你确认":posting ? "正在发送…" : "正在处理…"}</div>}
+        </div>
       </div>
       <div className="composer">
-        {scrolled && <button className="jump-end" onClick={()=>{const el=scrollRef.current;if(el)el.scrollTop=el.scrollHeight;stick.current=true;setScrolled(false)}}><ArrowDown size={15}/>回到底部</button>}
+        {scrolled && <button className="jump-end" onClick={jump}><ArrowDown size={15}/>回到底部</button>}
         <div className="composer-box">
           <textarea ref={taRef} rows={1} value={text} disabled={posting} aria-label="发送给 Agent"
             placeholder={busy?"补充说明或调整当前任务…":"发消息给 Agent…"}

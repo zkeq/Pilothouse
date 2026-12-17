@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useRef, useLayoutEffect, useState } from "react";
 import { AlertTriangle, Check, ChevronDown, Container, Copy, Loader2, Wrench } from "lucide-react";
 import { toast } from "./ui";
 import type { ChatItem } from "../lib/types";
@@ -122,13 +122,18 @@ function DockerList({ rows }: { rows: ContainerRow[] }) {
   </section>;
 }
 
-function Step({ item, busy }: {item: ChatItem;busy: boolean}) {
+const Step = memo(function Step({ item, busy }: {item: ChatItem;busy: boolean}) {
   const t = item.tool!;
   const [open,setOpen]=useState(false);
   const cmd = t.name === "bash" || t.name === "ph_server_exec";
-  const args = t.args && Object.keys(t.args).length > 0 ? (cmd && t.args.command ? t.args.command : JSON.stringify(t.args,null,2)) : "";
+  const args = open && t.args && Object.keys(t.args).length > 0 ? (cmd && t.args.command ? t.args.command : JSON.stringify(t.args,null,2)) : "";
   const failed = t.isError || t.status==="error";
   const pending = t.status==="running";
+  const progress = useRef("");
+  useLayoutEffect(() => {
+    if (pending && t.result) progress.current = t.result.slice(-240);
+  }, [pending, t.result]);
+  const detail = pending ? t.result?.slice(-240) : failed ? t.result?.slice(0,130) : progress.current && (t.result?.slice(-240) || progress.current);
   return <div className="agent-step">
     <button className="step-title" aria-expanded={open} onClick={()=>setOpen(!open)}>
       {failed ? <AlertTriangle size={14} className="danger"/> : pending && busy ? <Loader2 size={14} className="spin"/> : pending ? <Wrench size={14}/> : <Check size={14} className="good"/>}
@@ -136,30 +141,31 @@ function Step({ item, busy }: {item: ChatItem;busy: boolean}) {
       <span>{pending && !busy ? "已中断" : argSummary(t.name,t.args)}</span>
       <ChevronDown size={14}/>
     </button>
+    {!open && detail && <pre className="live-tool">{detail}</pre>}
     {open && <div className="step-details">
       {args && <><div>{cmd?"命令":"参数"}<CopyText value={args}/></div><pre>{args}</pre></>}
-      {t.result && <><div>{failed?"失败原因":"输出"}<CopyText value={t.result}/></div><pre className={failed?"danger":""}>{t.result}</pre></>}
+      {t.result && <><div>{failed?"失败原因":"输出"}<CopyText value={t.result}/></div><pre>{t.result}</pre></>}
     </div>}
   </div>;
-}
+});
 
-export function AgentSteps({items,busy}: {items:ChatItem[];busy:boolean}) {
-  const [open,setOpen]=useState(false);
+export const AgentSteps = memo(function AgentSteps({items,busy}: {items:ChatItem[];busy:boolean}) {
   const errors=items.filter(i=>i.tool!.status==="error" || i.tool!.isError);
   const active=busy && [...items].reverse().find(i=>i.tool!.status==="running");
+  // A call finishing must not close a group the user is watching.
+  const [open,setOpen]=useState(()=>busy || errors.length > 0);
   const rows=inventory(items);
   const t=items[items.length-1].tool!;
   return <div className="step-group">
     <button className="activity-toggle" onClick={()=>setOpen(!open)} aria-expanded={open}>
       {active ? <Loader2 className="spin" size={15}/> : <Wrench size={14}/>}
       <span>{active ? TOOL_LABEL[active.tool!.name] || active.tool!.name : items.length === 1 ? TOOL_LABEL[t.name] || t.name : `${items.length} 个操作步骤`}</span>
-      {!!errors.length && <strong className="danger">{errors.length} 失败</strong>}
+      {!!errors.length && <span>{errors.length} 失败</span>}
       {!active && items.some(i=>i.tool!.status==="running") && <span>已中断</span>}
       <ChevronDown size={14}/>
     </button>
-    {active && !open && active.tool!.result && <pre className="live-tool">{active.tool!.result.slice(-240)}</pre>}
     {!open && !!errors.length && <div className="step-error">{errors[0].tool!.result?.slice(0,130) || "操作失败，展开查看详情"}</div>}
-    {(open || active) && <div className="steps-list">{(open ? items : items.slice(-3)).map(i => <Step key={i.id} item={i} busy={busy}/>)}</div>}
+    {open && <div className="steps-list">{items.map(i => <Step key={i.id} item={i} busy={busy && i.tool?.status==="running"}/>)}</div>}
     {rows && <DockerList rows={rows}/>}
   </div>;
-}
+}, (a,b) => a.busy===b.busy && a.items.length===b.items.length && a.items.every((item,i)=>item===b.items[i]));
