@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { FolderKanban, Bell, ListChecks, Server, ArrowUpRight, Radio, Activity, TriangleAlert, CircleAlert, ChartSpline, ChevronDown, Terminal, CheckCheck, Boxes } from "lucide-react";
 import { useOverview } from "../lib/queries";
-import { relTime, statusLabel } from "../lib/format";
+import { relTime, statusLabel, usageCurveLabel } from "../lib/format";
 import type { Overview as OverviewData } from "../lib/types";
 import { Lamp, Skel } from "../components/ui";
 import { WidgetCard } from "../components/Widget";
@@ -16,8 +16,11 @@ function Trend({ data }: { data: OverviewData }) {
   const duration = (end - (chart?.data.from || end - 86400)) / 3600;
   const range = hours && hours < duration ? hours : duration;
   const start = end - range * 3600;
+  const bucketMinutes = chart?.data.usageBucketMinutes;
+  const bucketSeconds = (bucketMinutes ?? 0) * 60;
+  const visibleStart = bucketSeconds ? start - start % bucketSeconds : start;
   const series: ChartSeries[] = chart
-    ? (chart.data.series ?? []).map((s: ChartSeries) => ({ ...s, points: (s.points ?? []).filter(p => p.t >= start) }))
+    ? (chart.data.series ?? []).map((s: ChartSeries) => ({ ...s, points: (s.points ?? []).filter(p => p.t >= visibleStart) }))
     : [{
       label: "近期动态",
       points: Array.from({length: 24}, (_,i) => {
@@ -31,7 +34,7 @@ function Trend({ data }: { data: OverviewData }) {
   return (
     <section className="panel trend">
       <div className="dash-title">
-        <h2><ChartSpline />{chart?.title || "近期动态分布"}{chart?.data.usageCurve && <small className="curve-mode">{chart.data.usageCurve==="interval"?"分时":"累计"}</small>}</h2>
+        <h2><ChartSpline />{chart?.title || "近期动态分布"}{chart?.data.usageCurve && <small className="curve-mode">{usageCurveLabel(chart.data.usageCurve,bucketMinutes)}</small>}</h2>
         <div className="period" aria-label="时间范围">
           {[1,6,24].filter(h => h < duration).concat(duration).map(h =>
             <button key={h} aria-pressed={range === h} onClick={() => setHours(h)}>
@@ -41,7 +44,7 @@ function Trend({ data }: { data: OverviewData }) {
       </div>
       {!chart && <small className="muted">按最近 {data.activity.length} 条动态统计</small>}
       <TimeChart series={series} kind={chart ? chart.config?.kind || "area" : "bar"} height={213}
-        from={start} to={end} unit={chart ? chart.config?.unit : "条"} decimals={chart?.config?.decimals} />
+        bucketMinutes={bucketMinutes} from={visibleStart} to={end} unit={chart ? chart.config?.unit : "条"} decimals={chart?.config?.decimals} />
     </section>
   );
 }

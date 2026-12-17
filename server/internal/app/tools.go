@@ -82,14 +82,14 @@ var hostTools = []ToolDef{
 		}, "project_id", "name", "type")},
 	{Name: "ph_run_collector", Label: "立即采集", Description: "立即运行一次采集器并返回结果，用于验证配置。",
 		Parameters: obj(map[string]any{"id": pStr("采集器 ID")}, "id")},
-	{Name: "ph_upsert_widget", Label: "配置面板组件", Description: "在项目面板（或 project_id=\"overview\" 的首页总控台）上创建/更新组件。pinned=true 时组件会出现在首页该项目那一行（建议每个项目置顶 2~4 个最关键的数字）。\n类型与 config：\n- stat: {metric, unit?, decimals?, agg?: last|sum|avg|max|min|delta, range?: \"24h\", sparkline?: true, warnAbove?, critAbove?, warnBelow?, critBelow?, hint?}\n- chart: {series:[{metric, label?, project?, counter?:daily|total|gauge}], range?: 1h|6h|24h|7d|30d, kind?: area|line|bar, unit?, decimals?, featured?: true}。当日累计用 daily、持续计数器用 total，按设置展示分时或累计。已分段或瞬时值用 gauge。featured=true 在项目架构图下方优先展示该图和当前值、峰值。每项目一张，优先复用原图。\n- gauge: {metric, max?: 100, unit?: \"%\", warn?: 80, crit?: 90}\n- status: {collectors?: [采集器ID...]}（省略则列出项目全部采集器）\n- progress: {source: \"tasks\", group?, range?: \"24h\"} 业务任务完成度；或 {metric, max}\n- tasks: {group?, limit?: 20, onlyFailed?}\n- ranking: {series:[{metric,label?,detail?,project?}],agg?:last|sum|increase|avg|max,range?:24h,unit?,labelTitle?,valueTitle?,limit?:8}。按服务器、路径等展示降序数值、总计和占比。先核对真实指标，每个来源一行。快照用 last，独立增量用 sum，累计计数器用 increase，不能累加重复快照。也可用 {collector_id,labelKey?,detailKey?,valueKey?} 取最新 data 数组，默认 label/detail/value。不要把 CDN 请求当成服务器访问。\n- table: {collector_id, columns?: [{key, label}]}，展示 command 采集器输出的 data 数组\n- alerts: {limit?}\n- resources: 用 ph_get_topology 和 ph_set_topology 保存架构关系，避免用空 config 覆盖已有图\n- markdown: {text}\n- custom: {code}，code 是一个 React 函数组件源码（JSX），必须命名为 Widget，签名 function Widget({ ctx })。ctx 提供 ctx.metric(name) 最新值、ctx.series(name) 点数组[{t,v}]、ctx.data 采集器 data、ctx.fmt(n, decimals)、ctx.Sparkline 组件({points,height})、ctx.tasks 最近任务、ctx.theme 颜色。只用内联样式。\n首页总控台组件引用指标时在 config 中加 project 字段指明项目 ID。size: sm(1/4) md(1/3) lg(1/2) xl(整行)。",
+	{Name: "ph_upsert_widget", Label: "配置面板组件", Description: "在项目面板（或 project_id=\"overview\" 的首页总控台）上创建/更新组件。pinned=true 时组件会出现在首页该项目那一行（建议每个项目置顶 2~4 个最关键的数字）。\n类型与 config：\n- stat: {metric, unit?, decimals?, agg?: last|sum|avg|max|min|delta, range?: \"24h\", sparkline?: true, warnAbove?, critAbove?, warnBelow?, critBelow?, hint?}\n- chart: {series:[{metric, label?, project?, counter?:daily|total|gauge}], range?: 1h|6h|12h|24h|3d|7d|30d, kind?: area|line|bar, unit?, decimals?, featured?: true}。当日累计用 daily、持续计数器用 total，默认展示累计，可切换分时。项目页选择时间范围会临时覆盖图表的 range。已分段或瞬时值用 gauge。featured=true 在项目架构图下方优先展示该图和当前值、峰值。每项目一张，优先复用原图。\n- gauge: {metric, max?: 100, unit?: \"%\", warn?: 80, crit?: 90}\n- status: {collectors?: [采集器ID...]}（省略则列出项目全部采集器）\n- progress: {source: \"tasks\", group?, range?: \"24h\"} 业务任务完成度；或 {metric, max}\n- tasks: {group?, limit?: 20, onlyFailed?}\n- ranking: {series:[{metric,label?,detail?,project?}],agg?:last|sum|increase|avg|max,range?:24h,unit?,labelTitle?,valueTitle?,limit?:8}。按服务器、路径等展示降序数值、总计和占比。先核对真实指标，每个来源一行。快照用 last，独立增量用 sum，累计计数器用 increase，不能累加重复快照。也可用 {collector_id,labelKey?,detailKey?,valueKey?} 取最新 data 数组，默认 label/detail/value。不要把 CDN 请求当成服务器访问。\n- table: {collector_id, columns?: [{key, label}]}，展示 command 采集器输出的 data 数组\n- alerts: {limit?}\n- resources: 用 ph_get_topology 和 ph_set_topology 保存架构关系，避免用空 config 覆盖已有图\n- markdown: {text}\n- custom: {code}，code 是一个 React 函数组件源码（JSX），必须命名为 Widget，签名 function Widget({ ctx })。ctx 提供 ctx.metric(name) 最新值、ctx.series(name) 点数组[{t,v}]、ctx.data 采集器 data、ctx.fmt(n, decimals)、ctx.Sparkline 组件({points,height})、ctx.tasks 最近任务、ctx.theme 颜色。只用内联样式。\n首页总控台组件引用指标时在 config 中加 project 字段指明项目 ID。size: sm(1/4) md(1/3) lg(1/2) xl(整行)。",
 		Parameters: obj(map[string]any{
 			"id": pStr("更新时传"), "project_id": pStr("项目 ID，或 overview"), "title": pStr("标题"),
 			"type": pEnum("组件类型", "stat", "chart", "gauge", "status", "progress", "tasks", "table", "ranking", "alerts", "resources", "markdown", "custom"),
 			"size": pEnum("宽度", "sm", "md", "lg", "xl"), "pinned": pBool("置顶到首页项目行"), "order": pNum("排序"), "config": pFreeObj("类型相关配置"),
 		}, "project_id", "title", "type")},
 	{Name: "ph_query_metrics", Label: "查询指标", Description: "查询项目指标。不传 metric 时列出所有指标名与最新值；传 metric 时返回该时间范围的统计与采样点。指标可能已停采，按 at 区分。当前健康与告警以 ph_overview 的 activeHealth 为准，单盘不参与默认告警。",
-		Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "metric": pStr("指标名"), "range": pStr("1h|6h|24h|7d|30d，默认 24h")}, "project_id")},
+		Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "metric": pStr("指标名"), "range": pStr("1h|6h|12h|24h|3d|7d|30d，默认 24h")}, "project_id")},
 	{Name: "ph_push_metrics", Label: "写入指标", Description: "直接写入一组指标值（时间为当前）。适合一次性补录或你在排障中计算出的值；周期性数据请用采集器。",
 		Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "metrics": pFreeObj("指标名→数值")}, "project_id", "metrics")},
 	{Name: "ph_upsert_alert_rule", Label: "配置告警规则", Description: "为指标设置阈值告警，触发后推送到所有通知渠道。采集器失败与业务任务失败会自动告警，无需配置。",
@@ -199,18 +199,14 @@ func toJSON(v any) string {
 	return string(b)
 }
 
+var metricRanges = map[string]time.Duration{
+	"1h": time.Hour, "6h": 6 * time.Hour, "12h": 12 * time.Hour, "24h": 24 * time.Hour,
+	"3d": 3 * 24 * time.Hour, "7d": 7 * 24 * time.Hour, "30d": 30 * 24 * time.Hour,
+}
+
 func rangeDur(r string) time.Duration {
-	switch r {
-	case "1h":
-		return time.Hour
-	case "6h":
-		return 6 * time.Hour
-	case "12h":
-		return 12 * time.Hour
-	case "7d":
-		return 7 * 24 * time.Hour
-	case "30d":
-		return 30 * 24 * time.Hour
+	if d := metricRanges[r]; d > 0 {
+		return d
 	}
 	return 24 * time.Hour
 }

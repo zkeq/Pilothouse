@@ -39,7 +39,9 @@ ph_query_metrics {"project_id":"<项目ID>","metric":"<指标前缀>mem_mb","ran
 ph_get_monitor_history {"collector_id":"<采集器ID>","range":"24h"}
 ph_get_cdn_usage {"project_id":"<项目ID>","resource_id":"<CDN资源ID>","metric":"traffic"}
 
-多吉云详情按单个域名实时查询今日数据。资源要设 kind 为 cdn、provider 为 dogecloud、endpoint 为加速域名，境外节点设 meta.area 为 oversea。省略 metric 获取四项汇总。选择 traffic（字节）、bandwidth（bit/s）、request（次数）或 flux_hitrate（百分比）获取该项北京时间五分钟明细。缺项表示尚未取得数据。查询不会写入本地采样。主页和项目看板用本地指标，chart 的 series 项可用 counter 指定 daily（每日累计）、total（连续计数器）或 gauge（瞬时或已经分段）。「设置 → 通用」的分时与累计选项只切换累计数据的曲线。
+项目面板右上角的时间范围默认最近 24 小时。切换只影响当前视图，组件配置保持原样。GET /boards/<项目ID>?range=7d 可临时查看 7 天数据。LIVE 每 5 秒刷新当前值，历史曲线按后台周期记录。指标查询可用 1h、6h、12h、24h、3d、7d、30d。跨日查看日累计曲线时，北京时间零点会重新计数。
+
+多吉云详情按单个域名实时查询今日数据。资源要设 kind 为 cdn、provider 为 dogecloud、endpoint 为加速域名，境外节点设 meta.area 为 oversea。省略 metric 获取四项汇总。选择 traffic（字节）、bandwidth（bit/s）、request（次数）或 flux_hitrate（百分比）获取该项北京时间五分钟明细。缺项表示尚未取得数据。查询不会写入本地采样。主页和项目看板用本地指标，chart 的 series 项可用 counter 指定 daily（每日累计）、total（连续计数器）或 gauge（瞬时或已经分段）。「设置 → 通用」的分时与累计选项只切换累计数据的曲线，默认显示累计值。分时模式按整点对齐，以 usageBucketMinutes 指定的 5 或 15 分钟汇总增量，时间戳表示起点。当前时段数据仍在增加。采集频率独立设置，原始数据仍可用 ph_query_metrics 查询。
 
 按 lastRun、enabled 和指标 at 核实新鲜度，缺数不等于零。服务器内存用 mem_used_mb，容器内存用 mem_mb，CPU 用 cpu_pct。容器 net_rx_mb_total、net_tx_mb_total 是累计量，服务器 net_rx_kbps、net_tx_kbps 是速率，分开绘制。历史 series 用于趋势，logs 是采集日志，不能当成当前告警。只请求查询时无需新建采集器。
 
@@ -60,7 +62,7 @@ ph_upsert_widget {"project_id":"overview","type":"stat","title":"项目请求数
 
 ph_upsert_widget {"project_id":"<项目ID>","type":"ranking","title":"服务器访问排行","size":"lg","config":{"labelTitle":"服务器","valueTitle":"访问次数","unit":"次","range":"24h","agg":"increase","limit":8,"series":[{"metric":"<主机A请求计数器>","label":"主机 A"},{"metric":"<主机B请求计数器>","label":"主机 B"}]}}
 
-series 每行对应一个 metric。可指定 label、detail 和来源 project。agg 选 last 读取窗口内最新快照，sum 只累加互不重叠的分段数据，increase 计算首末采样间的累计增量并处理计数器归零，avg 和 max 计算平均值和峰值。不要叠加重复采集的今日累计值。range 可选 1h、6h、12h、24h、7d、30d。
+series 每行对应一个 metric。可指定 label、detail 和来源 project。agg 选 last 读取窗口内最新快照，sum 只累加互不重叠的分段数据，increase 计算首末采样间的累计增量并处理计数器归零，avg 和 max 计算平均值和峰值。不要叠加重复采集的今日累计值。range 可选 1h、6h、12h、24h、3d、7d、30d。
 
 ph_upsert_widget {"project_id":"<项目ID>","type":"ranking","title":"页面访问排行","size":"lg","config":{"collector_id":"<采集器ID>","labelKey":"page","detailKey":"path","valueKey":"pv","labelTitle":"页面 · 路径","valueTitle":"浏览次数","unit":"次","limit":8}}
 

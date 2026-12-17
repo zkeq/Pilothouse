@@ -217,6 +217,7 @@ export interface Channel {
 
 export interface Settings {
   usageCurve?: "interval" | "cumulative";
+  usageBucketMinutes?: 5 | 15;
   engine: string;
   modelProtocol?: "openai" | "responses" | "anthropic" | "gemini";
   modelBaseUrl: string;

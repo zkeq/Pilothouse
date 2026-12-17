@@ -23,15 +23,21 @@ type CollectResult struct {
 	Message string             `json:"message"`
 	Values  map[string]float64 `json:"values"`
 	Data    any                `json:"data,omitempty"`
+	network *netSample
 }
 
 // Scheduler runs due collectors.
 type Scheduler struct {
 	app     *App
 	mu      sync.Mutex
-	running map[string]chan struct{}
+	running map[string]*probeJob
 	sem     chan struct{}
-	prevNet map[string]netSample
+	prevNet map[netKey]netSample
+}
+
+type netKey struct {
+	id      string
+	history bool
 }
 
 type netSample struct {
@@ -40,7 +46,7 @@ type netSample struct {
 }
 
 func NewScheduler(a *App) *Scheduler {
-	return &Scheduler{app: a, running: map[string]chan struct{}{}, sem: make(chan struct{}, 8), prevNet: map[string]netSample{}}
+	return &Scheduler{app: a, running: map[string]*probeJob{}, sem: make(chan struct{}, 8), prevNet: map[netKey]netSample{}}
 }
 
 func (s *Scheduler) Run(stop <-chan struct{}) {
@@ -64,11 +70,7 @@ func (s *Scheduler) tick() {
 			if !c.Enabled || c.Type == "push" {
 				continue
 			}
-			iv := c.Interval
-			if iv < 15 {
-				iv = 15
-			}
-			if c.LastRun == nil || now.Sub(*c.LastRun) >= time.Duration(iv)*time.Second {
+			if c.sampleDue(now) {
 				due = append(due, c.ID)
 			}
 		}
@@ -99,6 +101,10 @@ func (s *Scheduler) snapshot(id string) (Collector, bool) {
 	return c, found
 }
 func (s *Scheduler) runSnapshot(ctx context.Context, c Collector) (CollectResult, error) {
+	return s.runProbe(ctx, c, nil)
+}
+
+func (s *Scheduler) runProbe(ctx context.Context, c Collector, job *probeJob) (CollectResult, error) {
 	id := c.ID
 	start := time.Now()
 	res := s.execute(ctx, c)
@@ -107,11 +113,18 @@ func (s *Scheduler) runSnapshot(ctx context.Context, c Collector) (CollectResult
 	}
 	dur := time.Since(start).Milliseconds()
 	now := time.Now()
-	for name, v := range res.Values {
-		if math.IsNaN(v) || math.IsInf(v, 0) {
-			continue
+	// Live reads update current values without shifting the sampler's clock.
+	record := job == nil || job.record.Load()
+	if res.network != nil {
+		s.networkRates(netKey{id, record}, *res.network, res.Values)
+	}
+	if record {
+		for name, v := range res.Values {
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				continue
+			}
+			s.app.Store.Metrics.Add(c.ProjectID, c.MetricPrefix+name, now, v)
 		}
-		s.app.Store.Metrics.Add(c.ProjectID, c.MetricPrefix+name, now, v)
 	}
 	var failCount, failAfter int
 	_ = s.app.Store.Write(func(st *State) error {
@@ -120,6 +133,9 @@ func (s *Scheduler) runSnapshot(ctx context.Context, c Collector) (CollectResult
 			return nil
 		}
 		x.LastRun = &now
+		if record {
+			x.LastRecorded = &now
+		}
 		x.LastStatus = res.Status
 		x.LastMessage = truncate(res.Message, 600)
 		x.LastDuration = dur
@@ -393,20 +409,6 @@ func (s *Scheduler) collectServer(ctx context.Context, c Collector, timeout time
 			tx += t
 		}
 	}
-	now := time.Now()
-	s.mu.Lock()
-	prev, had := s.prevNet[c.ID]
-	s.prevNet[c.ID] = netSample{rx: rx, tx: tx, at: now}
-	s.mu.Unlock()
-	if had {
-		dt := now.Sub(prev.at).Seconds()
-		if dt > 0 && rx >= prev.rx && tx >= prev.tx {
-			vals["net_rx_kbps"] = round1((rx - prev.rx) * 8 / 1000 / dt)
-			vals["net_tx_kbps"] = round1((tx - prev.tx) * 8 / 1000 / dt)
-			vals["net_rx_mb"] = round1((rx - prev.rx) / 1048576)
-			vals["net_tx_mb"] = round1((tx - prev.tx) / 1048576)
-		}
-	}
 	if len(sec["uptime"]) > 0 {
 		f := strings.Fields(sec["uptime"][0])
 		if len(f) > 0 {
@@ -427,7 +429,23 @@ func (s *Scheduler) collectServer(ctx context.Context, c Collector, timeout time
 		}
 	}
 	status, msg := storageSummary(vals)
-	return CollectResult{Status: status, Message: msg, Values: vals, Data: map[string]any{"disks": diskRows}}
+	return CollectResult{Status: status, Message: msg, Values: vals, Data: map[string]any{"disks": diskRows}, network: &netSample{rx: rx, tx: tx, at: time.Now()}}
+}
+
+// Keep separate baselines so a LIVE read never shortens a historical rate interval.
+func (s *Scheduler) networkRates(key netKey, sample netSample, vals map[string]float64) {
+	s.mu.Lock()
+	prev, had := s.prevNet[key]
+	s.prevNet[key] = sample
+	s.mu.Unlock()
+	dt := sample.at.Sub(prev.at).Seconds()
+	if !had || dt <= 0 || sample.rx < prev.rx || sample.tx < prev.tx {
+		return
+	}
+	vals["net_rx_kbps"] = round1((sample.rx - prev.rx) * 8 / 1000 / dt)
+	vals["net_tx_kbps"] = round1((sample.tx - prev.tx) * 8 / 1000 / dt)
+	vals["net_rx_mb"] = round1((sample.rx - prev.rx) / 1048576)
+	vals["net_tx_mb"] = round1((sample.tx - prev.tx) / 1048576)
 }
 
 func (s *Scheduler) daysUntilFull(projectID, metric string, freeNow float64) (float64, bool) {

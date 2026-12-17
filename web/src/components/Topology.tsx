@@ -117,6 +117,7 @@ function Architecture({resources, collectors, config,servers=[],samples=[],proje
   const diskCount=Math.max(0,...hosts.map(h=>h.usage?.lastData?.disks?.length||0));
   const {canvas,height,nodeWidth,nodeHeight,positions,arrows,frames}=layoutGraph(graph,width,diskCount,onServer);
   return <div className="topo-scroll" ref={ref}>
+    {width > 0 && canvas > width + 6 && <small className="topo-drag-hint">左右滑动查看完整架构</small>}
     {!positions.size ? <span className="muted">架构中的资源已移除</span> :
     <div className="topo-graph" style={{width:canvas,height}}>
       {frames.map(f=>{

@@ -158,7 +158,7 @@ func (a *App) registerExternalAgent(route func(string, handlerFunc, bool)) {
 				return nil, notFound("项目不存在")
 			}
 		}
-		return a.externalResult(toJSON(a.Board(pid)), k, ""), nil
+		return a.externalResult(toJSON(a.boardForRange(pid, r.URL.Query().Get("range"))), k, ""), nil
 	})
 	for _, path := range []string{"/credentials", "/credentials/{id}"} {
 		register("GET", path, func(k externalKey, r *http.Request) (any, error) {

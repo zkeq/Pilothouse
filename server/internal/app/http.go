@@ -212,7 +212,7 @@ func (a *App) Handler() http.Handler {
 		if id == "overview" {
 			id = ""
 		}
-		return a.Board(id), nil
+		return a.boardForRange(id, r.URL.Query().Get("range")), nil
 	})
 	api("GET /api/metrics", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		q := r.URL.Query()
@@ -225,11 +225,20 @@ func (a *App) Handler() http.Handler {
 		}
 		if q.Get("display") == "daily" {
 			now := time.Now()
-			raw := a.Store.Metrics.Query(q.Get("project"), q.Get("metric"), time.Unix(beijingDay(now.Unix())*86400-8*3600, 0), 0)
-			mode := a.usageMode()
-			out := map[string]any{"mode": mode, "points": usagePoints(raw, "daily", mode, 400)}
-			if len(raw) > 0 {
-				out["total"] = raw[len(raw)-1].V
+			midnight := beijingDay(now.Unix())*86400 - 8*3600
+			since := time.Unix(midnight, 0)
+			// With no explicit range, keep the original today-only API.
+			if duration := metricRanges[q.Get("range")]; duration > 0 {
+				since = now.Add(-duration)
+			}
+			raw := a.Store.Metrics.Query(q.Get("project"), q.Get("metric"), since, 0)
+			display := a.usageDisplay()
+			out := map[string]any{"mode": display.mode, "from": since.Unix(), "to": now.Unix(), "points": display.points(raw, "daily", 400)}
+			if display.mode == "interval" {
+				out["usageBucketMinutes"] = display.minutes
+			}
+			if latest, ok := a.currentPoint(q.Get("project"), q.Get("metric"), since, raw); ok && latest.T >= midnight {
+				out["total"] = latest.V
 			}
 			return out, nil
 		}
@@ -694,6 +703,10 @@ func (a *App) Handler() http.Handler {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		minutes := aNum(in, "usageBucketMinutes", 0)
+		if aHas(in, "usageBucketMinutes") && minutes != 5 && minutes != 15 {
+			return nil, badRequest("分时合并周期请选择 5 分钟或 15 分钟")
+		}
 		if mode := aStr(in, "usageCurve"); aHas(in, "usageCurve") && mode != "interval" && mode != "cumulative" {
 			return nil, badRequest("请选择分时或累计曲线")
 		}
@@ -731,6 +744,9 @@ func (a *App) Handler() http.Handler {
 			}
 			if s.ModelProtocol == "gemini" && aHas(in, "model") {
 				s.Model = strings.TrimPrefix(s.Model, "models/")
+			}
+			if aHas(in, "usageBucketMinutes") {
+				s.UsageBucketMinutes = int(minutes)
 			}
 			if mode := aStr(in, "usageCurve"); mode != "" {
 				s.UsageCurve = mode
@@ -1027,8 +1043,10 @@ func publicServer(st *State, sv *Server) map[string]any {
 func (a *App) publicSettings() map[string]any {
 	var s Settings
 	a.Store.Read(func(st *State) { s = st.Settings })
+	display := s.usageDisplay()
 	return map[string]any{
-		"usageCurve": orDefault(s.UsageCurve, "interval"), "engine": s.Engine, "modelProtocol": s.ModelProtocol, "modelBaseUrl": s.ModelBaseURL, "hasApiKey": s.ModelAPIKey != "", "model": s.Model, "models": nonNil(s.Models),
+		"usageCurve": display.mode, "usageBucketMinutes": display.minutes,
+		"engine": s.Engine, "modelProtocol": s.ModelProtocol, "modelBaseUrl": s.ModelBaseURL, "hasApiKey": s.ModelAPIKey != "", "model": s.Model, "models": nonNil(s.Models),
 		"thinkingLevel": s.ThinkingLevel, "ompPath": s.OmpPath, "defaultInterval": s.DefaultInterval, "instanceName": s.InstanceName,
 		"publicUrl": s.PublicURL, "approvalMode": approvalMode(s.ApprovalMode), "updateAPI": 1, "version": a.Version, "detectedUrl": a.PublicURL(),
 	}
@@ -1263,7 +1281,7 @@ func (a *App) handleProject(w http.ResponseWriter, r *http.Request) (any, error)
 	if out == nil {
 		return nil, notFound("项目不存在")
 	}
-	out["board"] = a.Board(id)
+	out["board"] = a.boardForRange(id, r.URL.Query().Get("range"))
 	out["metrics"] = nonNil(a.Store.Metrics.Names(id))
 	out["ingestUrl"] = a.PublicURL() + "/api/ingest/" + id
 	return out, nil

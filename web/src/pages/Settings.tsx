@@ -408,9 +408,9 @@ function ChannelsSection() {
 function GeneralSection() {
   const { data: s } = useSettings();
   const inv = useInvalidate();
-  const [v, setV] = useState({ instanceName: "", publicUrl: "", defaultInterval: 300, usageCurve: "interval" });
+  const [v, setV] = useState({ instanceName: "", publicUrl: "", defaultInterval: 300, usageCurve: "cumulative", usageBucketMinutes: 5 });
   useEffect(() => {
-    if (s) setV({ instanceName: s.instanceName, publicUrl: s.publicUrl, defaultInterval: s.defaultInterval, usageCurve: s.usageCurve ?? "interval" });
+    if (s) setV({ instanceName: s.instanceName, publicUrl: s.publicUrl, defaultInterval: s.defaultInterval, usageCurve: s.usageCurve ?? "cumulative", usageBucketMinutes: s.usageBucketMinutes ?? 5 });
   }, [s]);
   if (!s) return <Skel h={100} />;
   return (
@@ -422,14 +422,23 @@ function GeneralSection() {
         <Field label="对外地址" hint={`用于生成任务上报地址。检测到：${s.detectedUrl}`}>
           <input className="input mono" value={v.publicUrl} onChange={(e) => setV({ ...v, publicUrl: e.target.value })} placeholder={s.detectedUrl} />
         </Field>
-        <Field label="流量与请求数曲线" hint="用于总控台和项目看板的本地采样。CDN 详情始终显示厂商的 5 分钟数据。">
+        <Field label="流量与请求数曲线" hint="默认显示累计值。切换曲线不影响采集频率，CDN 详情仍按 5 分钟显示。">
           <div className="arch-switch curve-setting" role="group" aria-label="流量与请求数曲线">
-            {(["interval","cumulative"] as const).map(mode =>
+            {(["cumulative","interval"] as const).map(mode =>
               <button key={mode} aria-pressed={v.usageCurve===mode} onClick={()=>setV({...v,usageCurve:mode})}>
                 {mode==="interval"?"分时":"累计"}
               </button>)}
           </div>
-          <small className="muted">{v.usageCurve==="interval"?"显示相邻采样之间的新增用量":"显示每次采集到的累计值"}</small>
+          {v.usageCurve==="interval" ? (
+            <div className="row">
+              <span className="muted" style={{fontSize:12,whiteSpace:"nowrap"}}>合并周期</span>
+              <div className="arch-switch curve-setting grow" role="group" aria-label="分时合并周期">
+                {[5,15].map(minutes=>
+                  <button type="button" key={minutes} aria-pressed={v.usageBucketMinutes===minutes}
+                    onClick={()=>setV({...v,usageBucketMinutes:minutes})}>{minutes} 分钟</button>)}
+              </div>
+            </div>
+          ) : null}
         </Field>
         <Field label="默认采集周期" hint="新建采集器时使用，可在采集器上单独调整">
           <select className="select" value={v.defaultInterval} onChange={(e) => setV({ ...v, defaultInterval: Number(e.target.value) })}>

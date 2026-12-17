@@ -1,8 +1,9 @@
 import { ProjectTraffic } from "../components/Architecture";
 import { projectGraph } from "../lib/architecture";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Bot, Copy, Play, Trash2, RefreshCw, ShieldCheck, ShieldAlert, Pencil, Check, Activity, Network, ChevronRight, LayoutGrid, Loader2, FileText, MoreHorizontal } from "lucide-react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Clock3, ChevronDown, ArrowLeft, Bot, Copy, Play, Trash2, RefreshCw, ShieldCheck, ShieldAlert, Pencil, Check, Activity, Network, ChevronRight, LayoutGrid, Loader2, FileText, MoreHorizontal } from "lucide-react";
+import { boardRange, boardRanges } from "../lib/boardRange";
 import { useProject, useTasks, useInvalidate } from "../lib/queries";
 import { del, patch, post } from "../lib/api";
 import { cx, fmtNum, kindLabel, providerLabel, relTime, statusLabel } from "../lib/format";
@@ -20,6 +21,7 @@ type Tab = "board" | "resources" | "collectors" | "tasks" | "alerts" | "memory" 
 const SIZES: Widget["size"][] = ["sm", "md", "lg", "xl"];
 
 function ProjectOverview({ d, onTab }: { d: ProjectDetail; onTab: (tab: Tab) => void }) {
+  const [expanded, setExpanded] = useState(false);
   const { resources, collectors, tasks24h, openAlerts, lastActivity } = d.summary;
   const healthy = collectors.filter(c => c.status === "ok").length;
   const facts: [Tab, string, string | number][] = [
@@ -30,7 +32,11 @@ function ProjectOverview({ d, onTab }: { d: ProjectDetail; onTab: (tab: Tab) => 
   ];
   return (
     <div className="project-overview">
-      <section className="panel architecture">
+      <section className="panel architecture" data-expanded={expanded}>
+        <button className="phone-architecture" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+          <Network size={16}/>项目架构
+          <span>{expanded ? "收起" : "展开"}</span><ChevronDown size={15}/>
+        </button>
         <div className="dash-title">
           <h2><Network />项目架构</h2>
           <button onClick={() => onTab("resources")}>链路与资源 <ChevronRight size={14} /></button>
@@ -71,7 +77,7 @@ function Board({ d, onTab, editRanking }: { d: ProjectDetail; onTab: (tab: Tab) 
     }
   };
   return (
-    <div className="stack" style={{ gap: 16 }}>
+    <div className="stack project-board" style={{ gap: 16 }}>
       <ProjectOverview d={d} onTab={onTab} />
       {(feature || graph?.groups.some(g=>g.traffic_metric || g.requests_metric)) && <div className="project-trends">
         {feature && <WidgetCard w={feature} onPin={()=>act(()=>patch("/api/widgets/"+feature.id,{pinned:!feature.pinned}))}/>}
@@ -597,9 +603,11 @@ function Memory({ d, onAgent }: { d: ProjectDetail; onAgent: () => void }) {
 export default function ProjectPage() {
   const { id, tab: tabParam } = useParams();
   const nav = useNavigate();
-  const { data: d, isLoading, error } = useProject(id);
+  const [params, setParams] = useSearchParams();
+  const range = boardRange(params.get("range"));
+  const { data: d, isLoading, isPlaceholderData, error } = useProject(id);
   const tab = (tabParam as Tab) || "board";
-  const setTab = (t: Tab) => nav(`/projects/${id}${t === "board" ? "" : "/" + t}`, { replace: true });
+  const setTab = (t: Tab) => nav({pathname: `/projects/${id}${t === "board" ? "" : "/" + t}`, search: params.toString()}, { replace: true });
   const inv = useInvalidate();
   const [menu, setMenu] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -630,17 +638,17 @@ export default function ProjectPage() {
   return (
     <div>
       <div className="page-head project-head">
-        <LiveIndicator key={p.id} id={p.id} scope="project"/>
+        <LiveIndicator key={p.id} id={p.id} scope="project" range={range}/>
         <div style={{ minWidth: 0 }}>
           <Link to="/" className="eyebrow" style={{ textDecoration: "none" }}>
             <ArrowLeft size={12} /> 总控台
           </Link>
-          <div className="row" style={{ gap: 12 }}>
+          <div className="row project-name" style={{ gap: 12 }}>
             <Lamp status={d.summary.status} lg />
             <h1>{p.name}</h1>
             <StatusPill status={d.summary.status} />
           </div>
-          <div className="row wrap" style={{ gap: 8, marginTop: 8 }}>
+          <div className="row wrap project-description" style={{ gap: 8, marginTop: 8 }}>
             {p.description && <span className="text2">{p.description}</span>}
             {p.tags?.map((t) => (
               <span key={t} className="chip">
@@ -684,21 +692,37 @@ export default function ProjectPage() {
         </div>
       </div>
 
-      <Tabs<Tab>
-        value={tab}
-        onChange={setTab}
-        items={[
-          { id: "board", label: "面板", count: d.board.length },
-          { id: "resources", label: "链路与资源", count: d.summary.resources.length },
-          { id: "collectors", label: "采集器", count: d.collectors.length },
-          { id: "tasks", label: "业务任务", count: t24.total },
-          { id: "alerts", label: "告警", count: openAlerts },
-          { id: "memory", label: "记忆与规则" },
-          { id: "agent", label: "Agent" },
-        ]}
-      />
+      <div className="project-tabs">
+        <Tabs<Tab>
+          value={tab}
+          onChange={setTab}
+          items={[
+            { id: "board", label: "面板", count: d.board.length },
+            { id: "resources", label: "链路与资源", count: d.summary.resources.length },
+            { id: "collectors", label: "采集器", count: d.collectors.length },
+            { id: "tasks", label: "业务任务", count: t24.total },
+            { id: "alerts", label: "告警", count: openAlerts },
+            { id: "memory", label: "记忆与规则" },
+            { id: "agent", label: "Agent" },
+          ]}
+        />
+        {tab === "board" && (
+          <label className="board-range" title="切换项目监控的时间范围">
+            {isPlaceholderData ? <Loader2 className="spin" size={14}/> : <Clock3 size={14}/>}
+            <select aria-label="监控时间范围" value={range} onChange={event => {
+              const next = new URLSearchParams(params);
+              if (event.target.value === "24h") next.delete("range");
+              else next.set("range", event.target.value);
+              setParams(next, { replace: true });
+            }}>
+              {Object.entries(boardRanges).map(([key, label]) => <option key={key} value={key}>近 {label}</option>)}
+            </select>
+            <ChevronDown size={13}/>
+          </label>
+        )}
+      </div>
 
-      {tab === "board" && <Board d={d} onTab={setTab} editRanking={setRanking} />}
+      {tab === "board" && <Board key={p.id} d={d} onTab={setTab} editRanking={setRanking} />}
       {ranking && <RankingEditor d={d} w={ranking==="new" ? undefined : ranking} close={()=>setRanking(null)}/>}
       {tab === "resources" && <Resources d={d} />}
       {tab === "collectors" &&

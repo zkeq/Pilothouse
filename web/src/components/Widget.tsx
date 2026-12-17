@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import { MoreHorizontal, Pin, PinOff, Trash2, Maximize2, ExternalLink, Pencil } from "lucide-react";
 import { Ranking } from "./Ranking";
 import type { Widget, Task, Alert } from "../lib/types";
-import { cx, fmtNum, relTime, statusLabel } from "../lib/format";
+import { boardRanges, boardRange } from "../lib/boardRange";
+import { cx, fmtNum, relTime, statusLabel, usageCurveLabel } from "../lib/format";
 import { Gauge, HourBars, Sparkline, TimeChart, TASK_COLORS } from "./charts";
 import { Lamp, StatusIcon, StatusPill } from "./ui";
 import { Markdown } from "./Markdown";
@@ -57,7 +58,7 @@ export function WidgetBody({ w, compact }: { w: Widget; compact?: boolean }) {
             </div>
             <div className="row" style={{ gap: 8, marginTop: 4, fontSize: 12 }}>
               <Delta value={d.value} previous={d.previous} invert={c.invert} />
-              <span className="muted">{c.hint ?? (c.agg && c.agg !== "last" ? `近 ${c.range ?? "24h"}` : d.at ? relTime(d.at) : "")}</span>
+              <span className="muted">{c.hint ?? (c.agg && c.agg !== "last" ? `近 ${boardRanges[boardRange(d.range ?? c.range)]}` : d.at ? relTime(d.at) : "")}</span>
             </div>
           </div>
           {c.sparkline !== false && d.spark && <Sparkline points={d.spark} height={compact ? 28 : 38} />}
@@ -77,12 +78,12 @@ export function WidgetBody({ w, compact }: { w: Widget; compact?: boolean }) {
       const first=d.series?.[0];
       const featured=c.featured && !compact;
       return <>
-        {d.usageCurve && <small className="curve-mode">{d.usageCurve==="interval"?"分时曲线":"累计曲线"}</small>}
+        {d.usageCurve && <small className="curve-mode">{usageCurveLabel(d.usageCurve,d.usageBucketMinutes)}</small>}
         {featured && first?.latest!=null && <div className="arch-series">
           <span>当前</span><strong>{fmtNum(first.latest,c.decimals)} {c.unit}</strong>
-          <span>{c.range || "24h"} 峰值 {fmtNum(first.peak,c.decimals)} {c.unit}</span>
+          {first.peak!=null && <span>近 {boardRanges[boardRange(d.range ?? c.range)]} 采样峰值 {fmtNum(first.peak,c.decimals)} {c.unit}</span>}
         </div>}
-        <TimeChart series={series} kind={c.kind ?? "area"} unit={c.unit} decimals={c.decimals} from={featured?undefined:d.from} to={featured?undefined:d.to} height={compact ? 120 : (c.height ?? 190)} />
+        <TimeChart series={series} bucketMinutes={d.usageBucketMinutes} kind={c.kind ?? "area"} unit={c.unit} decimals={c.decimals} from={d.from} to={d.to} height={compact ? 120 : (c.height ?? 190)} />
       </>;
     }
     case "status": {
@@ -246,7 +247,7 @@ export function WidgetBody({ w, compact }: { w: Widget; compact?: boolean }) {
 export function WidgetCard({ w, onPin, onDelete, onResize, onEdit }: { w: Widget; onPin?: () => void; onDelete?: () => void; onResize?: () => void; onEdit?: () => void }) {
   const [menu, setMenu] = useState(false);
   return (
-    <div className={cx("panel widget", `w-${w.size || "md"}`)}>
+    <div data-kind={w.type} className={cx("panel widget", `w-${w.size || "md"}`)}>
       <div className="panel-head">
         <div className="panel-title">
           {w.pinned && <Pin size={12} color="var(--accent)" aria-label="已置顶到首页" />}

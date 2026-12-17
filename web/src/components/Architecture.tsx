@@ -5,9 +5,10 @@ import { createPortal } from "react-dom";
 import { useQueries } from "@tanstack/react-query";
 import { ExternalLink, Waypoints } from "lucide-react";
 import { trafficPoints, type Graph, type TopologyConfig } from "../lib/architecture";
-import { useInvalidate, useServers } from "../lib/queries";
+import { boardRanges, rangeHours } from "../lib/boardRange";
+import { useBoardRange, useInvalidate, useServers } from "../lib/queries";
 import { get, patch, post } from "../lib/api";
-import { fmtNum, relTime, statusLabel, providerLabel } from "../lib/format";
+import { fmtNum, relTime, statusLabel, providerLabel, usageCurveLabel } from "../lib/format";
 import type { CollectorBrief, Point, Resource } from "../lib/types";
 import { Lamp, Modal, toast } from "./ui";
 import { TimeChart } from "./charts";
@@ -69,9 +70,10 @@ export function ResourceInfo({r,graph,collectors,close,projectId}:{projectId?:st
   </Modal>, document.body);
 }
 
-type TrafficCurve = {mode: "interval" | "cumulative"; points: Point[]; total?: number};
+type TrafficCurve = {from?:number; to?:number; usageBucketMinutes?: number; mode: "interval" | "cumulative"; points: Point[]; total?: number};
 
 export function ProjectTraffic({config,project}:{config:TopologyConfig;project:string}) {
+  const range = useBoardRange();
   const hasTraffic=config.groups.some(g=>g.traffic_metric);
   const hasRequests=config.groups.some(g=>g.requests_metric);
   const [showRequests,setRequests]=useState(false);
@@ -81,18 +83,21 @@ export function ProjectTraffic({config,project}:{config:TopologyConfig;project:s
   const unit=requests?"次":config.traffic_unit||"MB";
   const daily=!!config.daily_totals;
   const queries=useQueries({queries:groups.map(g=>({
-    queryKey:["project",project,"traffic",g[key],daily],
-    queryFn:()=>get<Point[] | TrafficCurve>("/api/metrics?"+new URLSearchParams({project,metric:g[key]!,range:"24h",points:"400",display:daily?"daily":"raw"})),
+    queryKey:["project",project,"traffic",g[key],daily,range],
+    queryFn:()=>get<Point[] | TrafficCurve>("/api/metrics?"+new URLSearchParams({project,metric:g[key]!,range,points:"400",display:daily?"daily":"raw"})),
     refetchInterval:60000, staleTime:30000,
   }))});
   if(!groups.length)return null;
-  const series=groups.map((g,i)=>{
+  const series=groups.map((g,i): TrafficCurve & {label:string}=>{
     const data=queries[i].data;
     if(data && !Array.isArray(data)) return {label:g.name,...data};
     const points=trafficPoints(data||[],daily,Date.now()/1000);
     return {label:g.name,points,total:points[points.length-1]?.v,mode:"cumulative"};
   });
+  const to=series[0]?.to ?? Math.floor(Date.now()/1000);
+  const from=series[0]?.from ?? to-rangeHours(range)*3600;
   const interval=daily && series.some(s=>s.mode==="interval");
+  const bucketMinutes=series.find(s=>s.mode==="interval")?.usageBucketMinutes;
   return <section className="panel arch-traffic">
     <div className="dash-title"><h2><Waypoints/>{groups.length===1?groups[0].name:"项目"}{requests?"请求量":"流量"}</h2>
       {hasTraffic && hasRequests && <div className="arch-switch">
@@ -101,11 +106,11 @@ export function ProjectTraffic({config,project}:{config:TopologyConfig;project:s
       </div>}
     </div>
     <div className="arch-series">
-      <span>{daily?"今日累计 · UTC+8":"近 24 小时"}</span>
+      <span>{daily?"今日累计 · UTC+8":"近 "+boardRanges[range]}</span>
       {series.map((s,i)=><strong key={s.label}>{series.length>1?s.label+" ":""}{queries[i].isError?"读取失败":s.total!=null?fmtNum(s.total,requests?0:2)+" "+unit:queries[i].isLoading?"加载中…":"暂无采样"}</strong>)}
-      {daily && <span className="curve-mode">{interval?"分时曲线":"累计曲线"}</span>}
+      {daily && <span className="curve-mode">{usageCurveLabel(interval?"interval":"cumulative",bucketMinutes)}{!interval && rangeHours(range)>=24 && " · 每日零点重置"}</span>}
     </div>
     {interval && series.every(s=>!s.points.length) && <small className="muted">等待下一次采样计算增量</small>}
-    {series.some(s=>s.points.length>0) && <TimeChart kind="area" series={series} height={158} unit={unit} decimals={requests?0:2}/>}
+    {series.some(s=>s.points.length>0) && <TimeChart kind="area" from={from} to={to} bucketMinutes={bucketMinutes} series={series} height={158} unit={unit} decimals={requests?0:2}/>}
   </section>;
 }

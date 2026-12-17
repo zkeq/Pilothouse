@@ -1,10 +1,22 @@
+import { useLocation } from "react-router-dom";
+import { boardRange } from "./boardRange";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { get } from "./api";
 import type { AgentStatus, Channel, Overview, ProjectDetail, ServerInfo, Settings, Alert, Task, Activity } from "./types";
 
 export const useOverview = () => useQuery({ queryKey: ["overview"], queryFn: () => get<Overview>("/api/overview"), refetchInterval: 60_000 });
-export const useProject = (id?: string) =>
-  useQuery({ queryKey: ["project", id], queryFn: () => get<ProjectDetail>(`/api/projects/${id}`), enabled: !!id, refetchInterval: 60_000 });
+export function useBoardRange() {
+  return boardRange(new URLSearchParams(useLocation().search).get("range"));
+}
+export function useProject(id?: string) {
+  const range = useBoardRange();
+  return useQuery({
+    queryKey: ["project", id, range],
+    queryFn: () => get<ProjectDetail>(`/api/projects/${id}?range=${range}`),
+    placeholderData: prev => prev?.summary.project.id === id ? prev : undefined,
+    enabled: !!id, refetchInterval: 60_000,
+  });
+}
 export const useServers = () => useQuery({ queryKey: ["servers"], queryFn: () => get<ServerInfo[]>("/api/servers"), refetchInterval: 60_000 });
 export const useAlerts = (status = "") => useQuery({ queryKey: ["alerts", status], queryFn: () => get<Alert[]>(`/api/alerts?status=${status}`) });
 export const useChannels = () => useQuery({ queryKey: ["channels"], queryFn: () => get<Channel[]>("/api/channels") });

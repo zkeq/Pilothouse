@@ -76,16 +76,17 @@ func TestCDNUsageResourceScope(t *testing.T) {
 func TestUsageCurves(t *testing.T) {
 	midnight := time.Date(2026, 12, 16, 16, 0, 0, 0, time.UTC).Unix()
 	pts := []Point{{midnight - 600, 42}, {midnight - 300, 50}, {midnight, 1}, {midnight + 300, 5}, {midnight + 600, 5}}
-	delta := usagePoints(pts, "daily", "interval", 400)
+	display := Settings{UsageCurve: "interval"}.usageDisplay()
+	delta := display.points(pts, "daily", 400)
 	if len(delta) != 3 || delta[0].V != 8 || delta[1].V != 4 || delta[2].V != 0 || pts[1].V != 50 {
 		t.Fatal(delta)
 	}
-	reset := usagePoints(pts, "total", "interval", 400)
+	reset := display.points(pts, "total", 400)
 	if len(reset) != 4 || reset[1].V != 1 {
 		t.Fatal(reset)
 	}
-	folded := usagePoints(pts, "daily", "interval", 1)
-	if len(folded) != 1 || folded[0].V != 12 {
+	folded := Settings{UsageCurve: "interval", UsageBucketMinutes: 15}.usageDisplay().points(pts, "daily", 1)
+	if len(folded) != 2 || folded[0].V != 8 || folded[1].V != 4 {
 		t.Fatal(folded)
 	}
 	for _, key := range []string{"cdn.visits_5m", "server.net_tx_kbps", "cpu_pct", "pma.mem_mb"} {
@@ -108,9 +109,8 @@ func TestUsageCurves(t *testing.T) {
 			t.Fatal(data)
 		}
 	}
-	check("interval", 1, 4)
+	check("cumulative", 2, 14)
 	topologyRequest(t, a, "PATCH", "/api/settings", `{"usageCurve":"bad"}`, 400)
-	topologyRequest(t, a, "PATCH", "/api/settings", `{"usageCurve":"cumulative"}`, 200)
 	check("cumulative", 2, 14)
 	res := topologyRequest(t, a, "GET", "/api/metrics?project=p&metric=a.net_rx_mb_total&display=daily", "", 200)
 	if !strings.Contains(res, `"mode":"cumulative"`) || !strings.Contains(res, `"total":14`) {

@@ -57,7 +57,10 @@ export function MonitorHistory({id}:{id:string}) {
         <div className="arch-switch">{all.map(m=><button key={m.id} aria-pressed={metric===m.id} onClick={()=>setMetric(m.id)}>{m.name}</button>)}</div>
         <div className="arch-switch">{["1h","24h","7d"].map(t=><button key={t} aria-pressed={range===t} onClick={()=>{setRange(t);setLimit(12)}}>{t}</button>)}</div>
       </div>
-      <div className="monitor-quick">{series.map(s=><span key={s.label}>{s.label} {s.points.length ? fmtNum(s.points[s.points.length-1].v)+" "+view.unit : "暂无采样"}</span>)}</div>
+      <div className="monitor-quick">{series.map((s,i)=>{
+        const current=v?.[i===0 ? view.key : view.key.replace("_rx_","_tx_")];
+        return <span key={s.label}>当前{s.label} {current!=null ? fmtNum(current)+" "+view.unit : "暂无读数"}</span>;
+      })}</div>
       <TimeChart series={series} kind="line" height={168} unit={view.unit} decimals={1}/>
     </section>
     <section>

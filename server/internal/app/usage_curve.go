@@ -5,10 +5,23 @@ import (
 	"time"
 )
 
-func (a *App) usageMode() string {
-	var mode string
-	a.Store.Read(func(st *State) { mode = st.Settings.UsageCurve })
-	return orDefault(mode, "interval")
+type usageDisplay struct {
+	mode    string
+	minutes int
+}
+
+func (s Settings) usageDisplay() usageDisplay {
+	minutes := s.UsageBucketMinutes
+	if minutes != 15 {
+		minutes = 5
+	}
+	return usageDisplay{mode: orDefault(s.UsageCurve, "cumulative"), minutes: minutes}
+}
+
+func (a *App) usageDisplay() usageDisplay {
+	var d usageDisplay
+	a.Store.Read(func(st *State) { d = st.Settings.usageDisplay() })
+	return d
 }
 
 // Only known cumulative readings can be differenced. Explicit per-series
@@ -31,16 +44,18 @@ func usageCounter(metric, declared string) string {
 
 func beijingDay(t int64) int64 { return (t + 8*3600) / 86400 }
 
-// Difference the raw samples before reducing the number of plotted points.
+// Attribute each increment to the time it was observed. Fixed wall-clock
+// windows keep the same boundaries across refreshes, hosts and LIVE rates.
 // A first observation may contain hours of traffic from before monitoring.
-func usagePoints(raw []Point, counter, mode string, limit int) []Point {
+func (d usageDisplay) points(raw []Point, counter string, sampleLimit int) []Point {
 	if len(raw) == 0 {
 		return []Point{}
 	}
-	if counter == "" || mode == "cumulative" {
-		return samplePoints(raw, limit)
+	if counter == "" || d.mode == "cumulative" {
+		return samplePoints(raw, sampleLimit)
 	}
-	pts := make([]Point, 0, len(raw))
+	step := int64(d.minutes) * 60
+	pts := make([]Point, 0, min(len(raw), int(86400/step)+1))
 	for i := 1; i < len(raw); i++ {
 		prev, p := raw[i-1], raw[i]
 		if p.V < 0 || prev.V < 0 || p.T <= prev.T {
@@ -56,56 +71,49 @@ func usagePoints(raw []Point, counter, mode string, limit int) []Point {
 		} else if counter == "daily" {
 			continue
 		}
-		pts = append(pts, p)
-	}
-	return foldIncrements(pts, limit)
-}
-
-func foldIncrements(pts []Point, limit int) []Point {
-	if limit <= 0 || len(pts) <= limit {
-		return pts
-	}
-	// Fold consecutive increments by sum. Averaging them loses traffic.
-	out := make([]Point, 0, limit)
-	for i, p := range pts {
-		if i*limit/len(pts) >= len(out) {
-			out = append(out, p)
+		// Both supported periods divide an hour, including in UTC+8.
+		p.T -= p.T % step
+		if n := len(pts); n > 0 && pts[n-1].T == p.T {
+			pts[n-1].V += p.V
 		} else {
-			row := &out[len(out)-1]
-			row.T = p.T
-			row.V += p.V
+			pts = append(pts, p)
 		}
 	}
-	return out
+	return pts
 }
 
-func (a *App) plotSeries(pid, metric string, since time.Time, cfg, row, data map[string]any) map[string]any {
+func (a *App) plotSeries(pid, metric string, since time.Time, cfg, row, data map[string]any, d usageDisplay) map[string]any {
 	counter := usageCounter(metric, orDefault(cfgStr(row, "counter"), cfgStr(cfg, "counter")))
-	mode := ""
 	if counter != "" {
-		mode = a.usageMode()
-		data["usageCurve"] = mode
+		data["usageCurve"] = d.mode
+		if d.mode == "interval" {
+			data["usageBucketMinutes"] = d.minutes
+		}
 	}
 	raw := a.Store.Metrics.Query(pid, metric, since, 0)
-	pts := usagePoints(raw, counter, mode, 0)
-	limit := 160
-	if counter != "" {
-		limit = 400
-	}
+	pts := d.points(raw, counter, 0)
 	display := pts
-	if mode == "interval" {
-		display = foldIncrements(pts, limit)
-	} else {
-		display = samplePoints(pts, limit)
+	if counter == "" {
+		display = samplePoints(pts, 160)
+	} else if d.mode == "cumulative" {
+		display = samplePoints(pts, 400)
 	}
 	line := map[string]any{"metric": metric, "label": orDefault(cfgStr(row, "label"), metric), "points": nonNilPts(display)}
-	if cfgBool(cfg, "featured", false) && len(pts) > 0 {
+	if !cfgBool(cfg, "featured", false) {
+		return line
+	}
+	if len(pts) > 0 {
 		peak := pts[0].V
 		for _, p := range pts {
 			peak = max(peak, p.V)
 		}
 		line["latest"] = pts[len(pts)-1].V
 		line["peak"] = peak
+	}
+	if counter == "" || d.mode == "cumulative" {
+		if latest, ok := a.currentPoint(pid, metric, since, raw); ok {
+			line["latest"] = latest.V
+		}
 	}
 	return line
 }

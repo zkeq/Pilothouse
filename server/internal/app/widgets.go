@@ -79,14 +79,46 @@ func aggregate(pts []Point, agg string) (float64, bool) {
 	return pts[len(pts)-1].V, true
 }
 
+// currentPoint overlays the latest collector reading on current-value labels.
+// The series, statistics and peaks always come from recorded history.
+func (a *App) currentPoint(pid, metric string, since time.Time, history []Point) (Point, bool) {
+	var latest Point
+	found := len(history) > 0
+	if found {
+		latest = history[len(history)-1]
+	}
+	a.Store.Read(func(st *State) {
+		for _, c := range st.Collectors {
+			if c.ProjectID != pid || !c.Enabled || c.LastRun == nil || c.LastRun.Unix() < since.Unix() || c.LastRun.Unix() < latest.T {
+				continue
+			}
+			key, matches := strings.CutPrefix(metric, c.MetricPrefix)
+			if v, ok := c.LastValues[key]; matches && ok && !math.IsNaN(v) && !math.IsInf(v, 0) {
+				latest, found = Point{T: c.LastRun.Unix(), V: v}, true
+			}
+		}
+	})
+	return latest, found
+}
+
 // ResolveWidget computes the data a widget needs to render.
 func (a *App) ResolveWidget(w *Widget) map[string]any {
+	return a.resolveWidget(w, "", time.Now())
+}
+
+func (a *App) resolveWidget(w *Widget, period string, now time.Time) map[string]any {
 	cfg := w.Config
 	if cfg == nil {
 		cfg = map[string]any{}
 	}
-	now := time.Now()
 	rng := rangeDur(cfgStr(cfg, "range"))
+	// A viewing window must never modify the saved widget (including its editor).
+	if duration := metricRanges[period]; duration > 0 {
+		switch w.Type {
+		case "stat", "gauge", "chart", "custom", "ranking":
+			rng = duration
+		}
+	}
 	since := now.Add(-rng)
 	data := map[string]any{}
 	switch w.Type {
@@ -97,11 +129,18 @@ func (a *App) ResolveWidget(w *Widget) map[string]any {
 			agg = "last"
 		}
 		pts := a.Store.Metrics.Query(pid, metric, since, 0)
-		if v, ok := aggregate(pts, agg); ok {
-			data["value"] = v
-			data["at"] = pts[len(pts)-1].T
-		}
-		if agg != "" && agg != "last" {
+		if agg == "" || agg == "last" {
+			if latest, ok := a.currentPoint(pid, metric, since, pts); ok {
+				data["value"], data["at"] = latest.V, latest.T
+			}
+			if len(pts) > 1 {
+				data["previous"] = pts[0].V
+			}
+		} else {
+			if v, ok := aggregate(pts, agg); ok {
+				data["value"] = v
+				data["at"] = pts[len(pts)-1].T
+			}
 			prev := a.Store.Metrics.Query(pid, metric, since.Add(-rng), 0)
 			var prevPts []Point
 			for _, p := range prev {
@@ -112,13 +151,12 @@ func (a *App) ResolveWidget(w *Widget) map[string]any {
 			if v, ok := aggregate(prevPts, agg); ok {
 				data["previous"] = v
 			}
-		} else if len(pts) > 1 {
-			data["previous"] = pts[0].V
 		}
 		if w.Type == "stat" && cfgBool(cfg, "sparkline", true) {
-			data["spark"] = usagePoints(pts, usageCounter(metric, cfgStr(cfg, "counter")), a.usageMode(), 48)
+			data["spark"] = a.usageDisplay().points(pts, usageCounter(metric, cfgStr(cfg, "counter")), 48)
 		}
 	case "chart":
+		display := a.usageDisplay()
 		var series []map[string]any
 		if list, ok := cfg["series"].([]any); ok {
 			for _, s := range list {
@@ -134,11 +172,11 @@ func (a *App) ResolveWidget(w *Widget) map[string]any {
 				if cfgStr(sm, "project") == "" {
 					pid, metric = metricRef(w.ProjectID, cfg, cfgStr(sm, "metric"))
 				}
-				series = append(series, a.plotSeries(pid, metric, since, cfg, sm, data))
+				series = append(series, a.plotSeries(pid, metric, since, cfg, sm, data, display))
 			}
 		} else if m := cfgStr(cfg, "metric"); m != "" {
 			pid, metric := metricRef(w.ProjectID, cfg, m)
-			series = append(series, a.plotSeries(pid, metric, since, cfg, nil, data))
+			series = append(series, a.plotSeries(pid, metric, since, cfg, nil, data, display))
 		}
 		data["series"] = series
 		data["from"] = since.Unix()
@@ -285,6 +323,10 @@ type ResolvedWidget struct {
 }
 
 func (a *App) Board(projectID string) []ResolvedWidget {
+	return a.boardForRange(projectID, "")
+}
+
+func (a *App) boardForRange(projectID, period string) []ResolvedWidget {
 	var ws []*Widget
 	a.Store.Read(func(st *State) {
 		for _, w := range st.Widgets {
@@ -296,8 +338,13 @@ func (a *App) Board(projectID string) []ResolvedWidget {
 	})
 	sort.SliceStable(ws, func(i, j int) bool { return ws[i].Order < ws[j].Order })
 	out := make([]ResolvedWidget, len(ws))
+	now := time.Now()
 	for i, w := range ws {
-		out[i] = ResolvedWidget{Widget: w, Data: a.ResolveWidget(w)}
+		data := a.resolveWidget(w, period, now)
+		if metricRanges[period] > 0 && (w.Type == "stat" || w.Type == "chart" || w.Type == "ranking") {
+			data["range"] = period
+		}
+		out[i] = ResolvedWidget{Widget: w, Data: data}
 	}
 	return out
 }

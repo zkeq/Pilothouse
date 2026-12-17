@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, ChevronUp, Plus, X } from "lucide-react";
 import { patch, post } from "../lib/api";
+import { boardRanges as ranges, boardRange } from "../lib/boardRange";
 import { fmtNum } from "../lib/format";
 import { useInvalidate } from "../lib/queries";
 import type { ProjectDetail, Widget } from "../lib/types";
@@ -10,7 +11,6 @@ import "./ranking.css";
 type Entry = { label: string; detail?: string; value: number; share: number };
 type Source = { metric: string; label?: string; detail?: string; project?: string };
 const modes: Record<string, string> = { last: "最新值", sum: "区间求和", increase: "累计增量", avg: "平均值", max: "峰值" };
-const ranges: Record<string, string> = { "1h": "1 小时", "6h": "6 小时", "12h": "12 小时", "24h": "24 小时", "7d": "7 天", "30d": "30 天" };
 
 export function Ranking({w,compact}:{w:Widget;compact?:boolean}) {
   const [expanded,setExpanded] = useState(false);
@@ -19,7 +19,7 @@ export function Ranking({w,compact}:{w:Widget;compact?:boolean}) {
   const limit=compact ? 3 : Math.max(1, Number(c.limit) || 8);
   const unit=c.unit || "";
   const format=(n:number)=>fmtNum(n,c.decimals==null?(Number.isInteger(n)?0:2):Math.min(6,Math.max(0,Number(c.decimals)||0)));
-  const description=c.collector_id ? "最新采集" : "近 "+(ranges[c.range || "24h"] || c.range)+" · "+modes[c.agg || "last"];
+  const description=c.collector_id ? "最新采集" : "近 "+ranges[boardRange(d.range ?? c.range)]+" · "+modes[c.agg || "last"];
   if (!list.length) return <div className="muted rank-empty">{c.collector_id ? "暂无有效明细，请检查采集器数据和字段名" : "暂无有效数据，请检查指标和采样时间"}</div>;
   return <div className="rank-widget">
     <div className="rank-summary"><span>{description}</span><span>合计 <strong>{format(d.total)}</strong> {unit}</span></div>

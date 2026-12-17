@@ -47,6 +47,7 @@ func TestProjectPulseIsScopedAndDeduplicated(t *testing.T) {
 				c.ProjectID = "other"
 				now := time.Now()
 				c.LastRun = &now
+				c.LastRecorded = &now
 			}
 			s.Collectors = append(s.Collectors, c)
 		}
@@ -162,4 +163,77 @@ func TestServerPulseAcrossProjects(t *testing.T) {
 		}
 	})
 	topologyRequest(t, a, "POST", "/api/servers/not-found/live", "{}", 404)
+}
+
+func TestLiveValuesDoNotChangeHistoryOrDelayScheduledSamples(t *testing.T) {
+	a, _ := testAgent(t)
+	var code atomic.Int32
+	code.Store(201)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(int(code.Load()))
+	}))
+	defer server.Close()
+	previous := time.Now().Add(-2 * time.Minute)
+	a.Store.Metrics.Add("p", "api.status_code", previous, 200)
+	if err := a.Store.Write(func(st *State) error {
+		st.Collectors = []*Collector{{ID: "target", Type: "http", ProjectID: "p", MetricPrefix: "api.", Interval: 300, Enabled: true,
+			LastRecorded: &previous, LastRun: &previous, Config: map[string]string{"url": server.URL}}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		code.Store(int32(201 + i))
+		a.Store.Write(func(st *State) error {
+			old := time.Now().Add(-6 * time.Second)
+			st.Collectors[0].LastRun = &old
+			return nil
+		})
+		topologyRequest(t, a, "POST", "/api/projects/p/live", "{}", 200)
+		a.Scheduler.tick()
+		want := float64(201 + i)
+		w := &Widget{Type: "chart", ProjectID: "p", Config: map[string]any{"metric": "api.status_code", "featured": true}}
+		line := a.ResolveWidget(w)["series"].([]map[string]any)[0]
+		if pts := line["points"].([]Point); len(pts) != 1 || pts[0].V != 200 || line["peak"] != float64(200) || line["latest"] != want {
+			t.Fatalf("live read changed chart: %v", line)
+		}
+		w.Type = "stat"
+		stat := a.ResolveWidget(w)
+		if stat["value"] != want || len(stat["spark"].([]Point)) != 1 {
+			t.Fatal(stat)
+		}
+	}
+	a.Store.Write(func(st *State) error {
+		c := st.Collectors[0]
+		if !c.LastRecorded.Equal(previous) {
+			t.Errorf("live reset history clock")
+		}
+		due := time.Now().Add(-6 * time.Minute)
+		c.LastRecorded = &due
+		return nil
+	})
+	job := a.Scheduler.schedule("target", liveScope{})
+	if job == nil {
+		t.Fatal("fresh LIVE value suppressed due sample")
+	}
+	<-job
+	history := a.Store.Metrics.Query("p", "api.status_code", time.Time{}, 0)
+	if len(history) != 2 || history[1].V != 203 {
+		t.Fatal(history)
+	}
+}
+
+func TestNetworkBaselinesAreIndependent(t *testing.T) {
+	a, _ := testAgent(t)
+	now := time.Now()
+	measure := func(history bool, seconds int, mb float64) float64 {
+		v := map[string]float64{}
+		a.Scheduler.networkRates(netKey{"c", history}, netSample{rx: mb * 1048576, at: now.Add(time.Duration(seconds) * time.Second)}, v)
+		return v["net_rx_mb"]
+	}
+	measure(true, 0, 1)
+	measure(false, 290, 70)
+	if measure(false, 295, 90) != 20 || measure(true, 300, 101) != 100 {
+		t.Fatal("network deltas used the wrong clock")
+	}
 }

@@ -75,7 +75,7 @@ function CpuHistory({monitor:m}:{monitor:ServerMonitor}) {
     </div>
     {data?.length ? <TimeChart series={[{label:"CPU",points:data}]} unit="%" decimals={1} height={90}/> :
       <small className="muted">{isLoading?"加载中…":isError?"历史数据加载失败":"等待首次 CPU 采样"}</small>}
-    <small className="muted">最近采样 {relTime(m.lastRun)} · 每 {m.interval%60===0 ? m.interval/60+" 分钟" : m.interval+" 秒"}</small>
+    <small className="muted">当前读数 {relTime(m.lastRun)} · 历史每 {m.interval%60===0 ? m.interval/60+" 分钟" : m.interval+" 秒"}记录一次</small>
   </div>;
 }
 

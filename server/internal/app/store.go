@@ -106,6 +106,10 @@ func applyDefaults(st *State) {
 		}
 	}
 	for _, c := range st.Collectors {
+		// Older versions recorded every probe, including live refreshes.
+		if c.LastRecorded == nil {
+			c.LastRecorded = c.LastRun
+		}
 		if c.Config == nil {
 			c.Config = map[string]string{}
 		}

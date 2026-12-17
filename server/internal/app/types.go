@@ -12,21 +12,22 @@ const (
 
 // Settings holds server-wide configuration. Secrets are never serialized to clients.
 type Settings struct {
-	UsageCurve      string   `json:"usageCurve,omitempty"` // interval | cumulative
-	Engine          string   `json:"engine"`               // auto | omp | builtin
-	ModelProtocol   string   `json:"modelProtocol"`        // openai | responses | anthropic | gemini
-	ModelBaseURL    string   `json:"modelBaseUrl"`
-	ModelAPIKey     string   `json:"modelApiKey,omitempty"`
-	Model           string   `json:"model"`
-	Models          []string `json:"models"`
-	ThinkingLevel   string   `json:"thinkingLevel"` // off | low | medium | high
-	ApprovalMode    string   `json:"approvalMode"`  // yolo | write | always-ask
-	OmpPath         string   `json:"ompPath"`
-	DefaultInterval int      `json:"defaultInterval"` // seconds
-	InstanceName    string   `json:"instanceName"`
-	PublicURL       string   `json:"publicUrl"`
-	ListenURL       string   `json:"listenUrl,omitempty"` // last generated endpoint
-	AutoPort        int      `json:"autoPort,omitempty"`  // preferred on restart, never a fixed --listen
+	UsageBucketMinutes int      `json:"usageBucketMinutes,omitempty"` // 5 or 15 minutes, independent of sampling
+	UsageCurve         string   `json:"usageCurve,omitempty"`         // interval | cumulative
+	Engine             string   `json:"engine"`                       // auto | omp | builtin
+	ModelProtocol      string   `json:"modelProtocol"`                // openai | responses | anthropic | gemini
+	ModelBaseURL       string   `json:"modelBaseUrl"`
+	ModelAPIKey        string   `json:"modelApiKey,omitempty"`
+	Model              string   `json:"model"`
+	Models             []string `json:"models"`
+	ThinkingLevel      string   `json:"thinkingLevel"` // off | low | medium | high
+	ApprovalMode       string   `json:"approvalMode"`  // yolo | write | always-ask
+	OmpPath            string   `json:"ompPath"`
+	DefaultInterval    int      `json:"defaultInterval"` // seconds
+	InstanceName       string   `json:"instanceName"`
+	PublicURL          string   `json:"publicUrl"`
+	ListenURL          string   `json:"listenUrl,omitempty"` // last generated endpoint
+	AutoPort           int      `json:"autoPort,omitempty"`  // preferred on restart, never a fixed --listen
 }
 
 type Project struct {
@@ -97,6 +98,7 @@ type Collector struct {
 	Config       map[string]string  `json:"config"`
 	FailAfter    int                `json:"failAfter"` // consecutive failures before alerting
 	LastRun      *time.Time         `json:"lastRun,omitempty"`
+	LastRecorded *time.Time         `json:"lastRecorded,omitempty"` // Last scheduled or manual sample, independent of LIVE
 	LastStatus   string             `json:"lastStatus"`
 	LastMessage  string             `json:"lastMessage"`
 	LastDuration int64              `json:"lastDurationMs"`

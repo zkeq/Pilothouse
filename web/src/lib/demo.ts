@@ -1,3 +1,4 @@
+import { boardRange, rangeHours, type BoardRange } from "./boardRange";
 import type { ChatItem } from "./types";
 // In-browser mock of the Pilothouse API. Used by "演示数据" mode so the UI can
 // be explored without a server. Data is generated deterministically per load.
@@ -254,7 +255,7 @@ collectors[0].lastData=[
 ];
 
 function demoRanking(pid:string,c:any) {
-  const hours=c.range==="7d"?168:c.range==="30d"?720:parseInt(c.range)||24;
+  const hours=rangeHours(boardRange(c.range));
   const source=collectors.find(item=>item.id===c.collector_id && item.projectId===pid)?.lastData;
   const rows:{label:string; detail:string; value:number}[]=[];
   if(c.collector_id && Array.isArray(source)){
@@ -275,7 +276,7 @@ function demoRanking(pid:string,c:any) {
   return {total, count:rows.length,rows:rows.sort((a,b)=>b.value-a.value).map(r=>({...r,share:total?r.value/total*100:0}))};
 }
 
-function boards(): Record<string, any[]> {
+function boards(period?: BoardRange): Record<string, any[]> {
   const result:Record<string,any[]> = {
     prj_lingxi: [
       w("w-graph", "prj_lingxi", "项目架构", "resources", "xl", false, 12, {topology:{
@@ -328,6 +329,22 @@ function boards(): Record<string, any[]> {
     ],
   };
   for(const item of demoRankings) (result[item.projectId]??=[]).push({...item,data:demoRanking(item.projectId,item.config)});
+  if (period) {
+    const hours = rangeHours(period);
+    for (const [pid, widgets] of Object.entries(result)) {
+      for (const w of widgets) {
+        const c = w.config;
+        if (w.type === "chart") w.data = chart(pid, w.data.series.map((s:any) => [s.metric, s.label]), hours);
+        if (w.type === "stat") {
+          w.title = w.title.replace(/^24h /, "");
+          w.data = statData(pid, c.metric, c.agg, hours);
+        }
+        if (w.type === "ranking") w.data = demoRanking(pid, {...c, range:period});
+        if (w.type === "custom") for (const metric of c.series) w.data.series[metric] = range(pid, metric, hours, 60);
+        w.data.range = period;
+      }
+    }
+  }
   return result;
 }
 
@@ -338,10 +355,11 @@ function overviewBoard() {
   });
   return [
     w("o1", "", "全部项目访问趋势", "chart", "xl", false, 0, { kind: "area", unit: "次" }, {
+      usageCurve:demoCurve, usageBucketMinutes:demoCurve==="interval"?demoBucketMinutes:undefined,
       series: [
-        { metric: "cdn.visits_5m", label: "灵犀写作", points: range("prj_lingxi", "cdn.visits_5m") },
-        { metric: "cf.requests_5m", label: "潮汐短链", points: range("prj_chaoxi", "cf.requests_5m") },
-        { metric: "eo.visits_5m", label: "Mira 官网", points: range("prj_mira", "eo.visits_5m") },
+        { metric: "cdn.visits_5m", label: "灵犀写作", points: demoUsageCurve(range("prj_lingxi", "cdn.visits_5m",24,400)).points },
+        { metric: "cf.requests_5m", label: "潮汐短链", points: demoUsageCurve(range("prj_chaoxi", "cf.requests_5m",24,400)).points },
+        { metric: "eo.visits_5m", label: "Mira 官网", points: demoUsageCurve(range("prj_mira", "eo.visits_5m",24,400)).points },
       ],
       from: now() - 86400,
       to: now(),
@@ -505,7 +523,32 @@ async function continueDemo(sid: string, answer: any) {
 // --- router -----------------------------------------------------------------------
 
 const demoKeys: import("./externalAgent").ExternalKey[] = [];
-let demoCurve = "interval";
+let demoCurve = "cumulative";
+let demoBucketMinutes = 5;
+
+// Demo metrics are already increments, so group directly without differencing.
+function demoUsageCurve(raw: {t:number;v:number}[], daily = false) {
+  const points: {t:number;v:number}[] = [];
+  let total = 0;
+  const step = demoBucketMinutes * 60;
+  let day = -1;
+  for (const { t,v } of raw) {
+    if (daily && day !== Math.floor((t+28800)/86400)) {
+      day = Math.floor((t+28800)/86400);
+      total = 0;
+    }
+    total += v;
+    if (demoCurve === "cumulative") {
+      points.push({ t, v:total });
+      continue;
+    }
+    const start = t - t % step;
+    const prev = points[points.length-1];
+    if (prev?.t === start) prev.v += v;
+    else points.push({ t:start, v });
+  }
+  return { mode:demoCurve, usageBucketMinutes:demoCurve==="interval"?demoBucketMinutes:undefined, total, points };
+}
 
 function demoUsage() {
   const start=Math.floor((now()+28800)/86400)*86400-28800;
@@ -620,7 +663,7 @@ export async function demoRequest(method: string, path: string, body: any): Prom
   }
   if (p === "/api/projects" && !mutation) return projects.map(summary);
   if (seg[1] === "projects" && seg[3] === "live" && method === "POST") {
-    const project = await demoRequest("GET", "/api/projects/" + seg[2], null);
+    const project = await demoRequest("GET", "/api/projects/" + seg[2] + "?" + q, null);
     const total = project.collectors.filter((c: { enabled: boolean; type: string }) => c.enabled && c.type !== "push").length;
     return { ...project, live: { total, fresh: total, lastRun: iso(0) } };
   }
@@ -641,7 +684,7 @@ export async function demoRequest(method: string, path: string, body: any): Prom
           : [],
       alerts: alerts.filter((a) => a.projectId === proj.id),
       servers: servers.filter((s) => s.projectIds.includes(proj.id)),
-      board: boards()[proj.id] ?? [],
+      board: boards(boardRange(q.get("range")))[proj.id] ?? [],
       metrics: Object.keys(M[proj.id] ?? {}),
       ingestUrl: "https://pilot.example.com/api/ingest/" + proj.id,
     };
@@ -658,7 +701,7 @@ export async function demoRequest(method: string, path: string, body: any): Prom
     const c=collectors.find(x=>x.id===seg[2]);
     const sv=servers.find(x=>x.monitor?.id===seg[2]);
     if(!c)throw new Error("采集器不存在");
-    const history=Object.fromEntries(["cpu_pct","mem_pct","mem_used_mb","disk_pct","net_rx_kbps","net_tx_kbps"].map(k=>[k,range(c.projectId,c.metricPrefix+k,q.get("range")==="1h"?1:q.get("range")==="7d"?168:24)]));
+    const history=Object.fromEntries(["cpu_pct","mem_pct","mem_used_mb","disk_pct","net_rx_kbps","net_tx_kbps"].map(k=>[k,range(c.projectId,c.metricPrefix+k,rangeHours(boardRange(q.get("range"))))]));
     history.mem_used_mb=history.mem_pct.map(p=>({...p,v:p.v*79.4}));
     return {...c,...sv?.monitor,host:sv?.name,project:projects.find(x=>x.id===c.projectId)?.name,series:history,logs:[{at:c.lastRun,status:c.status,durationMs:380,message:c.message}]};
   }
@@ -676,12 +719,13 @@ export async function demoRequest(method: string, path: string, body: any): Prom
     ];
   if (p === "/api/settings") {
     if (mutation && body?.usageCurve) demoCurve=body.usageCurve;
+    if (mutation && [5,15].includes(body?.usageBucketMinutes)) demoBucketMinutes=body.usageBucketMinutes;
     if (mutation && body?.modelProtocol) {
       const { modelProtocol, modelBaseUrl, model, models, thinkingLevel } = body;
       const hasApiKey = !!body.modelApiKey || (demoModel.hasApiKey && demoModel.modelBaseUrl === modelBaseUrl);
       demoModel = { modelProtocol, modelBaseUrl, model, models, thinkingLevel, hasApiKey };
     }
-    return { engine: "auto", usageCurve:demoCurve, ...demoModel, ompPath: "/root/.bun/bin/omp", defaultInterval: 300, instanceName: "pilothouse-hk", publicUrl: "https://43-154-x-x.sslip.io", approvalMode: "always-ask", updateAPI:1, version: "demo", detectedUrl: "https://43-154-x-x.sslip.io" };
+    return { engine: "auto", usageCurve:demoCurve, usageBucketMinutes:demoBucketMinutes, ...demoModel, ompPath: "/root/.bun/bin/omp", defaultInterval: 300, instanceName: "pilothouse-hk", publicUrl: "https://43-154-x-x.sslip.io", approvalMode: "always-ask", updateAPI:1, version: "demo", detectedUrl: "https://43-154-x-x.sslip.io" };
   }
   if (p === "/api/settings/models/discover") {
     const byProtocol: Record<string, string[]> = {
@@ -693,10 +737,13 @@ export async function demoRequest(method: string, path: string, body: any): Prom
   if (p === "/api/agent/status") return { engine: "omp", ompPath: "/root/.bun/bin/omp", ompVersion: "omp 19.7.1", installing: false, log: "", exitErr: "" };
   if (p === "/api/metrics" && q.get("display")==="daily") {
     const start=Math.floor((now()+28800)/86400)*86400-28800;
-    const raw=range(q.get("project")??"", q.get("metric")??"",24,400).filter(p=>p.t>=start);
-    let total=0;
-    const points=raw.map(({t,v})=>{total+=v;return {t,v:demoCurve==="interval"?v:total}});
-    return {mode:demoCurve,total,points};
+    const hours=rangeHours(boardRange(q.get("range")));
+    const from=q.has("range") ? now()-hours*3600 : start;
+    const raw=range(q.get("project")??"", q.get("metric")??"",hours+24,Infinity);
+    const result=demoUsageCurve(demoCurve==="interval"?raw.filter(p=>p.t>=from):raw, true);
+    const total=raw.filter(p=>p.t>=start).reduce((sum,p)=>sum+p.v,0);
+    const points=demoCurve==="interval"?result.points:result.points.filter(p=>p.t>=from);
+    return {...result,from,to:now(),total,points};
   }
   if (p === "/api/metrics") return range(q.get("project") ?? "", q.get("metric") ?? "", q.get("range")==="1h"?1:q.get("range")==="7d"?168:24);
 

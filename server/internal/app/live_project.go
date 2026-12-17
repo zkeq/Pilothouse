@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"sync/atomic"
 	"time"
 )
 
@@ -22,38 +23,49 @@ func (scope liveScope) includes(c *Collector) bool {
 	return scope.projectID == "" || c.ProjectID == scope.projectID
 }
 
+func (c *Collector) sampleDue(now time.Time) bool {
+	return c.LastRecorded == nil || now.Sub(*c.LastRecorded) >= time.Duration(max(c.Interval, 15))*time.Second
+}
+
+type probeJob struct {
+	done   chan struct{}
+	record atomic.Bool // Only a due scheduler tick can promote an in-flight LIVE probe.
+}
+
 // A visible page requests one pulse. No timer or interval override survives
 // a disconnected client. Join the same job across tabs and scheduled ticks.
 func (s *Scheduler) schedule(id string, scope liveScope) <-chan struct{} {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if done := s.running[id]; done != nil {
-		return done
-	}
 	c, ok := s.snapshot(id)
 	if !ok || !scope.includes(&c) {
 		return nil
 	}
-	if c.LastRun != nil {
-		if scope == (liveScope{}) {
-			if time.Since(*c.LastRun) < time.Duration(max(c.Interval, 15))*time.Second {
-				return nil
-			}
-		} else {
-			// Compare start times so a 2s docker stats probe fits a 5s cadence.
-			started := c.LastRun.Add(-time.Duration(c.LastDuration) * time.Millisecond)
-			if time.Since(started) < 4500*time.Millisecond {
-				return nil
-			}
+	scheduled := scope == (liveScope{})
+	if scheduled && !c.sampleDue(time.Now()) {
+		return nil
+	}
+	if job := s.running[id]; job != nil {
+		if scheduled {
+			job.record.Store(true)
+		}
+		return job.done
+	}
+	if !scheduled && c.LastRun != nil {
+		// Compare start times so a 2s docker stats probe fits a 5s cadence.
+		started := c.LastRun.Add(-time.Duration(c.LastDuration) * time.Millisecond)
+		if time.Since(started) < 4500*time.Millisecond {
+			return nil
 		}
 	}
-	done := make(chan struct{})
-	s.running[id] = done
+	job := &probeJob{done: make(chan struct{})}
+	job.record.Store(scheduled)
+	s.running[id] = job
 	go func() {
 		defer func() {
 			s.mu.Lock()
 			delete(s.running, id)
-			close(done)
+			close(job.done)
 			s.mu.Unlock()
 		}()
 		timer := time.NewTimer(4 * time.Second)
@@ -72,10 +84,10 @@ func (s *Scheduler) schedule(id string, scope liveScope) <-chan struct{} {
 		}
 		// Do not turn closing the page into a failed probe or a false alert.
 		if latest, ok := s.snapshot(id); ok && scope.includes(&latest) && latest.ProjectID == c.ProjectID {
-			s.runSnapshot(context.Background(), latest)
+			s.runProbe(context.Background(), latest, job)
 		}
 	}()
-	return done
+	return job.done
 }
 
 func (a *App) liveProject(w http.ResponseWriter, r *http.Request) (any, error) {

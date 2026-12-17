@@ -89,6 +89,7 @@ export function TimeChart({
   timeLabel,
   tooltipTime,
   showAxisUnit,
+  bucketMinutes,
 }: {
   series: ChartSeries[];
   kind?: "area" | "line" | "bar";
@@ -100,21 +101,27 @@ export function TimeChart({
   timeLabel?: (ts: number) => string;
   tooltipTime?: (ts: number) => string;
   showAxisUnit?: boolean;
+  bucketMinutes?: number;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const height = width < 480 ? Math.min(148, preferredHeight) : preferredHeight;
   const [hover, setHover] = useState<number | null>(null);
+  const touchStart = useRef<{x:number;y:number} | null>(null);
   const gid = useId().replace(/:/g, "");
   const live = series.filter((s) => s.points && s.points.length > 0);
   const effectiveKind = kind === "bar" && live.length > 1 ? "line" : kind;
 
+  const samples = live.flatMap(s => s.points);
   const geo = useMemo(() => {
-    const all = live.flatMap((s) => s.points);
+    const all = samples;
     if (!all.length || width < 40) return null;
-    const t0 = from && from < all[0].t ? Math.min(from, Math.min(...all.map((p) => p.t))) : Math.min(...all.map((p) => p.t));
-    const t1 = Math.max(to ?? 0, ...all.map((p) => p.t));
-    const vmax = Math.max(...all.map((p) => p.v));
-    const vmin = Math.min(0, ...all.map((p) => p.v));
+    let t0 = from ?? Infinity, t1 = to ?? 0, vmin = 0, vmax = 0;
+    for (const p of all) {
+      t0 = Math.min(t0, p.t);
+      t1 = Math.max(t1, p.t);
+      vmin = Math.min(vmin, p.v);
+      vmax = Math.max(vmax, p.v);
+    }
     const ticks = niceTicks(vmin, vmax * 1.02 || 1, width < 480 ? 3 : 5);
     const yMin = ticks[0];
     const yMax = ticks[ticks.length - 1];
@@ -128,16 +135,25 @@ export function TimeChart({
     const x = (t: number) => padL + ((t - t0) / (t1 - t0 || 1)) * iw;
     const y = (v: number) => padT + ih - ((v - yMin) / (yMax - yMin || 1)) * ih;
     return { t0, t1, ticks, x, y, padL, padT, iw, ih, yMin };
-  }, [live, width, height, from, to, showAxisUnit, unit]);
+  }, [samples, width, height, from, to, showAxisUnit, unit]);
 
   const fmt = (v: number) => chartNumber(v, decimals);
   const span = geo ? geo.t1 - geo.t0 : 0;
   const tfmt = timeLabel ?? (span > 86400 * 1.5 ? dayClock : clock);
 
-  const tickFractions = timeLabel && width > 540 ? Array.from({length:9},(_,i)=>i/8) : width < 360 || (width < 580 && tfmt === dayClock) ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1];
+  const tickFractions = timeLabel && width > 540 ? Array.from({length:9},(_,i)=>i/8) : width < 400 || (width < 580 && tfmt === dayClock) ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1];
+  const intervalTime = (t: number) => {
+    if (!bucketMinutes) return dayClock(t);
+    const end = t + bucketMinutes * 60;
+    return dayClock(t) + " – " + clock(end) + (end > Date.now()/1000 ? " · 统计中" : "");
+  };
   const onMove = (e: RPointerEvent) => {
     if (!geo || !live.length) return;
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    if (e.pointerType==="touch" && e.type==="pointermove" && touchStart.current) {
+      const dx = Math.abs(e.clientX - touchStart.current.x);
+      if (dx < 5 || dx < Math.abs(e.clientY - touchStart.current.y)) return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
     const px = e.clientX - rect.left;
     const base = live[0].points;
     if (timeLabel && px > geo.x(base[base.length-1].t) + 5) {
@@ -146,24 +162,28 @@ export function TimeChart({
     }
     let best = 0;
     let bd = Infinity;
-    base.forEach((p, i) => {
+    // Independent counters can have different missing intervals.
+    const points = bucketMinutes ? samples : base;
+    points.forEach((p) => {
       const d = Math.abs(geo.x(p.t) - px);
       if (d < bd) {
         bd = d;
-        best = i;
+        best = p.t;
       }
     });
     setHover(best);
   };
 
-  useEffect(() => setHover(null), [width, from, to]);
+  // Preserve the selected time when LIVE refreshes the current reading.
+  const windowSeconds = from && to ? Math.round((to-from)/60) : 0;
+  useEffect(() => setHover(null), [width, windowSeconds, bucketMinutes, unit]);
   useEffect(() => {
     if (hover === null) return;
     const dismiss = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setHover(null); };
     document.addEventListener("pointerdown", dismiss);
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [hover === null]);
-  const hoverT = hover !== null && live[0] ? live[0].points[hover]?.t : undefined;
+  const hoverT = hover !== null && geo && hover>=geo.t0 && hover<=geo.t1 && samples.some(p=>p.t===hover) ? hover : undefined;
   const nearest = (pts: Point[], t: number) => {
     let best = pts[0];
     for (const p of pts) if (Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
@@ -187,7 +207,13 @@ export function TimeChart({
           {width < 40 ? "" : "暂无数据 · 等待首次采集"}
         </div>
       ) : (
-        <svg width={width} height={height} onPointerDown={onMove} onPointerMove={onMove} onPointerCancel={() => setHover(null)} onPointerLeave={e => { if (e.pointerType === "mouse") setHover(null); }} style={{ display: "block", touchAction: "pan-y" }}>
+        <svg width={width} height={height} onPointerDown={e=>{
+          if (e.pointerType==="touch") touchStart.current={x:e.clientX,y:e.clientY};
+          else onMove(e);
+        }} onPointerMove={onMove} onPointerUp={e=>{
+          if (e.pointerType==="touch") onMove(e);
+          touchStart.current=null;
+        }} onPointerCancel={() => {touchStart.current=null}} onPointerLeave={e => { if (e.pointerType === "mouse") setHover(null); }} style={{ display: "block", touchAction: "pan-y" }}>
           <defs>
             {live.map((s, i) => (
               <linearGradient key={i} id={`${gid}-${i}`} x1="0" y1="0" x2="0" y2="1">
@@ -218,7 +244,7 @@ export function TimeChart({
                 const bw = Math.max(1.5, geo.iw / pts.length - 2);
                 return pts.map((p, i) => {
                   const h = Math.max(0, geo.y(geo.yMin) - geo.y(p.v));
-                  return <rect key={i} x={geo.x(p.t) - bw / 2} y={geo.y(p.v)} width={bw} height={h} rx={Math.min(2, bw / 2)} fill={live[0].color ?? SERIES[0]} opacity={hover === null || hover === i ? 0.9 : 0.45} />;
+                  return <rect key={i} x={geo.x(p.t) - bw / 2} y={geo.y(p.v)} width={bw} height={h} rx={Math.min(2, bw / 2)} fill={live[0].color ?? SERIES[0]} opacity={hover === null || hoverT === p.t ? 0.9 : 0.45} />;
                 });
               })()
             : live.map((s, i) => {
@@ -244,6 +270,7 @@ export function TimeChart({
               {effectiveKind !== "bar" &&
                 live.map((s, i) => {
                   const p = nearest(s.points, hoverT);
+                  if (bucketMinutes && p.t !== hoverT) return null;
                   return <circle key={i} cx={geo.x(p.t)} cy={geo.y(p.v)} r={4} fill={s.color ?? SERIES[i % SERIES.length]} stroke="var(--panel)" strokeWidth="2" />;
                 })}
             </g>
@@ -253,7 +280,7 @@ export function TimeChart({
       {geo && hoverT !== undefined && (
         <div className="chart-tip" style={{ left: Math.min(Math.max(geo.x(hoverT), Math.min(width / 2, 110)), Math.max(width / 2, width - 110)), top: live.length > 1 ? 28 : 4 }}>
           <div className="muted mono" style={{ fontSize: 11, marginBottom: 4 }}>
-            {(tooltipTime ?? dayClock)(hoverT)}
+            {(tooltipTime ?? intervalTime)(hoverT)}
           </div>
           {live.map((s, i) => {
             const p = nearest(s.points, hoverT);
@@ -264,8 +291,8 @@ export function TimeChart({
                   <span className="text2">{s.label}</span>
                 </span>
                 <span className="mono tnum">
-                  {fmt(p.v)}
-                  {unit && <span className="muted"> {unit}</span>}
+                  {bucketMinutes && p.t !== hoverT ? "—" : <>{fmt(p.v)}
+                  {unit && <span className="muted"> {unit}</span>}</>}
                 </span>
               </div>
             );
