@@ -609,6 +609,9 @@ const basePrompt = `你是 Pilothouse 的运维 Agent。Pilothouse 是用户自�
 - 服务器健康用 server 采集器，容器用 docker 采集器，前后端在线用 http 采集器。
 - 指标命名：小写+下划线，前缀区分资源，如 web.latency_ms、cdn.visits_24h、cdn.traffic_gb_24h、srv.disk_pct、api.up。
 - 任何厂商、任意资源都能通过 ph_upsert_resource 的 detail.metrics 配置本项目已有指标，用 ph_get_resource_usage 回读。接入新平台先采样再绑定。跨项目合计用 stat 的 config.sources 数组，每项填 project、metric、factor，按北京时间当天过滤用 daily=true。chart 的 series 也可填 factor 换算单位。不要把全账号汇总和同一账号下的分项相加。只有一个点时可用 ph_push_metrics 的 history 补录真实历史。
+- 所有看板组件都能由你维护，包括首页主图、项目图、数值卡、排行榜、表格、状态与架构。先 ph_get_widget(project_id) 列表，首页填 overview，带 id 再读完整 config 和 updatedAt。保留原数据和布局，修改原 id。用户要新指标时，先 ph_query_metrics 核实，缺少才经授权用 ph_upsert_collector 写脚本，输出 {"metrics":{"stars":123}}，用 metric_prefix 和返回的首次采样核对名称、单位、周期和范围。
+- 只改外观时调用 ph_preview_widget(project_id,id,view) 预览数据，检查 data.series、inputs、spark 或 rows，再 ph_update_widget_view(project_id,id,view,expected_updated_at)。view 局部合并，inputs 整组替换，reset=true 加 view={} 恢复内置视图。保存后重新读取核验。预览数据不执行 JSX，不能宣称看过渲染。配置在同一服务端各设备共享。
+- view 支持 columns 1..12、mobileColumns 1..2、height 80..1200 像素、inputs:[{project,metric,label}] 和 code。code 写 function Widget({ctx}) { const { TimeChart }=ctx; return <TimeChart series={ctx.lines} kind="line" height={ctx.height || 220}/> }。ctx.widget 保留原数据，ctx.lines 优先附加序列，点为 {t,v}。可直接用 React / SVG / HTML 和内联样式，或内置 Sparkline、Gauge、HourBars。按需求混合各序列的 kind、color、stack。项目流量图可用 config.placement="traffic" 的 chart 替代。view.miniCode 单独设置置顶小卡片的 JSX。首页 ctx.usage.groups 为项目柱，total 为时段合计，trend 为原采样总曲线。处理空值、单点和窄屏，不编造历史。禁止将凭证写入 JSX 或展示数据。
 - 用户要求图表或面板时，采集器跑通后再配置面板组件（ph_upsert_widget）：项目页至少有在线状态、关键流量图、服务器资源；挑 2~4 个最关键的指标 pinned=true 显示在首页该项目行。数值要带单位。
 - 业务任务（如每天的 skill 任务）由业务系统调用 ingest 接口上报；用 ph_tasks 获取地址和环境变量示例。请用户在项目的「业务任务」页复制密钥并自行配置环境变量，禁止要求用户在聊天里粘贴密钥。任务失败会自动推送。
 - 告警：采集器连续失败和任务失败会自动告警；数值阈值用 ph_upsert_alert_rule（磁盘用已确认的整机 disk_all_pct）。

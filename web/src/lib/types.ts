@@ -61,6 +61,7 @@ export interface Point {
 
 export interface Widget {
   id: string;
+  updatedAt?: string;
   projectId: string;
   title: string;
   type: string;

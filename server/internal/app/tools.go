@@ -44,7 +44,10 @@ func pFreeObj(desc string) map[string]any {
 	return map[string]any{"type": "object", "description": desc, "additionalProperties": true}
 }
 
-func init() { hostTools = append(hostTools, topologyTools...) }
+func init() {
+	hostTools = append(hostTools, topologyTools...)
+	hostTools = append(hostTools, widgetTools()...)
+}
 
 var hostTools = []ToolDef{
 	{Name: "ph_overview", Label: "查看面板状态", Description: "读取 Pilothouse 当前状态。不传 project_id 返回全部项目概览、服务器与通知渠道；传 project_id 返回该项目的资源链路、采集器、面板组件、告警规则、运维动作、已有指标名与项目记忆。开始任何工作前先调用。健康检查以 activeHealth 为准，其中 servers[].storage.warning 已按所有磁盘总容量判定，firingAlerts 是当前未处理告警。",
@@ -83,7 +86,7 @@ var hostTools = []ToolDef{
 		}, "project_id", "name", "type")},
 	{Name: "ph_run_collector", Label: "立即采集", Description: "立即运行一次采集器并返回结果，用于验证配置。",
 		Parameters: obj(map[string]any{"id": pStr("采集器 ID")}, "id")},
-	{Name: "ph_upsert_widget", Label: "配置面板组件", Description: "在项目面板（或 project_id=\"overview\" 的首页总控台）上创建/更新组件。pinned=true 时组件会出现在首页该项目那一行（建议每个项目置顶 2~4 个最关键的数字）。\n类型与 config：\n- stat: {metric, unit?, decimals?, agg?: last|sum|avg|max|min|delta, range?: \"24h\", sparkline?: true, warnAbove?, critAbove?, warnBelow?, critBelow?, hint?}\n- chart: {series:[{metric, label?, project?, counter?:daily|total|gauge}], range?: 1h|6h|12h|24h|3d|7d|30d, kind?: area|line|bar, unit?, decimals?, featured?: true}。当日累计用 daily、持续计数器用 total，默认展示累计，可切换分时。项目页选择时间范围会临时覆盖图表的 range。已分段或瞬时值用 gauge。featured=true 在项目架构图下方优先展示该图和当前值、峰值。每项目一张，优先复用原图。\n- gauge: {metric, max?: 100, unit?: \"%\", warn?: 80, crit?: 90}\n- status: {collectors?: [采集器ID...]}（省略则列出项目全部采集器）\n- progress: {source: \"tasks\", group?, range?: \"24h\"} 业务任务完成度；或 {metric, max}\n- tasks: {group?, limit?: 20, onlyFailed?}\n- ranking: {series:[{metric,label?,detail?,project?}],agg?:last|sum|increase|avg|max,range?:24h,unit?,labelTitle?,valueTitle?,limit?:8}。按服务器、路径等展示降序数值、总计和占比。先核对真实指标，每个来源一行。快照用 last，独立增量用 sum，累计计数器用 increase，不能累加重复快照。也可用 {collector_id,labelKey?,detailKey?,valueKey?} 取最新 data 数组，默认 label/detail/value。不要把 CDN 请求当成服务器访问。\n- table: {collector_id, columns?: [{key, label}]}，展示 command 采集器输出的 data 数组\n- alerts: {limit?}\n- resources: 用 ph_get_topology 和 ph_set_topology 保存架构关系，避免用空 config 覆盖已有图\n- markdown: {text}\n- custom: {code}，code 是一个 React 函数组件源码（JSX），必须命名为 Widget，签名 function Widget({ ctx })。ctx 提供 ctx.metric(name) 最新值、ctx.series(name) 点数组[{t,v}]、ctx.data 采集器 data、ctx.fmt(n, decimals)、ctx.Sparkline 组件({points,height})、ctx.tasks 最近任务、ctx.theme 颜色。只用内联样式。\n首页总控台组件引用指标时在 config 中加 project 字段指明项目 ID。size: sm(1/4) md(1/3) lg(1/2) xl(整行)。",
+	{Name: "ph_upsert_widget", Label: "配置面板组件", Description: "在项目面板（或 project_id=\"overview\" 的首页总控台）上创建/更新组件。pinned=true 时组件会出现在首页该项目那一行（建议每个项目置顶 2~4 个最关键的数字）。\n类型与 config：\n- stat: {metric, unit?, decimals?, agg?: last|sum|avg|max|min|delta, range?: \"24h\", sparkline?: true, warnAbove?, critAbove?, warnBelow?, critBelow?, hint?}\n- chart: {series:[{metric, label?, project?, factor?, kind?:line|bar|area,stack?,color?,counter?:daily|total|interval|gauge}], range?: 1h|6h|12h|24h|3d|7d|30d, kind?: area|line|bar, unit?, decimals?, featured?: true}。当日累计用 daily、持续计数器用 total，默认展示累计，可切换分时。项目页选择时间范围会临时覆盖图表的 range。分段用量用 interval，瞬时值用 gauge。featured=true 在项目架构图下方优先展示该图和当前值、峰值。每项目一张，优先复用原图。\n- gauge: {metric, max?: 100, unit?: \"%\", warn?: 80, crit?: 90}\n- status: {collectors?: [采集器ID...]}（省略则列出项目全部采集器）\n- progress: {source: \"tasks\", group?, range?: \"24h\"} 业务任务完成度；或 {metric, max}\n- tasks: {group?, limit?: 20, onlyFailed?}\n- ranking: {series:[{metric,label?,detail?,project?}],agg?:last|sum|increase|avg|max,range?:24h,unit?,labelTitle?,valueTitle?,limit?:8}。按服务器、路径等展示降序数值、总计和占比。先核对真实指标，每个来源一行。快照用 last，独立增量用 sum，累计计数器用 increase，不能累加重复快照。也可用 {collector_id,labelKey?,detailKey?,valueKey?} 取最新 data 数组，默认 label/detail/value。不要把 CDN 请求当成服务器访问。\n- table: {collector_id, columns?: [{key, label}]}，展示 command 采集器输出的 data 数组\n- alerts: {limit?}\n- resources: 用 ph_get_topology 和 ph_set_topology 保存架构关系，避免用空 config 覆盖已有图\n- markdown: {text}\n- custom: {code}，code 是一个 React 函数组件源码（JSX），必须命名为 Widget，签名 function Widget({ ctx })。ctx 提供 ctx.metric(name) 最新值、ctx.series(name) 点数组[{t,v}]、ctx.data 采集器 data、ctx.fmt(n, decimals)、ctx.Sparkline 组件({points,height})、ctx.tasks 最近任务、ctx.theme 颜色。只用内联样式。\n所有组件可选 config.view={columns:1..12,mobileColumns:1..2,height:80..1200,inputs?:[{project,metric,label}],code?:JSX}。JSX 用 function Widget({ctx}) 返回界面，ctx.widget 为原始展示数据，ctx.lines 优先取附加指标，每条有 label、points。用 ctx.TimeChart 绘图，series 逐条指定 kind=line|area|bar、stack 同名叠柱。ctx.usage.groups 和 ctx.usage.total 是首页分时数据，ctx.usage.trend 是细粒度总量曲线。修改现有组件先 ph_get_widget，局部更新用 ph_preview_widget 和 ph_update_widget_view。项目 chart 的 config.placement=traffic 可替换架构旁的默认流量图。采集走 ph_upsert_collector，代码禁止携带密钥。首页总控台组件引用指标时在 config 中加 project 字段指明项目 ID。size: sm(1/4) md(1/3) lg(1/2) xl(整行)。",
 		Parameters: obj(map[string]any{
 			"id": pStr("更新时传"), "project_id": pStr("项目 ID，或 overview"), "title": pStr("标题"),
 			"type": pEnum("组件类型", "stat", "chart", "gauge", "status", "progress", "tasks", "table", "ranking", "alerts", "resources", "markdown", "custom"),
@@ -298,6 +301,9 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 		if pid == "" {
 			pid = ls.projectID
 		}
+		if pid == "overview" {
+			pid = ""
+		}
 		return toJSON(a.overviewForAgent(pid)), nil
 
 	case "ph_upsert_project":
@@ -476,6 +482,9 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 			return "", err
 		}
 		return toJSON(res), nil
+
+	case "ph_get_widget", "ph_preview_widget", "ph_update_widget_view":
+		return a.agentWidget(name, args)
 
 	case "ph_upsert_widget":
 		w, err := a.saveWidget(args)
@@ -1160,7 +1169,7 @@ func (a *App) overviewForAgent(projectID string) any {
 			var widgets, rules, actions []map[string]any
 			for _, w := range s.Widgets {
 				if w.ProjectID == p.ID {
-					widgets = append(widgets, map[string]any{"id": w.ID, "title": w.Title, "type": w.Type, "size": w.Size, "pinned": w.Pinned, "config": w.Config})
+					widgets = append(widgets, map[string]any{"id": w.ID, "title": w.Title, "type": w.Type, "size": w.Size, "pinned": w.Pinned, "order": w.Order, "updatedAt": w.UpdatedAt, "config": w.Config})
 				}
 			}
 			for _, r := range s.Rules {

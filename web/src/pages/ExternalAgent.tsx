@@ -37,7 +37,7 @@ function NewKey({ credentials, close, done }: { credentials: Credential[]; close
       </Field>
       <div role="group" aria-label="访问范围">
         {(["panel", "ops"] as const).map(s => <button key={s} className="ext-option" aria-pressed={scope===s} onClick={() => setScope(s)}>
-          <span><strong>{scopes[s]}</strong><small>{s==="panel" ? "查看所有项目和指标，编辑项目、资源、架构图，增删改图表。" : "包含面板编辑，还能配置采集器、告警和动作、删除项目，在本机和已连接服务器执行命令。"}</small></span>
+          <span><strong>{scopes[s]}</strong><small>{s==="panel" ? "读取项目指标，编辑架构图、组件源码、尺寸和布局，预览数据。" : "包含面板编辑，还能配置采集器、告警和动作、删除项目，在本机和已连接服务器执行命令。"}</small></span>
           {scope===s && <Check size={17}/>}
         </button>)}
       </div>

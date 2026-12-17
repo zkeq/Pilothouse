@@ -428,12 +428,21 @@ func (m *Metrics) addSample(projectID, name string, t time.Time, v float64, repl
 
 // Query averages older buckets but keeps the latest sample exact for live charts.
 func (m *Metrics) Query(projectID, name string, since time.Time, maxPoints int) []Point {
+	src, _ := m.history(projectID, name, since)
+	return samplePoints(src, maxPoints)
+}
+
+// Keep the immediately preceding reading separate for counter deltas at the left boundary.
+func (m *Metrics) history(projectID, name string, since time.Time) ([]Point, Point) {
 	m.mu.RLock()
+	defer m.mu.RUnlock()
 	pts := m.Series[metricKey(projectID, name)]
 	idx := sort.Search(len(pts), func(i int) bool { return pts[i].T >= since.Unix() })
-	src := append([]Point(nil), pts[idx:]...)
-	m.mu.RUnlock()
-	return samplePoints(src, maxPoints)
+	var prev Point
+	if idx > 0 {
+		prev = pts[idx-1]
+	}
+	return append([]Point(nil), pts[idx:]...), prev
 }
 
 func samplePoints(src []Point, maxPoints int) []Point {

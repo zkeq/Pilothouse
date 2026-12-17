@@ -16,7 +16,7 @@ func externalTools(scope string) []ToolDef {
 	tools := []ToolDef{}
 	for _, t := range hostTools {
 		switch t.Name {
-		case "ph_overview", "ph_upsert_project", "ph_upsert_resource", "ph_get_topology", "ph_set_topology", "ph_query_metrics", "ph_get_cdn_usage", "ph_get_resource_usage", "ph_get_monitor_history", "ph_upsert_widget", "ph_tasks":
+		case "ph_overview", "ph_upsert_project", "ph_upsert_resource", "ph_get_topology", "ph_set_topology", "ph_query_metrics", "ph_get_cdn_usage", "ph_get_resource_usage", "ph_get_monitor_history", "ph_get_widget", "ph_preview_widget", "ph_update_widget_view", "ph_upsert_widget", "ph_tasks":
 		case "ph_delete":
 			if scope == "panel" {
 				t.Description = "删除指定的面板组件。"

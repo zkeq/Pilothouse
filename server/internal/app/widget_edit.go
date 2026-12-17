@@ -7,6 +7,42 @@ import (
 	"time"
 )
 
+// Views change rendering and layout independently from the original widget config.
+func validateWidgetView(value any) error {
+	v, ok := value.(map[string]any)
+	if !ok {
+		return fmt.Errorf("组件视图必须是对象")
+	}
+	for key, bounds := range map[string][2]int{"columns": {1, 12}, "mobileColumns": {1, 2}, "height": {80, 1200}} {
+		if aHas(v, key) {
+			n := cfgNum(v, key, 0)
+			if n < float64(bounds[0]) || n > float64(bounds[1]) || n != float64(int(n)) {
+				return fmt.Errorf("%s 必须为 %d 到 %d 的整数", key, bounds[0], bounds[1])
+			}
+		}
+	}
+	for _, field := range []string{"code", "miniCode"} {
+		if code, exists := v[field]; exists {
+			if text, ok := code.(string); !ok || len(text) > 128*1024 {
+				return fmt.Errorf("组件代码必须是 128 KB 以内的文本")
+			}
+		}
+	}
+	if raw, exists := v["inputs"]; exists {
+		items, ok := raw.([]any)
+		if !ok || len(items) > 32 {
+			return fmt.Errorf("每个视图最多绑定 32 个指标")
+		}
+		for _, item := range items {
+			row, _ := item.(map[string]any)
+			if cfgStr(row, "metric") == "" {
+				return fmt.Errorf("请选择指标")
+			}
+		}
+	}
+	return nil
+}
+
 // The dashboard and both agent entry points save the same widget schema.
 func (a *App) createProjectWidget(_ http.ResponseWriter, r *http.Request) (any, error) {
 	var args map[string]any
@@ -17,7 +53,7 @@ func (a *App) createProjectWidget(_ http.ResponseWriter, r *http.Request) (any, 
 		return nil, badRequest("请使用 PATCH 更新已有组件")
 	}
 	pid := r.PathValue("id")
-	if pid == "overview" || pid == "global" {
+	if pid == "global" {
 		return nil, badRequest("请指定项目")
 	}
 	args["project_id"] = pid
@@ -57,6 +93,14 @@ func (a *App) saveWidget(args map[string]any) (Widget, error) {
 			if x == nil {
 				return fmt.Errorf("组件 %s 不存在", id)
 			}
+			if x.ProjectID != pid {
+				return fmt.Errorf("组件不属于指定看板，请重新核对 project_id 和 id")
+			}
+		}
+		if display, ok := aMap(args, "config")["view"]; ok {
+			if err := validateWidgetView(display); err != nil {
+				return err
+			}
 		}
 		if aStr(args, "type") == "ranking" || (aStr(args, "type") == "" && x != nil && x.Type == "ranking") {
 			cfg := aMap(args, "config")
@@ -95,14 +139,28 @@ func (a *App) saveWidget(args map[string]any) (Widget, error) {
 		}
 		if aHas(args, "config") {
 			cfg := aMap(args, "config")
+			if x.Config["view"] != nil && !aHas(cfg, "view") {
+				cfg = maps.Clone(cfg)
+				cfg["view"] = x.Config["view"]
+			}
 			if x.Type == "resources" && x.Config["topology"] != nil && cfg["topology"] == nil {
 				cfg["topology"] = x.Config["topology"]
+			}
+			if x.Type == "chart" && cfgStr(cfg, "placement") == "traffic" {
+				for _, old := range s.Widgets {
+					if old.ProjectID == pid && old.Type == "chart" && old.ID != x.ID && cfgStr(old.Config, "placement") == "traffic" {
+						old.Config = maps.Clone(old.Config)
+						delete(old.Config, "placement")
+						old.UpdatedAt = time.Now()
+					}
+				}
 			}
 			if x.Type == "chart" && cfgBool(cfg, "featured", false) {
 				for _, old := range s.Widgets {
 					if old.ProjectID == pid && old.Type == "chart" && old.ID != x.ID && cfgBool(old.Config, "featured", false) {
 						old.Config = maps.Clone(old.Config)
 						delete(old.Config, "featured")
+						old.UpdatedAt = time.Now()
 					}
 				}
 			}

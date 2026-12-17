@@ -49,7 +49,7 @@ function down(pts: { t: number; v: number }[], max: number) {
 
 const M: Record<string, Record<string, { t: number; v: number }[]>> = {
   prj_lingxi: {
-    "cdn.visits_5m": series(1850, 0, 130, 48, 300, { floor: 20, profile: 1 }),
+    "cdn.visits_5m": series(1850, 0, 130, 720, 300, { floor: 20, profile: 1 }),
     "cdn.traffic_mb_5m": series(640, 420, 160, 48, 300, { floor: 40 }),
     "web.latency_ms": series(182, 40, 60, 24, 300, { floor: 60 }),
     "api.latency_ms": series(96, 22, 40, 24, 300, { floor: 30 }),
@@ -60,7 +60,7 @@ const M: Record<string, Record<string, { t: number; v: number }[]>> = {
     "srv.hk1.net_tx_kbps": series(5200, 3400, 1500, 24, 300, { floor: 200 }),
   },
   prj_chaoxi: {
-    "cf.requests_5m": series(2700, 0, 200, 48, 300, { floor: 100, profile: -1 }),
+    "cf.requests_5m": series(2700, 0, 200, 720, 300, { floor: 100, profile: -1 }),
     "cf.cache_hit_pct": series(91, 3, 3),
     "web.latency_ms": series(64, 12, 26, 24, 300, { floor: 20 }),
     "web.up": series(1, 0, 0),
@@ -74,7 +74,7 @@ const M: Record<string, Record<string, { t: number; v: number }[]>> = {
     "srv.sh2.disk_free_gb": series(25.6, 0, 0.3, 24, 300, { trend: -0.012 }),
   },
   prj_mira: {
-    "eo.visits_5m": series(970, 0, 85, 48, 300, { floor: 2, profile: 0 }),
+    "eo.visits_5m": series(970, 0, 85, 720, 300, { floor: 2, profile: 0 }),
     "eo.traffic_mb_5m": series(84, 60, 30, 48, 300, { floor: 2 }),
     "web.up": series(1, 0, 0),
   },
@@ -209,8 +209,15 @@ const servers: any[] = [
   { id: "srv_sh2", name: "sh-core-2", host: "47.101.x.x", port: 22, user: "ops", authType: "key", hasPassword: false, hasKey: true, tags: ["阿里云", "上海"], facts: { os: "Ubuntu 22.04.4 LTS", cpus: "8", memMb: "15988", containers: "11", arch: "x86_64" }, status: "warn", lastSeen: iso(40), lastError: "", projectIds: ["prj_beidou"], collectors: [collectors[10]] },
 ];
 
+const demoViews = new Map<string,any>();
+const demoCharts:any[]=[];
+function demoInputs(rows:any[],period:BoardRange="24h"){
+  return rows.map(r=>({...r,label:r.label||r.metric,points:range(r.project,r.metric,rangeHours(period),400)}));
+}
 function w(id: string, pid: string, title: string, type: string, size: string, pinned: boolean, order: number, config: any, data: any) {
-  return { id, projectId: pid, title, type, size, pinned, order, config, data, updatedAt: iso(3600) };
+  const edit=demoViews.get(id);
+  if(edit?.view?.inputs?.length)data.inputs=demoInputs(edit.view.inputs);
+  return { id, projectId: pid, title:edit?.title||title, type, size, pinned, order, config:edit ? {...config,view:edit.view}:config, data, updatedAt: iso(3600) };
 }
 
 function statData(pid: string, metric: string, agg: "sum" | "last", hours = 24) {
@@ -345,26 +352,44 @@ function boards(period?: BoardRange): Record<string, any[]> {
       }
     }
   }
+  for(const c of demoCharts.filter(c=>c.projectId)) (result[c.projectId]??=[]).push(demoChart(c,period));
   return result;
 }
+function demoChart(c:any,period:BoardRange="24h"){
+  return w(c.id,c.projectId,c.title,"chart",c.size,false,0,c.config,{series:demoInputs(c.config.series,period),from:now()-rangeHours(period)*3600,to:now()});
+}
 
-function overviewBoard() {
-  const visits = Object.entries(M).map(([pid, ms]) => {
-    const key = Object.keys(ms).find((k) => k.includes("visits") || k.includes("requests"));
-    return key ? sumLast(pid, key, 24) : 0;
+function overviewBoard(period: BoardRange = "24h") {
+  const hours = rangeHours(period);
+  const to = now();
+  const step = hours <= 1 ? 300 : hours <= 6 ? 900 : hours <= 24 ? 3600 : 86400;
+  const from = step === 86400 ? Math.floor((to+28800)/86400)*86400-28800-(hours-24)*3600 : to-hours*3600;
+  const start = step === 86400 ? from : from - from%step;
+  const sources = [
+    ["prj_lingxi","cdn.visits_5m","灵犀写作"],
+    ["prj_chaoxi","cf.requests_5m","潮汐短链"],
+    ["prj_mira","eo.visits_5m","Mira 官网"],
+  ].map(([project,metric,label]) => {
+    const values = Array<number | null>(Math.floor((to-start)/step)+1).fill(null);
+    for (const point of M[project][metric]) {
+      if (point.t < from || point.t > to) continue;
+      const i = Math.floor((point.t-start)/step);
+      values[i] = (values[i] ?? 0) + Math.round(point.v);
+    }
+    return {project,metric,label,values};
   });
   return [
     w("o1", "", "全部项目访问趋势", "chart", "xl", false, 0, { kind: "area", unit: "次" }, {
       usageCurve:demoCurve, usageBucketMinutes:demoCurve==="interval"?demoBucketMinutes:undefined,
-      series: [
-        { metric: "cdn.visits_5m", label: "灵犀写作", points: demoUsageCurve(range("prj_lingxi", "cdn.visits_5m",24,400)).points },
-        { metric: "cf.requests_5m", label: "潮汐短链", points: demoUsageCurve(range("prj_chaoxi", "cf.requests_5m",24,400)).points },
-        { metric: "eo.visits_5m", label: "Mira 官网", points: demoUsageCurve(range("prj_mira", "eo.visits_5m",24,400)).points },
-      ],
-      from: now() - 86400,
-      to: now(),
-      totals: visits,
+      series: sources.map(({project,metric,label}) => {
+        const raw = M[project][metric].filter(p=>p.t<=to).map(p=>({t:p.t,v:Math.round(p.v)}));
+        const points = demoUsageCurve(raw,true).points.filter(p=>p.t >= from);
+        return {project,metric,label,counter:"daily",points:demoCurve==="cumulative" ? down(points,1200) : points};
+      }),
+      from, to,
+      breakdown: {from,to,step,updatedAt:to-to%300,sources},
     }),
+    ...demoCharts.filter(c=>!c.projectId).map(c=>demoChart(c,period)),
   ];
 }
 
@@ -581,7 +606,28 @@ export async function demoRequest(method: string, path: string, body: any): Prom
     demoRankings.push(item);
     return item;
   }
+  if (p==="/api/widgets/preview") {
+    const original=[...overviewBoard(),...Object.values(boards()).flat()].find(w=>w.id===body.id);
+    const lines=demoInputs(body.view.inputs??[],body.range);
+    return original ? {...original.data,inputs:lines} : {series:lines};
+  }
+  if (seg[1]==="projects"&&seg[3]==="sources"&&mutation) {
+    const id=body.id||"col_"+nid();
+    const existing=collectors.find(c=>c.id===id);
+    const item={id,projectId:seg[2],name:body.name,interval:body.interval,type:"command",enabled:true,metricPrefix:body.prefix,config:{command:body.command,editor:"source"},lastStatus:"ok",lastMessage:"示例数据",lastRun:iso(0),lastValues:{stars:123}};
+    if(existing)Object.assign(existing,item);else collectors.push(item);
+    M[seg[2]][body.prefix+"stars"]=[{t:now(),v:123}];
+    return {id,status:"ok",values:item.lastValues};
+  }
+  if (seg[1]==="projects" && seg[3]==="widgets" && method==="POST" && body.type==="chart"){
+    const item={...body,id:"wdg_"+nid(),projectId:seg[2]==="overview"?"":seg[2]};
+    demoCharts.push(item);
+    return demoChart(item);
+  }
   if (seg[1]==="widgets" && mutation) {
+    if(body?.view){demoViews.set(seg[2],body);return {ok:true}}
+    const added=demoCharts.findIndex(w=>w.id===seg[2]);
+    if(added>=0&&method==="DELETE"){demoCharts.splice(added,1);return {ok:true}}
     const index=demoRankings.findIndex(x=>x.id===seg[2]);
     if(index>=0) {
       if(method==="DELETE") demoRankings.splice(index,1);
@@ -705,7 +751,7 @@ export async function demoRequest(method: string, path: string, body: any): Prom
       ingestUrl: "https://pilot.example.com/api/ingest/" + proj.id,
     };
   }
-  if (p.startsWith("/api/boards/")) return seg[2] === "overview" ? overviewBoard() : boards()[seg[2]] ?? [];
+  if (p.startsWith("/api/boards/")) return seg[2] === "overview" ? overviewBoard(boardRange(q.get("range"))) : boards()[seg[2]] ?? [];
   if (seg[1]==="resources" && method==="PATCH") {
     const item=resources.find(r=>r.id===seg[2]);
     if(!item) throw new Error("资源不存在");

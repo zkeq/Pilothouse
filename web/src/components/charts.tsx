@@ -78,7 +78,19 @@ function chartNumber(value: number, decimals?: number) {
 export interface ChartSeries {
   label: string;
   color?: string;
+  kind?: "line" | "bar" | "area";
+  stack?: string;
   points: Point[];
+}
+
+export function smoothPath(points: Point[], x: (t: number) => number, y: (v: number) => number) {
+  return points.map((p, j) => {
+    const px = x(p.t), py = y(p.v);
+    if (j === 0) return "M" + px + "," + py;
+    const prev = points[j - 1], dx = (px - x(prev.t)) / 3;
+    // Bounded control points keep the curve inside each sample interval.
+    return "C" + (px-2*dx) + "," + y(prev.v) + " " + (px-dx) + "," + py + " " + px + "," + py;
+  }).join("");
 }
 
 export function TimeChart({
@@ -112,7 +124,15 @@ export function TimeChart({
   const touchStart = useRef<{x:number;y:number} | null>(null);
   const gid = useId().replace(/:/g, "");
   const live = series.filter((s) => s.points && s.points.length > 0);
-  const effectiveKind = kind === "bar" && live.length > 1 ? "line" : kind;
+  const bars = live.filter(s => (s.kind ?? kind) === "bar");
+  const slots = [...new Set(bars.map((s,i) => s.stack || i))];
+  const offsets = new Map<string,number>();
+  const columns = bars.map((s,i) => s.points.map(p => {
+    const key = JSON.stringify([s.stack || i,p.t,p.v < 0]);
+    const base = offsets.get(key) ?? 0;
+    offsets.set(key, base+p.v);
+    return {base,top:base+p.v};
+  }));
 
   const samples = live.flatMap(s => s.points);
   const geo = useMemo(() => {
@@ -125,6 +145,7 @@ export function TimeChart({
       vmin = Math.min(vmin, p.v);
       vmax = Math.max(vmax, p.v);
     }
+    for (const v of offsets.values()) { vmin = Math.min(vmin,v); vmax = Math.max(vmax,v); }
     const ticks = niceTicks(vmin, vmax * 1.02 || 1, width < 480 ? 3 : 5);
     const yMin = ticks[0];
     const yMax = ticks[ticks.length - 1];
@@ -166,7 +187,7 @@ export function TimeChart({
     let best = 0;
     let bd = Infinity;
     // Independent counters can have different missing intervals.
-    const points = bucketMinutes ? samples : base;
+    const points = bucketMinutes || bars.length ? samples : base;
     points.forEach((p) => {
       const d = Math.abs(geo.x(p.t) - px);
       if (d < bd) {
@@ -242,27 +263,25 @@ export function TimeChart({
               </text>
             );
           })}
-          {effectiveKind === "bar"
-            ? (() => {
-                const pts = live[0].points;
-                const bw = Math.max(1.5, geo.iw / pts.length - 2);
-                return pts.map((p, i) => {
-                  const h = Math.max(0, geo.y(geo.yMin) - geo.y(p.v));
-                  return <rect key={i} x={geo.x(p.t) - bw / 2} y={geo.y(p.v)} width={bw} height={h} rx={Math.min(2, bw / 2)} fill={live[0].color ?? SERIES[0]} opacity={hover === null || hoverT === p.t ? 0.9 : 0.45} />;
-                });
-              })()
-            : live.map((s, i) => {
-                const d = s.points.map((p,j) => {
-                  const x = geo.x(p.t), y = geo.y(p.v);
-                  if (j === 0) return "M" + x + "," + y;
-                  const prev = s.points[j - 1], dx = (x - geo.x(prev.t)) / 3;
-                  // Bounded control points keep the curve inside each sample interval.
-                  return "C" + (x-2*dx) + "," + geo.y(prev.v) + " " + (x-dx) + "," + y + " " + x + "," + y;
-                }).join("");
+          {bars.map((s,j) => {
+            const slot = slots.indexOf(s.stack || j);
+            const span = Math.min(70, geo.iw / Math.max(1,...bars.map(b=>b.points.length)) * .72);
+            const bw = span / slots.length;
+            return s.points.map((p,k) => {
+              const {base,top} = columns[j][k];
+              const x = Math.min(geo.padL+geo.iw-span,Math.max(geo.padL,geo.x(p.t)-span/2));
+              return <rect key={k} x={x+slot*bw} y={geo.y(Math.max(base,top))}
+                width={bw} height={Math.abs(geo.y(base)-geo.y(top))} fill={s.color ?? SERIES[live.indexOf(s)%SERIES.length]}
+                opacity={hoverT===undefined || hoverT===p.t ? .94 : .5}/>;
+            });
+          })}
+          {live.map((s, i) => {
+                if ((s.kind ?? kind) === "bar") return null;
+                const d = smoothPath(s.points, geo.x, geo.y);
                 const last = s.points[s.points.length - 1];
                 return (
                   <g key={s.label}>
-                    {effectiveKind === "area" && <path d={`${d}L${geo.x(last.t)},${geo.y(geo.yMin)}L${geo.x(s.points[0].t)},${geo.y(geo.yMin)}Z`} fill={`url(#${gid}-${i})`} />}
+                    {(s.kind ?? kind) === "area" && <path d={`${d}L${geo.x(last.t)},${geo.y(geo.yMin)}L${geo.x(s.points[0].t)},${geo.y(geo.yMin)}Z`} fill={`url(#${gid}-${i})`} />}
                     <path d={d} fill="none" stroke={s.color ?? SERIES[i % SERIES.length]} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
                     {hoverT === undefined && <circle cx={geo.x(last.t)} cy={geo.y(last.v)} r={3.7} fill={s.color ?? SERIES[i % SERIES.length]} stroke="var(--panel)" strokeWidth={1.5} />}
                   </g>
@@ -271,8 +290,8 @@ export function TimeChart({
           {hoverT !== undefined && (
             <g>
               <line x1={geo.x(hoverT)} x2={geo.x(hoverT)} y1={geo.padT} y2={geo.padT + geo.ih} stroke="var(--text-2)" strokeOpacity="0.45" />
-              {effectiveKind !== "bar" &&
-                live.map((s, i) => {
+              {live.map((s, i) => {
+                  if ((s.kind ?? kind) === "bar") return null;
                   const p = nearest(s.points, hoverT);
                   if (bucketMinutes && p.t !== hoverT) return null;
                   return <circle key={i} cx={geo.x(p.t)} cy={geo.y(p.v)} r={4} fill={s.color ?? SERIES[i % SERIES.length]} stroke="var(--panel)" strokeWidth="2" />;

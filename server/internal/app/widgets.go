@@ -107,6 +107,18 @@ func (a *App) ResolveWidget(w *Widget) map[string]any {
 }
 
 func (a *App) resolveWidget(w *Widget, period string, now time.Time) map[string]any {
+	data := a.widgetData(w, period, now)
+	view := aMap(w.Config, "view")
+	if inputs, ok := view["inputs"].([]any); ok && len(inputs) > 0 {
+		cfg := map[string]any{"series": inputs, "range": w.Config["range"]}
+		added := a.widgetData(&Widget{ProjectID: w.ProjectID, Type: "chart", Config: cfg}, period, now)
+		data["inputs"] = added["series"]
+		data["from"], data["to"] = added["from"], added["to"]
+	}
+	return data
+}
+
+func (a *App) widgetData(w *Widget, period string, now time.Time) map[string]any {
 	cfg := w.Config
 	if cfg == nil {
 		cfg = map[string]any{}
@@ -162,6 +174,10 @@ func (a *App) resolveWidget(w *Widget, period string, now time.Time) map[string]
 		display := a.usageDisplay()
 		var series []map[string]any
 		if list, ok := cfg["series"].([]any); ok {
+			var bars *usageBreakdown
+			if w.ProjectID == "" && len(list) > 0 {
+				bars = newUsageBreakdown(since.Unix(), now.Unix())
+			}
 			for _, s := range list {
 				sm, _ := s.(map[string]any)
 				if sm == nil {
@@ -175,15 +191,36 @@ func (a *App) resolveWidget(w *Widget, period string, now time.Time) map[string]
 				if cfgStr(sm, "project") == "" {
 					pid, metric = metricRef(w.ProjectID, cfg, cfgStr(sm, "metric"))
 				}
-				series = append(series, a.plotSeries(pid, metric, since, cfg, sm, data, display))
+				series = append(series, a.plotSeries(pid, metric, since, cfg, sm, data, display, bars))
+			}
+			if bars != nil && len(bars.Sources) == len(list) {
+				data["breakdown"] = bars
 			}
 		} else if m := cfgStr(cfg, "metric"); m != "" {
 			pid, metric := metricRef(w.ProjectID, cfg, m)
-			series = append(series, a.plotSeries(pid, metric, since, cfg, nil, data, display))
+			var bars *usageBreakdown
+			if w.ProjectID == "" {
+				bars = newUsageBreakdown(since.Unix(), now.Unix())
+			}
+			series = append(series, a.plotSeries(pid, metric, since, cfg, nil, data, display, bars))
+			if bars != nil && len(bars.Sources) > 0 {
+				data["breakdown"] = bars
+			}
 		}
 		data["series"] = series
 		data["from"] = since.Unix()
 		data["to"] = now.Unix()
+	case "resources":
+		a.Store.Read(func(st *State) {
+			rows := []map[string]string{}
+			for _, r := range projectResources(st, w.ProjectID) {
+				rows = append(rows, map[string]string{"id": r.ID, "name": r.Name, "kind": r.Kind, "serverId": r.ServerID, "upstream": r.Upstream})
+			}
+			data["resources"] = rows
+			data["topology"] = cfg["topology"]
+		})
+	case "markdown":
+		data["text"] = cfgStr(cfg, "text")
 	case "status":
 		ids := toStrings(cfg["collectors"])
 		var items []map[string]any

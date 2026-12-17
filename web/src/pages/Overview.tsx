@@ -5,7 +5,8 @@ import { useOverview } from "../lib/queries";
 import { relTime, statusLabel, usageCurveLabel } from "../lib/format";
 import type { Overview as OverviewData } from "../lib/types";
 import { Lamp, Skel } from "../components/ui";
-import { WidgetCard } from "../components/Widget";
+import { WidgetCard, viewStyle } from "../components/Widget";
+import { UsageTrend } from "../components/UsageTrend";
 import { TimeChart, type ChartSeries } from "../components/charts";
 import { Lane } from "./Projects";
 
@@ -43,7 +44,7 @@ function Trend({ data }: { data: OverviewData }) {
         </div>
       </div>
       {!chart && <small className="muted">按最近 {data.activity.length} 条动态统计</small>}
-      <TimeChart series={series} kind={chart ? chart.config?.kind || "area" : "bar"} height={213}
+      <TimeChart series={series} kind={chart ? chart.config?.kind || "area" : "bar"} height={chart?.config.view?.height ?? 213}
         bucketMinutes={bucketMinutes} from={visibleStart} to={end} unit={chart ? chart.config?.unit : "条"} decimals={chart?.config?.decimals} />
     </section>
   );
@@ -93,14 +94,15 @@ function Health({ data }: { data: OverviewData }) {
 function Dashboard({ data }: { data: OverviewData }) {
   const [issuesFirst, setIssuesFirst] = useState(false);
   const chart = data.board.find(w => w.type === "chart");
+  const customSeries = chart?.config.series?.some?.((s:{kind?:string})=>s?.kind);
   const extras = data.board.filter(w => w !== chart);
   const order = ["down", "warn", "unknown", "ok"];
   const rows = issuesFirst ? [...data.projects].sort((a,b) => order.indexOf(a.status) - order.indexOf(b.status)) : data.projects;
   const name = (id: string) => data.projects.find(p => p.project.id === id)?.project.name || "全局";
   return (
     <div className="dashboard">
-      <div className="monitor">
-        <Trend data={data} />
+      <div className={chart?.config.view?.columns?"monitor custom-span":"monitor"} style={viewStyle(chart)}>
+        {chart && ((chart.data.breakdown && !customSeries) || chart.config.view?.code) ? <UsageTrend key={chart.id} chart={chart} projects={data.projects}/> : <Trend data={data} />}
         <Health data={data} />
       </div>
       <div className="lane-title">

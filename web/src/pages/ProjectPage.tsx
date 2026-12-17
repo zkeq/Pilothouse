@@ -1,6 +1,6 @@
 import { ProjectTraffic } from "../components/Architecture";
 import { projectGraph } from "../lib/architecture";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Clock3, ChevronDown, ArrowLeft, Bot, Copy, Play, Trash2, RefreshCw, ShieldCheck, ShieldAlert, Pencil, Check, Activity, Network, ChevronRight, LayoutGrid, Loader2, FileText, MoreHorizontal } from "lucide-react";
 import { boardRange, boardRanges } from "../lib/boardRange";
@@ -9,7 +9,9 @@ import { del, patch, post } from "../lib/api";
 import { cx, fmtNum, kindLabel, providerLabel, relTime, statusLabel } from "../lib/format";
 import type { Action, Collector, ProjectDetail, Widget } from "../lib/types";
 import { Empty, Field, Lamp, Modal, Skel, StatusIcon, StatusPill, Tabs, Toggle, toast } from "../components/ui";
-import { WidgetBody, WidgetCard } from "../components/Widget";
+import { WidgetStudio } from "../components/WidgetStudio";
+import { SourceEditor } from "../components/SourceEditor";
+import { WidgetBody, WidgetCard, viewStyle } from "../components/Widget";
 import { RankingEditor } from "../components/Ranking";
 import { TopologyView, KindIcon } from "../components/Topology";
 import { AgentChat } from "../components/AgentChat";
@@ -22,6 +24,7 @@ const SIZES: Widget["size"][] = ["sm", "md", "lg", "xl"];
 
 function ProjectOverview({ d, onTab }: { d: ProjectDetail; onTab: (tab: Tab) => void }) {
   const { resources, collectors, tasks24h, openAlerts, lastActivity } = d.summary;
+  const graph=d.board.find(w=>w.type==="resources" && w.config?.topology);
   const healthy = collectors.filter(c => c.status === "ok").length;
   const facts: [Tab, string, string | number][] = [
     ["resources", "关联资源", resources.length],
@@ -30,14 +33,14 @@ function ProjectOverview({ d, onTab }: { d: ProjectDetail; onTab: (tab: Tab) => 
     ["alerts", "未处理告警", openAlerts],
   ];
   return (
-    <div className="project-overview">
+    <div className={graph?.config.view?.columns?"project-overview custom-span":"project-overview"} style={viewStyle(graph)}>
       <section className="panel architecture">
         <div className="dash-title">
           <h2><Network />项目架构</h2>
           <button onClick={() => onTab("resources")}>链路与资源 <ChevronRight size={14} /></button>
         </div>
-        <div className="architecture-body">
-          <TopologyView projectId={d.summary.project.id} servers={d.servers} samples={d.collectors} config={projectGraph(d.board)} resources={resources} collectors={collectors} />
+        <div className="architecture-body" style={{height:graph?.config.view?.height,overflow:graph?.config.view?.height?"auto":undefined}}>
+          {graph?.config.view?.code ? <WidgetBody w={graph}/> : <TopologyView projectId={d.summary.project.id} servers={d.servers} samples={d.collectors} config={projectGraph(d.board)} resources={resources} collectors={collectors} />}
         </div>
       </section>
       <section className="panel project-summary">
@@ -62,7 +65,9 @@ function ProjectOverview({ d, onTab }: { d: ProjectDetail; onTab: (tab: Tab) => 
 function Board({ d, onTab, editRanking }: { d: ProjectDetail; onTab: (tab: Tab) => void; editRanking:(w:Widget)=>void }) {
   const inv = useInvalidate();
   const graph = projectGraph(d.board);
-  const feature = d.board.find(w=>w.type==="chart" && w.config?.featured);
+  const traffic = d.board.find(w=>w.type==="chart" && w.config?.placement==="traffic");
+  const feature = d.board.find(w=>w!==traffic && w.type==="chart" && w.config?.featured);
+  const customTrends = feature?.config.view?.columns || traffic?.config.view?.columns;
   const act = async (fn: () => Promise<unknown>) => {
     try {
       await fn();
@@ -74,9 +79,10 @@ function Board({ d, onTab, editRanking }: { d: ProjectDetail; onTab: (tab: Tab) 
   return (
     <div className="stack project-board" style={{ gap: 16 }}>
       <ProjectOverview d={d} onTab={onTab} />
-      {(feature || graph?.groups.some(g=>g.traffic_metric || g.requests_metric)) && <div className="project-trends">
+      {(traffic || feature || graph?.groups.some(g=>g.traffic_metric || g.requests_metric)) && <div className={customTrends?"project-trends custom-trends":"project-trends"}
+        style={{"--remaining": 12 - customTrends || 12} as CSSProperties}>
         {feature && <WidgetCard w={feature} onPin={()=>act(()=>patch("/api/widgets/"+feature.id,{pinned:!feature.pinned}))}/>}
-        {graph && <ProjectTraffic config={graph} project={d.summary.project.id} />}
+        {traffic ? <WidgetCard w={traffic} onDelete={()=>confirm("删除此图并恢复架构的默认流量图？") && act(()=>del(`/api/widgets/${traffic.id}`))}/> : graph && <ProjectTraffic config={graph} project={d.summary.project.id} />}
       </div>}
       {d.board.length === 0 ? (
         <Empty
@@ -92,7 +98,7 @@ function Board({ d, onTab, editRanking }: { d: ProjectDetail; onTab: (tab: Tab) 
         </Empty>
       ) : (
         <div className="grid">
-          {d.board.filter(w => w!==feature && !(graph && w.type === 'resources' && w.config?.topology)).map((w) => (
+          {d.board.filter(w => w!==traffic && w!==feature && !(graph && w.type === 'resources' && w.config?.topology)).map((w) => (
             <WidgetCard
               key={w.id}
               w={w}
@@ -240,6 +246,7 @@ function CollectorRow({ c }: { c: Collector }) {
         <span className="muted mono" style={{ fontSize: 11 }}>
           {relTime(c.lastRun)}
         </span>
+        {c.config?.editor==="source" && <SourceEditor projectId={c.projectId} existing={c}/>}
         {c.type !== "push" && (
           <select className="select" style={{ width: 104, height: 30, fontSize: 12 }} value={c.interval} onChange={(e) => upd({ interval: Number(e.target.value) })} aria-label="采集周期">
             {[...new Set([...INTERVALS, c.interval])].sort((a, b) => a - b).map((s) => (
@@ -606,6 +613,7 @@ export default function ProjectPage() {
   const inv = useInvalidate();
   const [menu, setMenu] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [newChart,setNewChart]=useState(false);
   const [ranking,setRanking]=useState<Widget | "new" | null>(null);
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
@@ -662,7 +670,10 @@ export default function ProjectPage() {
             </button>
             {menu && (
               <div className="panel" style={{ position: "absolute", right: 0, top: 40, zIndex: 20, padding: 4, minWidth: 160, boxShadow: "0 16px 40px rgba(0,0,0,.5)" }} onMouseLeave={() => setMenu(false)}>
-                <button className="btn ghost sm" style={{ width: "100%", justifyContent: "flex-start" }} onClick={()=>{setMenu(false);setRanking("new")}}>
+                <button className="btn ghost sm" style={{ width: "100%", justifyContent: "flex-start" }} onClick={()=>{setMenu(false);setNewChart(true)}}>
+                  <LayoutGrid size={13}/> 添加图表组件
+                </button>
+                <button className="btn ghost sm" style={{width:"100%",justifyContent:"flex-start"}} onClick={()=>{setMenu(false);setRanking("new")}}>
                   <LayoutGrid size={13}/> 添加排行列表
                 </button>
                 <button className="btn ghost sm" style={{ width: "100%", justifyContent: "flex-start" }} onClick={() => (setMenu(false), setName(p.name), setDesc(p.description), setRenaming(true))}>
@@ -718,8 +729,10 @@ export default function ProjectPage() {
       </div>
 
       {tab === "board" && <Board key={p.id} d={d} onTab={setTab} editRanking={setRanking} />}
+      {newChart && <WidgetStudio projectId={p.id} close={()=>setNewChart(false)}/>}
       {ranking && <RankingEditor d={d} w={ranking==="new" ? undefined : ranking} close={()=>setRanking(null)}/>}
       {tab === "resources" && <Resources d={d} />}
+      {tab === "collectors" && <SourceEditor projectId={p.id}/>}
       {tab === "collectors" &&
         (d.collectors.length === 0 ? (
           <Empty title="还没有采集器" action={<button className="btn primary" onClick={() => setTab("agent")}><Bot size={15} /> 让 Agent 配置</button>}>

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { MoreHorizontal, Pin, PinOff, Trash2, Maximize2, ExternalLink, Pencil } from "lucide-react";
+import { WidgetStudio } from "./WidgetStudio";
 import { Ranking } from "./Ranking";
 import type { Widget, Task, Alert } from "../lib/types";
 import { boardRanges, boardRange } from "../lib/boardRange";
@@ -46,6 +47,9 @@ function taskSummary(d: any) {
 export function WidgetBody({ w, compact }: { w: Widget; compact?: boolean }) {
   const c = w.config ?? {};
   const d = w.data ?? {};
+  if (c.view?.code) return <Suspense fallback={<div className="skel" style={{height:90}}/>}>
+    <CustomWidget code={c.view.code} data={d} title={w.title} unit={c.unit} height={c.view.height}/>
+  </Suspense>;
   switch (w.type) {
     case "stat": {
       const color = thresholdColor(d.value, c);
@@ -71,10 +75,10 @@ export function WidgetBody({ w, compact }: { w: Widget; compact?: boolean }) {
     case "ranking":
       return <Ranking w={w} compact={compact}/>;
     case "chart": {
-      const series=(d.series??[]).map((line:{metric?:string;label:string;points:{v:number;t:number}[]},index:number)=>{
+      const series=(d.series??[]).map((line:{metric?:string;color?:string;label:string;points:{v:number;t:number}[]},index:number)=>{
         const name=line.metric || "";
         const colors=/mem_|memory/.test(name) ? [2,7,4,8] : /cpu_/.test(name) ? [1,6,3,5] : /disk_/.test(name) ? [3,6,4,1] : [];
-        return {...line,color:colors.length ? "var(--s"+colors[index%colors.length]+")" : undefined};
+        return {...line,color:line.color ?? (colors.length ? "var(--s"+colors[index%colors.length]+")" : undefined)};
       });
       const first=d.series?.[0];
       const featured=c.featured && !compact;
@@ -84,7 +88,7 @@ export function WidgetBody({ w, compact }: { w: Widget; compact?: boolean }) {
           <span>当前</span><strong>{fmtNum(first.latest,c.decimals)} {c.unit}</strong>
           {first.peak!=null && <span>近 {boardRanges[boardRange(d.range ?? c.range)]} 采样峰值 {fmtNum(first.peak,c.decimals)} {c.unit}</span>}
         </div>}
-        <TimeChart series={series} bucketMinutes={d.usageBucketMinutes} kind={c.kind ?? "area"} unit={c.unit} decimals={c.decimals} from={d.from} to={d.to} height={compact ? 120 : (c.height ?? 190)} />
+        <TimeChart series={series} bucketMinutes={d.usageBucketMinutes} kind={c.kind ?? "area"} unit={c.unit} decimals={c.decimals} from={d.from} to={d.to} height={compact ? 120 : (c.view?.height ?? c.height ?? 190)} />
       </>;
     }
     case "status": {
@@ -238,23 +242,30 @@ export function WidgetBody({ w, compact }: { w: Widget; compact?: boolean }) {
     case "custom":
       return (
         <Suspense fallback={<div className="skel" style={{ height: 80 }} />}>
-          <CustomWidget code={c.code ?? ""} data={d} height={c.height} />
+          <CustomWidget code={c.code ?? ""} data={d} unit={c.unit} title={w.title} height={c.view?.height ?? c.height} />
         </Suspense>
       );
   }
   return <div className="muted">未知组件类型 {w.type}</div>;
 }
 
+export function viewStyle(w?: Widget) {
+  const v=w?.config?.view;
+  return { "--cols":v?.columns, "--remaining":v?.columns>9 ? 12 : undefined, "--mobile-span":v?.mobileColumns, "--widget-height":v?.height ? v.height+"px" : undefined } as React.CSSProperties;
+}
+
 export function WidgetCard({ w, onPin, onDelete, onResize, onEdit }: { w: Widget; onPin?: () => void; onDelete?: () => void; onResize?: () => void; onEdit?: () => void }) {
   const [menu, setMenu] = useState(false);
+  const [editing,setEditing]=useState(false);
+  const view=w.config?.view;
   return (
-    <div data-kind={w.type} className={cx("panel widget", `w-${w.size || "md"}`)}>
+    <div data-kind={w.type} style={viewStyle(w)} className={cx("panel widget",view?.columns&&"view-cols",view?.mobileColumns&&"view-mobile",view?.height&&"view-height",menu&&"menu-open", `w-${w.size || "md"}`)}>
       <div className="panel-head">
         <div className="panel-title">
           {w.pinned && <Pin size={12} color="var(--accent)" aria-label="已置顶到首页" />}
           <span className="t">{w.title}</span>
         </div>
-        {(onPin || onDelete || onEdit) && (
+        {w.id && (
           <div className="widget-menu" style={{ position: "relative" }}>
             <button className="btn ghost sm icon" onClick={() => setMenu(!menu)} aria-label="组件菜单">
               <MoreHorizontal size={15} />
@@ -265,6 +276,9 @@ export function WidgetCard({ w, onPin, onDelete, onResize, onEdit }: { w: Widget
                 style={{ position: "absolute", right: 0, top: 30, zIndex: 10, padding: 4, minWidth: 150, boxShadow: "0 12px 30px rgba(0,0,0,.45)" }}
                 onMouseLeave={() => setMenu(false)}
               >
+                <button className="btn ghost sm" style={{width:"100%",justifyContent:"flex-start"}} onClick={()=>{setMenu(false);setEditing(true)}}>
+                  <Pencil size={13}/> 自定义组件
+                </button>
                 {onEdit && <button className="btn ghost sm" style={{width:"100%",justifyContent:"flex-start"}} onClick={()=>{setMenu(false);onEdit()}}>
                   <Pencil size={13}/> 编辑排行列表
                 </button>}
@@ -273,7 +287,7 @@ export function WidgetCard({ w, onPin, onDelete, onResize, onEdit }: { w: Widget
                     {w.pinned ? <PinOff size={13} /> : <Pin size={13} />} {w.pinned ? "取消首页置顶" : "置顶到首页"}
                   </button>
                 )}
-                {onResize && (
+                {onResize && !view?.columns && (
                   <button className="btn ghost sm" style={{ width: "100%", justifyContent: "flex-start" }} onClick={() => (setMenu(false), onResize())}>
                     <Maximize2 size={13} /> 切换宽度
                   </button>
@@ -290,6 +304,7 @@ export function WidgetCard({ w, onPin, onDelete, onResize, onEdit }: { w: Widget
       </div>
       <div className="panel-body">
         <WidgetBody w={w} />
+        {editing&&<WidgetStudio w={w} projectId={w.projectId} close={()=>setEditing(false)}/>}
       </div>
     </div>
   );
@@ -299,6 +314,14 @@ export function WidgetCard({ w, onPin, onDelete, onResize, onEdit }: { w: Widget
 export function MiniMetric({ w, to, color }: { w: Widget; to: string; color?: string }) {
   const c = w.config ?? {};
   const d = w.data ?? {};
+  if (c.view?.miniCode) return <div className="mini">
+    <Link to={to} className="mini-label">{w.title}</Link>
+    <div style={{maxHeight:110,overflow:"auto"}}>
+      <Suspense fallback={<div className="skel" style={{height:54}}/>}>
+        <CustomWidget code={c.view.miniCode} data={d} title={w.title} unit={c.unit} height={72}/>
+      </Suspense>
+    </div>
+  </div>;
   let value: ReactNode = "—";
   let foot: ReactNode = null;
   let spark = d.spark as any;

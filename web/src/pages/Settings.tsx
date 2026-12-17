@@ -1,8 +1,9 @@
+import { BoardStudio } from "../components/WidgetStudio";
 import { ServerUpdate } from "../components/ServerUpdate";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bot, BellRing, Cpu, Download, Loader2, LogOut, Plus, RefreshCw, Send, Trash2, Check, ChevronDown, Link2 } from "lucide-react";
+import { Bot, BellRing, Cpu, Download, Loader2, LogOut, Pencil, Plus, RefreshCw, Send, Trash2, Check, ChevronDown, Link2 } from "lucide-react";
 import { useAgentStatus, useChannels, useSettings, useInvalidate } from "../lib/queries";
 import { del, patch, post } from "../lib/api";
 import { activeConnection, addConnection, setActive } from "../lib/conn";
@@ -525,6 +526,9 @@ export default function SettingsPage() {
       </div>
       <Section icon={<Download size={18} />} title="服务端升级" desc="打开设置时自动检查新版本">
         <ServerUpdate />
+      </Section>
+      <Section icon={<Pencil size={18}/>} title="看板组件" desc="绑定采集指标，自定义首页和项目的图表、布局与展示代码">
+        <BoardStudio />
       </Section>
       <Section icon={<Cpu size={18} />} title="模型">
         <ModelSection />

@@ -48,6 +48,52 @@ ph_upsert_resource {"id":"<资源ID>","project_ids":["<项目ID>"],"kind":"stora
 
 EdgeOne 资源用 provider=edgeone，kind 支持 frontend、cdn 和 domain。endpoint 填单个实际域名，meta.zone_id 填真实站点 ID。Pilothouse 主机上的 tccli 需要有 teo DescribeTimingL7AnalysisData 查询权限。range 默认 today，可选 yesterday（均为北京时间五分钟明细）或 7d（含今日的七个自然日，按小时）。metric 支持 traffic（出站字节）、inbound（入站字节）、bandwidth（出站带宽 bit/s）、request（请求数）。省略 metric 返回汇总。详情单独查询，不会写入本地采样。
 
+### 自定义看板与展示代码
+
+先用 ph_overview 查看已有组件，指定项目 ID，首页用 overview。获取原组件 id、type、title 和 config 后再更新，保留原有指标、单位与拓扑。任意组件均可增加 config.view。桌面宽度 columns 取 1 到 12，手机宽度 mobileColumns 取 1 或 2，内容高度 height 取 80 到 1200 像素。省略尺寸时自适应，传 view={} 可恢复默认。配置随看板保存在服务端。更新组件时保留已有 view。
+
+首页主图将有 project 的同单位计数器按项目分组。counter 为 daily 表示北京时间每日累计，total 表示连续计数器，interval 表示本来就是每段用量，gauge 表示瞬时值。最近 24 小时按小时显示增量，7 天和 30 天按自然日。避免把同一份用量的来源和合计重复叠加。默认列出前三名，展开能看全部项目。
+
+view.inputs 可追加最多 32 项 {project,metric,label}。view.code 填入 React JSX 函数源码，使用现有 SVG 组件。ctx.widget 是原组件的展示数据，ctx.lines 优先读取 inputs 或原图表序列，点为 {t,v}，t 是 Unix 秒。ctx.usage.groups 和 ctx.usage.total 提供首页对齐后的项目用量及合计。ctx.TimeChart 的 series 每项可设置 kind 为 line、area、bar 和 color，同名 stack 的柱堆叠。还可用 ctx.Sparkline、ctx.HourBars、ctx.Gauge、ctx.fmt、ctx.title、ctx.unit、ctx.theme。仅使用展示数据，禁止把凭证、服务器命令或外部网络请求写入 JSX。
+
+示例（将项目和指标替换为真实值）
+ph_upsert_widget {"project_id":"<项目ID>","title":"仓库关注趋势","type":"chart","size":"lg","config":{"series":[{"metric":"github.stars","label":"Stars","counter":"gauge"}],"view":{"columns":6,"mobileColumns":2,"height":220,"code":"function Widget({ctx}) { const {TimeChart}=ctx; return <TimeChart kind='line' series={ctx.lines} height={ctx.height}/> }"}}}
+
+自定义数据源先用 ph_upsert_collector 添加经用户授权的 command 脚本，输出 {"metrics":{"stars":123}}，metric_prefix 设为 github.，保存前核对运行主机、周期和权限。也可用 ph_push_metrics 提交外部数据。用 ph_query_metrics 确认 github.stars 已入库后再绑定图表。到设置中的看板组件预览，在电脑和手机上检查跨度。展示代码不执行服务端脚本。
+
+#### 读回、预览和局部修改
+
+首页和每个项目都支持这条流程。把下面的工具名接在 POST /tools/ 后，请求体为同一行的 JSON。后续修改用同一个组件 id。涉及项目切换时重新核对所属关系，禁止复制整张面板覆盖别人的修改。
+
+ph_get_widget {"project_id":"overview"}
+ph_get_widget {"project_id":"<项目ID>","id":"<组件ID>"}
+
+省略 id 时返回 widgets 列表。指定 id 返回包含 config、order、pinned、updatedAt 的完整组件。先保存原 config.view，后续可按原值恢复。只更新图表代码、尺寸或附加绑定时，用以下两个工具。preview 在内存副本上合并 view 后返回真实数据。它不执行脚本或渲染 JSX。检查 data.series、data.inputs、data.spark、data.rows、data.resources 或 data.metrics。若原组件只有一个数值，可用 view.inputs 追加历史指标。没有点时显示等待采样，单点显示标记，保持缺失和 0 的区别。
+
+ph_preview_widget {"project_id":"<项目ID>","id":"<组件ID>","view":{"columns":8,"mobileColumns":2,"height":260,"code":"function Widget({ctx}) { const {TimeChart,lines}=ctx; const series=lines.map((s,i)=>({...s,kind:i===0?'bar':'line',color:ctx.theme.series[i%8]})); return series.some(s=>s.points.length) ? <TimeChart series={series} height={ctx.height||220} unit={ctx.unit}/> : <small>等待采样</small> }"},"range":"24h"}
+ph_update_widget_view {"project_id":"<项目ID>","id":"<组件ID>","view":{"columns":8,"mobileColumns":2,"height":260,"code":"function Widget({ctx}) { const {TimeChart,lines}=ctx; const series=lines.map((s,i)=>({...s,kind:i===0?'bar':'line',color:ctx.theme.series[i%8]})); return series.some(s=>s.points.length) ? <TimeChart series={series} height={ctx.height||220} unit={ctx.unit}/> : <small>等待采样</small> }"},"expected_updated_at":"<读取的 updatedAt 原文>"}
+
+两次调用使用相同的 view。更新后 ph_get_widget 读回配置，再用 GET /boards/<项目ID>?range=24h 核实曲线。expected_updated_at 可选，传原时间能检测并发修改。发生冲突时重新读取，合并用户最新改动。inputs 替换整个附加列表，其他未传的 view 字段继续保留。以下是单独修改布局和恢复原生显示的两个独立示例。
+
+ph_update_widget_view {"project_id":"overview","id":"<组件ID>","view":{"columns":9,"height":280}}
+ph_update_widget_view {"project_id":"<项目ID>","id":"<组件ID>","reset":true,"view":{}}
+
+reset 只清空展示覆盖。要恢复之前的自定义样式，传 reset=true 和保存的原 view。保留用户自定义视图时避免 reset。新增或替换原始指标、标题、类型和排序用 ph_upsert_widget，config 为完整对象。单个图表的 config.series 每项可直接写 kind、color、stack，或通过 JSX 自己布局。以下示例将两个区域的请求量堆叠，并叠加相同单位的目标折线。
+
+ph_upsert_widget {"project_id":"<项目ID>","title":"分区请求和目标","type":"chart","config":{"unit":"次","series":[{"metric":"east.requests_period","label":"东区","kind":"bar","stack":"regions"},{"metric":"west.requests_period","label":"西区","kind":"bar","stack":"regions"},{"metric":"goal.requests_period","label":"目标","kind":"line","color":"#66adff"}],"view":{"columns":8,"mobileColumns":2,"height":250}}}
+
+#### 自由绘图和布局
+
+- 项目组件 pinned=true 时可以给首页项目行单独写 view.miniCode，使用同样的 Widget 和 ctx，推荐高度 72 像素。省略时保留精简数值卡。不要把完整项目大图塞进手机首页的小卡片。
+- 项目面板的重点图用 chart 的 config.featured=true。要替换由架构自动生成的流量图，配置另一个 chart 并设置 config.placement="traffic"。移除该位置标记或删除这个替代组件就会恢复自动流量图。保留架构上的流量指标，避免丢失默认配置。
+- 首页默认用量柱显示分时增量，左轴按项目堆叠，右轴蓝线来自原始采样的合计，累计模式按计数器的归零规则处理。各项目的首次累计读数可能包含接入前用量，柱图不把它全部计入接入时段。ctx.usage.trend 是这条蓝线，ctx.usage.total 仅为各时段的柱高。单位或数量级差异大时可用自绘 SVG 分开刻度。
+- ctx.lines 为数组。ctx.widget.series 为原始序列，ctx.widget.inputs 为附加序列，ctx.metric(name) 和 ctx.series(name) 按指标名取值。ctx.theme.series 是主题色数组，另有 text、muted、panel、ok、warn、down。可以写任意 React 元素、内联样式和 svg，不能导入第三方库或直接联网。先由采集器取得数据。代码由浏览器在独立 iframe 编译运行，服务端只保存源码、解析数据。避免无限循环或大规模 DOM，注意手机端文字换行和可触控区域。
+- 使用模拟数据只能确认界面。交付前检查实际样本的时间和单位、电脑和手机宽度、暗色和亮色。能打开本实例时，在「设置 → 看板组件」或项目的组件菜单中预览，检查图形和错误提示。
+
+ph_upsert_widget {"project_id":"<项目ID>","title":"仓库趋势","type":"stat","config":{"metric":"github.stars","unit":"个","view":{"columns":4,"mobileColumns":1,"inputs":[{"metric":"github.stars","label":"收藏"}],"code":"function Widget({ctx}) { const {Sparkline}=ctx; return <div style={{display:'grid',gap:12}}><strong style={{fontSize:28}}>{ctx.fmt(ctx.widget.value)} {ctx.unit}</strong><Sparkline points={ctx.lines[0]?.points || []} fill={false} /></div> }"}}}
+
+### CDN 详情
+
 多吉云详情按单个域名实时查询今日数据。资源要设 kind 为 cdn、provider 为 dogecloud、endpoint 为加速域名，境外节点设 meta.area 为 oversea。省略 metric 获取四项汇总。选择 traffic（字节）、bandwidth（bit/s）、request（次数）或 flux_hitrate（百分比）获取该项北京时间五分钟明细。缺项表示尚未取得数据。查询不会写入本地采样。主页和项目看板用本地指标，chart 的 series 项可用 counter 指定 daily（每日累计）、total（连续计数器）或 gauge（瞬时或已经分段）。「设置 → 通用」的分时与累计选项只切换累计数据的曲线，默认显示累计值。分时模式按整点对齐，以 usageBucketMinutes 指定的 5 或 15 分钟汇总增量，时间戳表示起点。当前时段数据仍在增加。采集频率独立设置，原始数据仍可用 ph_query_metrics 查询。
 
 按 lastRun、enabled 和指标 at 核实新鲜度，缺数不等于零。服务器内存用 mem_used_mb，容器内存用 mem_mb，CPU 用 cpu_pct。容器 net_rx_mb_total、net_tx_mb_total 是累计量，服务器 net_rx_kbps、net_tx_kbps 是速率，分开绘制。历史 series 用于趋势，logs 是采集日志，不能当成当前告警。只请求查询时无需新建采集器。
@@ -75,7 +121,7 @@ ph_upsert_widget {"project_id":"<项目ID>","type":"ranking","title":"页面访�
 
 路径等动态明细可用同项目 command 或 ssh_command 采集器最新的 data 数组，示例为 [{"page":"首页","path":"/","pv":125}]。三个字段默认对应 label、detail、value。采集端负责按统计周期分组，组件不累加多次快照。不要同时传 collector_id 和 series。limit 只控制默认展开条数，最多返回前 200 项，占比以全部有效数值为分母。检查 data.rows、total、missing，缺少采样不会被算作 0。更新时传原组件 id 和完整 config。
 
-size 可用 sm、md、lg、xl。stat 读单值，chart 看趋势，gauge 和 progress 看占比，status 引用采集器 ID，tasks 和 alerts 展示任务与告警，table 展示采集器 data，resources 保存架构，markdown 放说明。custom 仅在原生组件不可用时写沙盒 Widget，详见接口文档。更新后检查 result.id，再 GET 对应面板检查 data.value 或 data.series 的 points、时间范围和是否重复。删除前确认用户已指定这个组件。
+size 可用 sm、md、lg、xl。stat 读单值，chart 看趋势，gauge 和 progress 看占比，status 引用采集器 ID，tasks 和 alerts 展示任务与告警，table 展示采集器 data，resources 保存架构，markdown 放说明。custom 可以编写独立的沙盒 Widget，也可以给任意已有组件添加 view.code。更新后检查 result.id，再 GET 对应面板检查 data.value 或 data.series 的 points、时间范围和是否重复。删除前确认用户已指定这个组件。
 ph_delete {"entity":"widget","id":"<组件ID>"}
 
 ### 7. 业务任务与项目上报
@@ -84,6 +130,16 @@ ph_tasks {"project_id":"<项目ID>","status":"running","limit":30}
 
 检查 running、recent 和 ingest。上报需要该项目自己的 ingest 凭据，由用户在「业务任务」配置到业务系统环境变量 PILOTHOUSE_INGEST_TOKEN，或由已授权的密钥客户端注入。业务系统向返回的 ingest.url 发送 POST，使用项目上报 Bearer 和 JSON {"externalId":"<本次任务唯一ID>","name":"日报","status":"running"}。同一次任务结束时沿用 externalId，更新 success、failed 或 cancelled。指标向同一项目的 /api/ingest/<项目ID>/metrics 发送 {"metrics":{"jobs.count":12}}。核实返回地址属于预期的 Pilothouse，再检查面板结果。不要用 Agent SK 代替上报密钥。
 <!-- ops -->
+
+#### 创建自己的数据源
+
+接入自定义脚本前确认授权、命令运行位置和调用配额。下面是公开仓库的只读示例，先把 OWNER 和 REPO 换成用户指定的仓库。依赖 python3，私有仓库通过主机凭证管理器授权。脚本向标准输出写一个 JSON 对象，不输出请求头或凭证。
+
+ph_upsert_collector {"project_id":"<项目ID>","type":"command","name":"仓库关注度","metric_prefix":"github.","interval_sec":3600,"config":{"command":"python3 - <<'PY'\nimport json, urllib.request\nwith urllib.request.urlopen('https://api.github.com/repos/OWNER/REPO', timeout=15) as r:\n    d=json.load(r)\nprint(json.dumps({'metrics':{'stars':d['stargazers_count'],'forks':d['forks_count']}}))\nPY"}}
+ph_query_metrics {"project_id":"<项目ID>","metric":"github.stars","range":"24h"}
+
+检查 firstRun.status 和 firstRun.values。若采集失败，先查询原采集器状态，沿用 id 更新 command，避免创建重复任务。仓库收藏数会减少，使用 counter=gauge。多个指标可以在同一组件绑定或拆分。已有独立采集程序时也可以用 ph_push_metrics 上报。
+
 ### 8. 接入 SSH 主机与探查容器（运维权限）
 
 GET /overview 确认是否已经接入。local 指 Pilothouse 所在主机，并非外置 Agent 的电脑。新主机优先让用户在「服务器 → 添加服务器」直接填写，再 GET /overview 获取 ID。也可以让受信任的本地程序从秘密变量读取登录凭据，直接 POST /servers，JSON 字段 host、name、port（默认 22）、user（默认 root）、tags，以及 password 或 privateKey 二选一。只把成功响应的 id、name、status 用于后续流程。SSH 验证成功才保存。失败先核对连接目标和用户，不重复创建。

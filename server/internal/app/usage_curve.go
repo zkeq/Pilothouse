@@ -30,7 +30,7 @@ func usageCounter(metric, declared string) string {
 	switch declared {
 	case "total", "daily":
 		return declared
-	case "gauge":
+	case "gauge", "interval":
 		return ""
 	}
 	switch metric[strings.LastIndexByte(metric, '.')+1:] {
@@ -82,17 +82,22 @@ func (d usageDisplay) points(raw []Point, counter string, sampleLimit int) []Poi
 	return pts
 }
 
-func (a *App) plotSeries(pid, metric string, since time.Time, cfg, row, data map[string]any, d usageDisplay) map[string]any {
-	counter := usageCounter(metric, orDefault(cfgStr(row, "counter"), cfgStr(cfg, "counter")))
+func (a *App) plotSeries(pid, metric string, since time.Time, cfg, row, data map[string]any, d usageDisplay, bars *usageBreakdown) map[string]any {
+	declared := orDefault(cfgStr(row, "counter"), cfgStr(cfg, "counter"))
+	counter := usageCounter(metric, declared)
 	if counter != "" {
 		data["usageCurve"] = d.mode
 		if d.mode == "interval" {
 			data["usageBucketMinutes"] = d.minutes
 		}
 	}
-	raw := a.Store.Metrics.Query(pid, metric, since, 0)
-	pts := d.points(raw, counter, 0)
+	raw, prev := a.Store.Metrics.history(pid, metric, since)
 	factor := cfgNum(row, "factor", 1)
+	label := orDefault(cfgStr(row, "label"), metric)
+	if bars != nil && pid != "" && (counter != "" || declared == "interval") {
+		bars.add(pid, metric, label, orDefault(counter, declared), factor, prev, raw)
+	}
+	pts := d.points(raw, counter, 0)
 	if factor != 1 {
 		pts = append([]Point(nil), pts...)
 		for i := range pts {
@@ -105,7 +110,15 @@ func (a *App) plotSeries(pid, metric string, since time.Time, cfg, row, data map
 	} else if d.mode == "cumulative" {
 		display = samplePoints(pts, 400)
 	}
-	line := map[string]any{"metric": metric, "label": orDefault(cfgStr(row, "label"), metric), "points": nonNilPts(display)}
+	line := map[string]any{"metric": metric, "project": pid, "label": label, "points": nonNilPts(display)}
+	for _, attr := range []string{"kind", "color", "stack"} {
+		if value := cfgStr(row, attr); value != "" {
+			line[attr] = value
+		}
+	}
+	if bars != nil {
+		line["counter"] = orDefault(counter, declared)
+	}
 	if !cfgBool(cfg, "featured", false) {
 		return line
 	}

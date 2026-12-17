@@ -67,7 +67,7 @@ func externalSchema(scope string, expires any) map[string]any {
 		"authorization": "Authorization: Bearer <external-agent-key>",
 		"skill":         externalBase + "/SKILL.md", "protocol": "/api/protocol.md", "documentation": externalBase + "/docs.md",
 		"endpoints": externalEndpoints(scope), "tools": externalTools(scope), "examples": guideExamples(scope),
-		"notes": []string{"先读配置，按原 id 更新，config 传完整对象。", "仅执行用户指定的操作。扫描不接入。", "检查 firstRun.status、命令退出码和面板实际数据。"},
+		"notes": []string{"先用 ph_get_widget 读取配置。ph_preview_widget 仅读取样本，ph_update_widget_view 按原 id 合并 view。使用 ph_upsert_widget 时 config 传完整对象。", "仅执行用户指定的操作。扫描不接入。", "检查 firstRun.status、命令退出码和面板实际数据。"},
 	}
 }
 

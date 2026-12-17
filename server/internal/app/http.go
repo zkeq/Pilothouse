@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"net/http"
 	"os/exec"
 	"sort"
@@ -407,6 +408,8 @@ func (a *App) Handler() http.Handler {
 	})
 
 	// collectors
+	api("POST /api/projects/{id}/sources", a.saveCommandSource)
+	api("POST /api/widgets/preview", a.previewView)
 	api("GET /api/collectors/{id}/history", a.monitorHistory)
 	api("PATCH /api/collectors/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in map[string]any
@@ -466,10 +469,39 @@ func (a *App) Handler() http.Handler {
 			if x == nil {
 				return notFound("组件不存在")
 			}
+			if stamp := aStr(in, "expectedUpdatedAt"); stamp != "" && stamp != x.UpdatedAt.Format(time.RFC3339Nano) {
+				return badRequest("组件已被其他人更新，请重新打开后再编辑")
+			}
 			if x.Type == "ranking" && aHas(in, "config") {
 				if err := validateRanking(aMap(in, "config")); err != nil {
 					return badRequest(err.Error())
 				}
+			}
+			// Patch the view independently so an open editor cannot overwrite new sources.
+			if display, ok := in["view"]; ok {
+				if aHas(in, "config") {
+					return badRequest("请单独更新组件视图")
+				}
+				if err := validateWidgetView(display); err != nil {
+					return badRequest(err.Error())
+				}
+				cfg := maps.Clone(x.Config)
+				if cfg == nil {
+					cfg = map[string]any{}
+				}
+				cfg["view"] = display
+				x.Config = cfg
+			}
+			if aHas(in, "config") {
+				cfg := aMap(in, "config")
+				if display, ok := cfg["view"]; ok {
+					if err := validateWidgetView(display); err != nil {
+						return badRequest(err.Error())
+					}
+				} else if x.Config["view"] != nil {
+					cfg["view"] = x.Config["view"]
+				}
+				x.Config = cfg
 			}
 			if v := aStr(in, "title"); v != "" {
 				x.Title = v
@@ -479,9 +511,6 @@ func (a *App) Handler() http.Handler {
 			}
 			if aHas(in, "pinned") {
 				x.Pinned = aBool(in, "pinned", false)
-			}
-			if aHas(in, "config") {
-				x.Config = aMap(in, "config")
 			}
 			x.UpdatedAt = time.Now()
 			pid = x.ProjectID

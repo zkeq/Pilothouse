@@ -38,6 +38,8 @@ export function agentPrompt(base: string, key: ExternalKey | undefined, token: s
     ...agentDocs(base,key?.scope).map(d=>d.label+"："+d.url),
     "API 根地址："+base,
     "项目和服务器列表："+base+"/overview",
+    "首页看板："+base+"/boards/overview",
+    "自定义组件请先调用 ph_get_widget，使用 ph_preview_widget 核对数据，再由 ph_update_widget_view 保存 JSX、数据绑定和尺寸。",
     "请求头：Authorization: Bearer "+token,
     "凭证到期："+(key?.expiresAt || "生成后 30 天"),
     "权限："+(!key ? "下方展示全部操作，实际权限以生成的 SK 为准" : (restricted ? "面板编辑" : "服务器运维和面板编辑")+"，已授权读取 "+key.credentials.length+" 项服务凭据"),
