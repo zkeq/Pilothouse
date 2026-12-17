@@ -34,8 +34,11 @@ export function UsageTrend({chart, projects}: {chart: Widget; projects: Overview
   const groups = useMemo(() => data ? groupUsage(data.sources,
     new Map(projects.map(({project}) => [project.id,project.name]))) : [], [data, projects]);
   const minutes = chartData?.usageBucketMinutes;
-  const perProject = chart.config.usageLayout === "projects" && !chart.config.view?.code;
-  const line = useMemo(() => data && !perProject ? totalTrend(chartData?.series ?? [],data,minutes) : [], [data,chartData,minutes,perProject]);
+  const overlay = chart.config.usageLayout === "projectOverlay";
+  const perProject = (overlay || chart.config.usageLayout === "projects") && !chart.config.view?.code;
+  const aggregate = useMemo(() => data && !perProject
+    ? [{project:"", color:"var(--s1)", points:totalTrend(chartData?.series ?? [],data,minutes)}]
+    : [], [data,chartData,minutes,perProject]);
   const daily = chartData?.series?.some((s: {counter?: string}) => s.counter === "daily" || !s.counter);
   const lineLabel = minutes ? minutes + " 分钟合计" : chartData?.usageCurve !== "cumulative"
     ? "分时合计" : daily ? "当日累计" : "累计总量";
@@ -43,7 +46,7 @@ export function UsageTrend({chart, projects}: {chart: Widget; projects: Overview
 
   return <section className="panel trend usage-trend">
     <div className="dash-title">
-      <h2>{perProject ? <ChartSpline /> : <ChartColumnStacked />}{chart.title}
+      <h2>{perProject && !overlay ? <ChartSpline /> : <ChartColumnStacked />}{chart.title}
         {perProject && chartData?.usageCurve && <small className="curve-mode">{usageCurveLabel(chartData.usageCurve,minutes)}</small>}
       </h2>
       <div className="period" role="group" aria-label="用量时间范围">
@@ -51,37 +54,49 @@ export function UsageTrend({chart, projects}: {chart: Widget; projects: Overview
       </div>
     </div>
     {chartData && chart.config.view?.code ? <div className="usage-view" style={{height:chart.config.view.height,overflow:"auto"}}><WidgetBody w={{...chart,data:chartData}}/></div>
-      : perProject && chartData && groups.length ? <ProjectUsage chart={{...chart,data:chartData}} groups={groups} />
-      : data && groups.length ? <StackedUsage key={range} line={line} lineLabel={lineLabel} height={chart.config.view?.height} data={data} groups={groups} unit={chart.config.unit ?? ""} />
+      : perProject && chartData && groups.length ? <ProjectUsage chart={{...chart,data:chartData}} groups={groups} range={range} />
+      : data && groups.length ? <StackedUsage key={range} lines={aggregate} lineLabel={lineLabel} height={chart.config.view?.height} data={data} groups={groups} unit={chart.config.unit ?? ""} />
       : <div className="usage-empty" role="status">{query.isError ? <>用量加载失败 <button onClick={() => query.refetch()}>重试</button></> : "正在加载用量…"}</div>}
   </section>;
 }
 
-function ProjectUsage({chart: {config, data}, groups}: {chart: Widget; groups: UsageGroup[]}) {
+function ProjectUsage({chart: {config, data}, groups,range}: {chart: Widget; groups: UsageGroup[]; range: BoardRange}) {
   const [focus, setFocus] = useState("");
   const unit = config.unit ?? "";
-  const trends = useMemo(() => projectTrends(data.series ?? [], {from:data.from, to:data.to}, data.usageBucketMinutes), [data]);
-  const palette = [...SERIES, "var(--stack-8)", "var(--stack-9)"];
-  const colors = new Map(trends.map(({project, color}, i) =>
-    [project, color ?? palette[i] ?? `hsl(${(i * 137.5) % 360} 65% 55%)`]));
-  const ranked = groups.map(g => ({...g, color:colors.get(g.id) ?? g.color}));
-  const names = new Map(ranked.map(g => [g.id, g.name]));
-  const series = trends.map(s => ({...s, label:names.get(s.project) ?? s.project, color:colors.get(s.project)}));
+  const overlay = config.usageLayout === "projectOverlay";
+  const {ranked,series} = useMemo(() => {
+    const window = overlay ? data.breakdown : {from:data.from, to:data.to};
+    const trends = projectTrends(data.series ?? [], window, data.usageBucketMinutes);
+    const palette = [...SERIES, "var(--stack-8)", "var(--stack-9)"];
+    const byId = new Map(groups.map(g => [g.id,g]));
+    const series = trends.map((s,i) => {
+      const group = byId.get(s.project);
+      const color = s.color ?? (overlay ? group?.color : palette[i]) ?? `hsl(${(i * 137.5) % 360} 65% 55%)`;
+      return {...s, label:group?.name ?? s.project, color};
+    });
+    const colors = new Map(series.map(s => [s.project,s.color]));
+    return {series, ranked: groups.map(g => ({...g, color:colors.get(g.id) ?? g.color}))};
+  }, [data, groups, overlay]);
   const single = series.find(s => s.project === focus);
+  const visible = useMemo(() => single ? [single] : series, [single,series]);
   return <div className="project-usage" onKeyDown={e => {if (e.key === "Escape") setFocus("");}}>
-    <div className="legend" role="group" aria-label="选择项目单独查看，再次选择恢复全部">
+    <div className="legend" role="group" aria-label="选择项目单独查看折线，再次选择恢复全部折线">
       {series.map(s => <button key={s.project} aria-pressed={single === s}
-        title={single === s ? "显示全部项目" : "单独查看 " + s.label}
+        title={single === s ? "显示全部项目折线" : "单独查看 " + s.label + " 的折线"}
         onClick={() => setFocus(single === s ? "" : s.project)}>
         <i style={{background:s.color}} />{s.label}
       </button>)}
     </div>
-    <TimeChart key={focus} series={single ? [single] : series} showLegend={false} asOf
-      from={data.from} to={data.to} unit={unit} showAxisUnit decimals={config.decimals}
-      formatValue={/^(B|KB|MB|GB|TB|PB)$/.test(unit) ? v => usageAmount(v, unit) : undefined}
-      kind={config.kind === "line" ? "line" : "area"} height={config.view?.height ?? 213} bucketMinutes={data.usageBucketMinutes} />
-    <div className="usage-caption">时段内新增用量{data.breakdown.updatedAt > 0 && <time>{relTime(data.breakdown.updatedAt)}更新</time>}</div>
-    <UsageRanking ranked={ranked} selected={null} unit={unit} total={sum(groups.map(g => g.total))} />
+    {overlay ? <StackedUsage key={range} data={data.breakdown} groups={ranked}
+      lines={visible} unit={unit} height={config.view?.height} fill={config.kind !== "line"} />
+    : <>
+      <TimeChart key={focus} series={visible} showLegend={false} asOf
+        from={data.from} to={data.to} unit={unit} showAxisUnit decimals={config.decimals}
+        formatValue={/^(B|KB|MB|GB|TB|PB)$/.test(unit) ? v => usageAmount(v, unit) : undefined}
+        kind={config.kind === "line" ? "line" : "area"} height={config.view?.height ?? 213} bucketMinutes={data.usageBucketMinutes} />
+      <div className="usage-caption">时段内新增用量{data.breakdown.updatedAt > 0 && <time>{relTime(data.breakdown.updatedAt)}更新</time>}</div>
+      <UsageRanking ranked={ranked} selected={null} unit={unit} total={sum(groups.map(g => g.total))} />
+    </>}
   </div>;
 }
 
@@ -92,10 +107,11 @@ function ticksFor(peak: number) {
 
 type UsageProps = {
   data: Breakdown; groups: UsageGroup[]; unit: string; height?: number;
-  line: Point[]; lineLabel: string;
+  lines: {project:string; color:string; points:Point[]}[];
+  lineLabel?: string; fill?: boolean;
 };
 
-function StackedUsage({data,groups,unit,height,line,lineLabel}: UsageProps) {
+function StackedUsage({data,groups,unit,height,lines,lineLabel,fill = true}: UsageProps) {
   const gradientId = "usage-fill-" + useId().replace(/:/g, "");
   const [hover, setHover] = useState<number | null>(null);
   const [pinned, setPinned] = useState<number | null>(null);
@@ -103,21 +119,25 @@ function StackedUsage({data,groups,unit,height,line,lineLabel}: UsageProps) {
   const totals = groups[0].values.map((_, i) => sum(groups.map(g => g.values[i])));
   const labels = totals.map((_,i) => bucketLabels(data,i));
   const tick = ticksFor(Math.max(...totals.map(t => t ?? 0)));
-  const lineTick = ticksFor(line.reduce((max,p) => Math.max(max,p.v), 0));
+  const lineTick = ticksFor(lines.reduce((max,s) => s.points.reduce((m,p) => Math.max(m,p.v),max), 0));
   const start = data.step === 86400 ? data.from : data.from - data.from % data.step;
   const position = (t: number) => (t-start) / data.step;
   const x = (t: number) => position(t) / totals.length * 100;
   const y = (v: number) => 100 - v / lineTick * 25;
-  const path = useMemo(() => smoothPath(line, x, y), [line, start, data.step, totals.length, lineTick]);
+  const curves = useMemo(() => lines.filter(s => s.points.length).map((s,i) => {
+    const samples = new Map<number,Point>();
+    for (const p of s.points) samples.set(Math.floor(position(p.t)), p);
+    const last = s.points[s.points.length-1];
+    const path = smoothPath(s.points, x, y);
+    return {...s, path, samples, last, gid:gradientId+"-"+i,
+      area: s.points.length > 1 ? `${path}L${x(last.t)},100L${x(s.points[0].t)},100Z` : ""};
+  }), [lines, start, data.step, totals.length, lineTick, gradientId]);
   const max = tick * 4;
   const selected = pinned !== null && pinned < totals.length ? pinned : null;
   const active = hover !== null && hover < totals.length ? hover : selected;
-  const samples = useMemo(() => {
-    const result = new Map<number,Point>();
-    for (const p of line) result.set(Math.floor(position(p.t)), p);
-    return result;
-  }, [line,start,data.step]);
-  const sample = active === null ? line[line.length-1] : samples.get(active);
+  const sampleAt = (s: typeof curves[number]) => active === null ? s.last : s.samples.get(active);
+  const sample = curves.length === 1 ? sampleAt(curves[0]) : undefined;
+  const dim = (project: string) => highlight && project && project !== highlight ? .18 : 1;
   const amount = (v: number | null) => usageAmount(v, unit);
   const value = (g: UsageGroup) => selected === null ? g.total : g.values[selected];
   const total = selected === null ? sum(totals) : totals[selected];
@@ -133,21 +153,23 @@ function StackedUsage({data,groups,unit,height,line,lineLabel}: UsageProps) {
       <strong title="柱图合计，只计本窗口内可确认的增量">{amount(total)}</strong>
       {selected === null ? <span>{groups.length} 个项目 · {step}</span>
         : <button className="usage-clear" onClick={() => setPinned(null)} aria-label="取消时段筛选">{labels[selected].detail}<X size={13}/></button>}
-      {!!line.length && <span className="usage-legend" title="右轴 · 根据原始采样汇总，累计值可能包含接入前流量">{lineLabel}{sample && " " + amount(sample.v)}</span>}
+      {!!curves.length && (lineLabel
+        ? <span className="usage-legend" title="右轴 · 根据原始采样汇总，累计值可能包含接入前流量">{lineLabel}{sample && " " + amount(sample.v)}</span>
+        : <span className="usage-axes">左轴 · 新增用量　右轴 · 项目折线{sample && " " + amount(sample.v)}</span>)}
       {selected === null && !!data.updatedAt && <time>{relTime(data.updatedAt)}更新</time>}
     </div>
-    <div className={"usage-plot"+(line.length ? " dual" : "")} style={{height}}>
+    <div className={"usage-plot"+(curves.length ? " dual" : "")} style={{height}}>
       {[0,1,2,3,4].map(i => <div className="usage-tick" key={i} style={{bottom: i*25+"%"}}><span>{amount(i*tick)}</span>
-        {!!line.length && <span className="usage-right">{amount(i*lineTick)}</span>}
+        {!!curves.length && <span className="usage-right">{amount(i*lineTick)}</span>}
       </div>)}
-      {line.length > 1 && <svg className="usage-area" aria-hidden viewBox="0 0 100 100" preserveAspectRatio="none">
+      {fill && curves.length > 0 && <svg className="usage-area" aria-hidden viewBox="0 0 100 100" preserveAspectRatio="none">
         <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--s1)" stopOpacity={0.26} />
-            <stop offset="100%" stopColor="var(--s1)" stopOpacity={0} />
-          </linearGradient>
+          {curves.map(s => <linearGradient key={s.project} id={s.gid} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={s.color} stopOpacity={curves.length > 1 ? 0.2 : 0.26} />
+            <stop offset="100%" stopColor={s.color} stopOpacity={0} />
+          </linearGradient>)}
         </defs>
-        <path d={`${path}L${x(line[line.length - 1].t)},100L${x(line[0].t)},100Z`} fill={`url(#${gradientId})`} />
+        {curves.map(s => s.area && <path key={s.project} d={s.area} opacity={dim(s.project)} fill={`url(#${s.gid})`} />)}
       </svg>}
       <div className="usage-bars" role="group" aria-label="柱形按项目堆叠，折线按右轴显示趋势，点击柱子查看时段明细" onPointerLeave={() => setHover(null)}>
         {totals.map((v,i) => <button key={i}
@@ -160,22 +182,25 @@ function StackedUsage({data,groups,unit,height,line,lineLabel}: UsageProps) {
           onBlur={() => setHover(null)}>
           {groups.map(g => {
             const val = g.values[i];
-            return val !== null && val > 0 && <i key={g.id} style={{height:val/max*100+"%",background:g.color,opacity: highlight && g.id !== highlight ? .22 : 1}}/>;
+            return val !== null && val > 0 && <i key={g.id} style={{height:val/max*100+"%",background:g.color,opacity:dim(g.id)}}/>;
           })}
         </button>)}
       </div>
-      {!!line.length && <div className="usage-line" aria-hidden>
+      {!!curves.length && <div className="usage-line" aria-hidden>
         <svg viewBox="0 0 100 100" preserveAspectRatio="none">
-          <path d={path} fill="none" stroke="var(--s1)" strokeWidth={2}
-            strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke"/>
+          {curves.map(s => <path key={s.project} d={s.path} fill="none" stroke={s.color} strokeWidth={2}
+            strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" opacity={dim(s.project)}/>)}
         </svg>
-        {sample && <i style={{ left:x(sample.t)+"%", top:y(sample.v)+"%" }}/>}
+        {curves.map(s => {
+          const p = sampleAt(s);
+          return p && <i key={s.project} style={{left:x(p.t)+"%", top:y(p.v)+"%", background:s.color, opacity:dim(s.project)}}/>;
+        })}
       </div>}
       {Array.from({length:7}, (_,k) => {
         const i = Math.round(k*last/6);
         return <span className={"usage-x"+(k%2 ? " wide" : "")} key={k} style={{left: ((i+.5)/totals.length*100)+"%"}}>{labels[i].tick}</span>;
       })}
-      {!line.length && sum(totals) === null && <span className="usage-none">暂无用量记录</span>}
+      {!curves.length && sum(totals) === null && <span className="usage-none">暂无用量记录</span>}
       {detail !== null && <div className="usage-tip" style={detail < totals.length/2
         ? {left: ((detail+1)/totals.length*100)+"%"} : {right: ((last-detail+1)/totals.length*100)+"%"}}>
         <div>{labels[detail].detail}</div>

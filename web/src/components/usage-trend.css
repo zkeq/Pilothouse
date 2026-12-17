@@ -52,6 +52,9 @@
 .usage-area, .usage-line svg { width: 100%; height: 100%; overflow: visible; display: block; }
 .usage-plot.dual { margin-right: 65px; }
 .usage-tick .usage-right { left: calc(100% + 10px); right: auto; color: var(--s1); }
+.project-usage .usage-right { color: var(--text-2); }
+.project-usage .usage-line svg { filter: drop-shadow(0 1px 1px var(--panel)); }
+.usage-axes { font-size: 11.5px; }
 .usage-legend { color: var(--s1); }
 .usage-legend { display: inline-flex; align-items: center; gap: 5px; position: relative; }
 .usage-legend::before { content: ""; width: 19px; height: 2px; background: var(--s1); }
