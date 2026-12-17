@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"sort"
@@ -93,7 +94,7 @@ var hostTools = []ToolDef{
 		Parameters: obj(map[string]any{"id": pStr("更新时传"), "project_id": pStr("项目 ID"), "name": pStr("规则名"), "metric": pStr("指标全名"), "op": pEnum("比较", ">", ">=", "<", "<=", "==", "!="), "threshold": pNum("阈值"), "for": pNum("连续几次满足才触发，默认 1"), "severity": pEnum("级别", "info", "warning", "critical")}, "project_id", "name", "metric", "op", "threshold")},
 	{Name: "ph_memory", Label: "项目记忆", Description: "读写项目记忆（运维文档：部署方式、修复方法、重启条件等规则）。op=get 读取；set 覆盖；append 追加一段；import 从文件导入（path 为文件路径，server_id 不填表示 Pilothouse 主机，填则从远程服务器读取，例如开发 Agent 写的 AGENTS.md / OPERATIONS.md），导入后记录来源以便日后刷新。",
 		Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "op": pEnum("操作", "get", "set", "append", "import"), "content": pStr("set/append 的内容（Markdown）"), "path": pStr("import 的文件路径"), "server_id": pStr("文件所在服务器")}, "project_id", "op")},
-	{Name: "ph_tasks", Label: "业务任务", Description: "查看项目的业务任务（如每天的 skill 任务）运行情况，并返回让业务系统上报任务状态的接口地址与示例。重启服务前用它确认没有运行中的任务。",
+	{Name: "ph_tasks", Label: "业务任务", Description: "查看项目的业务任务运行情况和上报地址。示例使用环境变量，密钥由用户在项目的「业务任务」页复制。重启服务前用它确认没有运行中的任务。",
 		Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "status": pEnum("过滤状态", "queued", "running", "success", "failed", "cancelled"), "limit": pNum("条数，默认 30")}, "project_id")},
 	{Name: "ph_upsert_action", Label: "定义运维动作", Description: "把运维规则落实为可执行动作，例如“重启后端：docker restart api，仅在没有运行中任务时允许”。guard=no_running_tasks 时执行前会检查业务任务（可用 guard_group 限定任务分组）。动作也会显示为项目页上的按钮。",
 		Parameters: obj(map[string]any{"id": pStr("更新时传"), "project_id": pStr("项目 ID"), "name": pStr("动作名"), "description": pStr("说明"), "target": pStr("local 或服务器 ID"), "command": pStr("shell 命令"), "guard": pEnum("前置条件", "none", "no_running_tasks"), "guard_group": pStr("只检查该分组任务")}, "project_id", "name", "target", "command")},
@@ -216,8 +217,38 @@ func rangeDur(r string) time.Duration {
 
 // ExecTool runs a host tool on behalf of an agent session.
 func (m *AgentManager) ExecTool(ctx context.Context, ls *liveSession, name string, args map[string]any) (string, error) {
+	if ls == nil {
+		return "", errors.New("缺少 Agent 会话")
+	}
+	if strings.Contains(aStr(args, "project_id"), "[已隐藏]") {
+		return "", errors.New("旧记录中的项目 ID 已失效。调用 ph_overview 不传参数刷新，或使用项目全名。禁止读取状态文件。")
+	}
+	if pid := aStr(args, "project_id"); pid != "" {
+		m.app.Store.Read(func(s *State) {
+			if p := findProject(s, pid); p != nil {
+				if p.ID != pid {
+					args = maps.Clone(args)
+					args["project_id"] = p.ID
+				}
+			}
+		})
+	}
+	out, err := m.execTool(ctx, ls, name, args)
+	if err != nil {
+		return "", errors.New(m.redact(err.Error()))
+	}
+	return m.redact(out), nil
+}
+
+func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name string, args map[string]any) (string, error) {
 	a := m.app
 	st := a.Store
+	// Stored commands need their resolved target and command shown before execution.
+	if name != "ph_run_action" && name != "ph_run_collector" && name != "ph_upsert_collector" {
+		if err := m.approve(ctx, ls, name, args, ""); err != nil {
+			return "", err
+		}
+	}
 	switch name {
 	case "ph_overview":
 		pid := aStr(args, "project_id")
@@ -364,10 +395,17 @@ func (m *AgentManager) ExecTool(ctx context.Context, ls *liveSession, name strin
 		return "授权卡片已展示给用户（同时推送到了通知渠道）。现在等待 CLI 完成登录：检查 CLI 进程输出或运行其状态命令（如 wrangler whoami / tccli configure list）确认。如用户回复已完成授权即可继续。", nil
 
 	case "ph_upsert_collector":
-		return m.upsertCollector(ctx, args)
+		return m.upsertCollector(ctx, ls, args)
 
 	case "ph_run_collector":
-		res, err := a.Scheduler.RunNow(ctx, aStr(args, "id"))
+		c, ok := a.Scheduler.snapshot(aStr(args, "id"))
+		if !ok {
+			return "", errors.New("采集器不存在")
+		}
+		if err := m.approve(ctx, ls, name, args, collectorDetails(c)); err != nil {
+			return "", err
+		}
+		res, err := a.Scheduler.runSnapshot(ctx, c)
 		if err != nil {
 			return "", err
 		}
@@ -515,11 +553,7 @@ func (m *AgentManager) ExecTool(ctx context.Context, ls *liveSession, name strin
 		status := aStr(args, "status")
 		limit := int(aNum(args, "limit", 30))
 		var tasks []Task
-		var token string
 		st.Read(func(s *State) {
-			if p := findProject(s, pid); p != nil {
-				token = p.IngestToken
-			}
 			for i := len(s.Tasks) - 1; i >= 0 && len(tasks) < limit; i-- {
 				t := s.Tasks[i]
 				if t.ProjectID == pid && (status == "" || t.Status == status) {
@@ -532,11 +566,12 @@ func (m *AgentManager) ExecTool(ctx context.Context, ls *liveSession, name strin
 		return toJSON(map[string]any{
 			"running": len(running), "recent": tasks,
 			"ingest": map[string]any{
-				"url":     base + "/api/ingest/" + pid + "/tasks",
-				"header":  "Authorization: Bearer " + token,
-				"example": `curl -X POST ` + base + `/api/ingest/` + pid + `/tasks -H "Authorization: Bearer ` + token + `" -H "Content-Type: application/json" -d '{"externalId":"run-20261217-01","name":"日报生成","group":"skill","status":"running","progress":40}'`,
-				"status":  "queued | running | success | failed | cancelled（失败会立即推送告警）",
-				"metrics": base + "/api/ingest/" + pid + "/metrics  body: {\"metrics\":{\"name\":1.0}}",
+				"url":          base + "/api/ingest/" + pid + "/tasks",
+				"header":       "Authorization: Bearer $PILOTHOUSE_INGEST_TOKEN",
+				"instructions": "在项目的「业务任务」页复制上报密钥，将其写入业务系统的 PILOTHOUSE_INGEST_TOKEN 环境变量。请勿粘贴到对话中。",
+				"example":      `curl -X POST ` + base + `/api/ingest/` + pid + `/tasks -H "Authorization: Bearer $PILOTHOUSE_INGEST_TOKEN" -H "Content-Type: application/json" -d '{"externalId":"run-001","name":"日报生成","status":"running"}'`,
+				"status":       "queued | running | success | failed | cancelled（失败会立即推送告警）",
+				"metrics":      base + "/api/ingest/" + pid + "/metrics  body: {\"metrics\":{\"name\":1.0}}",
 			},
 		}), nil
 
@@ -572,7 +607,15 @@ func (m *AgentManager) ExecTool(ctx context.Context, ls *liveSession, name strin
 		return toJSON(act), nil
 
 	case "ph_run_action":
-		res, err := a.RunAction(ctx, aStr(args, "id"), "agent")
+		act, ok := a.actionSnapshot(aStr(args, "id"))
+		if !ok {
+			return "", errors.New("动作不存在")
+		}
+		detail := fmt.Sprintf("%s\n目标 %s\n%s", act.Name, orDefault(act.Target, "local"), act.Command)
+		if err := m.approve(ctx, ls, name, args, detail); err != nil {
+			return "", err
+		}
+		res, err := a.runAction(ctx, act, "agent")
 		if err != nil {
 			return "", err
 		}
@@ -600,56 +643,98 @@ func (m *AgentManager) ExecTool(ctx context.Context, ls *liveSession, name strin
 	return "", fmt.Errorf("unknown tool %s", name)
 }
 
-func (m *AgentManager) upsertCollector(ctx context.Context, args map[string]any) (string, error) {
+func collectorDetails(c Collector) string {
+	return toJSON(map[string]any{"id": c.ID, "project": c.ProjectID, "name": c.Name, "type": c.Type, "config": c.Config, "interval": c.Interval, "enabled": c.Enabled, "prefix": c.MetricPrefix, "resource": c.ResourceID, "failAfter": c.FailAfter})
+}
+
+func proposeCollector(s *State, args map[string]any) (proposed Collector, previous string, err error) {
+	pid := aStr(args, "project_id")
+	if findProject(s, pid) == nil {
+		return Collector{}, "", fmt.Errorf("项目 %s 不存在", pid)
+	}
+	if cid := aStr(args, "id"); cid != "" {
+		x := findCollector(s, cid)
+		if x == nil {
+			return Collector{}, "", fmt.Errorf("采集器 %s 不存在", cid)
+		}
+		previous = collectorDetails(*x)
+		proposed = *x
+		proposed.Config = copyMap(x.Config)
+	} else {
+		proposed = Collector{ID: NewID("col"), CreatedAt: time.Now(), Enabled: true, Interval: s.Settings.DefaultInterval, FailAfter: 2, Config: map[string]string{}, LastStatus: StatusUnknown}
+	}
+	x := &proposed
+	x.ProjectID = pid
+	for k, ptr := range map[string]*string{"resource_id": &x.ResourceID, "name": &x.Name, "type": &x.Type, "metric_prefix": &x.MetricPrefix} {
+		if aHas(args, k) {
+			*ptr = aStr(args, k)
+		}
+	}
+	if aHas(args, "interval_sec") {
+		x.Interval = int(aNum(args, "interval_sec", 300))
+	}
+	if aHas(args, "fail_after") {
+		x.FailAfter = int(aNum(args, "fail_after", 2))
+	}
+	if aHas(args, "enabled") {
+		x.Enabled = aBool(args, "enabled", true)
+	}
+	if aHas(args, "config") {
+		x.Config = aStrMap(args, "config")
+	}
+	if (x.Type == "server" || x.Type == "docker" || x.Type == "ssh_command") && findServer(s, x.Config["serverId"]) == nil {
+		return Collector{}, "", fmt.Errorf("config.serverId=%q 不是已接入的服务器", x.Config["serverId"])
+	}
+	return proposed, previous, nil
+}
+
+func (m *AgentManager) upsertCollector(ctx context.Context, ls *liveSession, args map[string]any) (string, error) {
 	a := m.app
-	var id string
-	err := a.Store.Write(func(s *State) error {
-		pid := aStr(args, "project_id")
-		if findProject(s, pid) == nil {
-			return fmt.Errorf("项目 %s 不存在", pid)
+	var proposed Collector
+	var previous string
+	var err error
+	a.Store.Read(func(s *State) {
+		proposed, previous, err = proposeCollector(s, args)
+	})
+	if err != nil {
+		return "", err
+	}
+	// The authenticated one-click monitor endpoint supplies a fixed server
+	// collector. Agent-suggested changes always go through the approval gate.
+	if ls == nil {
+		if proposed.Type != "server" || previous != "" {
+			return "", errors.New("缺少审批会话")
 		}
-		var x *Collector
-		if cid := aStr(args, "id"); cid != "" {
-			x = findCollector(s, cid)
-			if x == nil {
-				return fmt.Errorf("采集器 %s 不存在", cid)
-			}
-		} else {
-			x = &Collector{ID: NewID("col"), CreatedAt: time.Now(), Enabled: true, Interval: s.Settings.DefaultInterval, FailAfter: 2, Config: map[string]string{}, LastStatus: StatusUnknown}
-			s.Collectors = append(s.Collectors, x)
+	} else if err := m.approve(ctx, ls, "ph_upsert_collector", args, collectorDetails(proposed)); err != nil {
+		return "", err
+	}
+	id := proposed.ID
+	err = a.Store.Write(func(st *State) error {
+		if findProject(st, proposed.ProjectID) == nil {
+			return errors.New("项目不存在")
 		}
-		x.ProjectID = pid
-		for k, ptr := range map[string]*string{"resource_id": &x.ResourceID, "name": &x.Name, "type": &x.Type, "metric_prefix": &x.MetricPrefix} {
-			if aHas(args, k) {
-				*ptr = aStr(args, k)
-			}
+		saved := proposed
+		saved.Config = copyMap(proposed.Config)
+		if previous == "" {
+			st.Collectors = append(st.Collectors, &saved)
+			return nil
 		}
-		if aHas(args, "interval_sec") {
-			x.Interval = int(aNum(args, "interval_sec", 300))
+		current := findCollector(st, id)
+		if current == nil || collectorDetails(*current) != previous {
+			return errors.New("采集器在审批期间发生变化，请重试")
 		}
-		if aHas(args, "fail_after") {
-			x.FailAfter = int(aNum(args, "fail_after", 2))
-		}
-		if aHas(args, "enabled") {
-			x.Enabled = aBool(args, "enabled", true)
-		}
-		if aHas(args, "config") {
-			x.Config = aStrMap(args, "config")
-		}
-		if (x.Type == "server" || x.Type == "docker" || x.Type == "ssh_command") && findServer(s, x.Config["serverId"]) == nil {
-			return fmt.Errorf("config.serverId=%q 不是已接入的服务器", x.Config["serverId"])
-		}
-		id = x.ID
+		current.ProjectID, current.ResourceID, current.Name, current.Type = saved.ProjectID, saved.ResourceID, saved.Name, saved.Type
+		current.Interval, current.Enabled, current.MetricPrefix, current.Config, current.FailAfter = saved.Interval, saved.Enabled, saved.MetricPrefix, saved.Config, saved.FailAfter
 		return nil
 	})
 	if err != nil {
 		return "", err
 	}
-	a.Store.Changed("collectors", aStr(args, "project_id"))
-	if aStr(args, "type") == "push" {
+	a.Store.Changed("collectors", proposed.ProjectID)
+	if proposed.Type == "push" {
 		return toJSON(map[string]any{"id": id, "note": "push 类型不主动采集；用 ph_tasks 查看 ingest 地址"}), nil
 	}
-	res, _ := a.Scheduler.RunNow(ctx, id)
+	res, _ := a.Scheduler.runSnapshot(ctx, proposed)
 	return toJSON(map[string]any{"id": id, "firstRun": res}), nil
 }
 
@@ -749,6 +834,13 @@ func (m *AgentManager) memoryTool(ctx context.Context, args map[string]any) (str
 
 // RunAction executes a runbook action after checking its guard.
 func (a *App) RunAction(ctx context.Context, id, by string) (string, error) {
+	act, ok := a.actionSnapshot(id)
+	if !ok {
+		return "", fmt.Errorf("动作 %s 不存在", id)
+	}
+	return a.runAction(ctx, act, by)
+}
+func (a *App) actionSnapshot(id string) (Action, bool) {
 	var act Action
 	var ok bool
 	a.Store.Read(func(s *State) {
@@ -758,9 +850,10 @@ func (a *App) RunAction(ctx context.Context, id, by string) (string, error) {
 			}
 		}
 	})
-	if !ok {
-		return "", fmt.Errorf("动作 %s 不存在", id)
-	}
+	return act, ok
+}
+func (a *App) runAction(ctx context.Context, act Action, by string) (string, error) {
+	id := act.ID
 	if act.Guard == "no_running_tasks" {
 		running := a.RunningTasks(act.ProjectID, act.GuardGroup)
 		if len(running) > 0 {

@@ -40,16 +40,15 @@ func (m *AgentManager) runBuiltin(ctx context.Context, ls *liveSession, settings
 		ls.mu.Lock()
 		msgs := trimHistory(ls.history)
 		ls.mu.Unlock()
-		reply, err := chatCompletion(ctx, settings, msgs, tools)
+		key := NewID("stream")
+		reply, err := chatCompletion(ctx, settings, msgs, tools, func(part string) { m.appendDelta(ls, key, "assistant", part) })
+		m.finishBlock(ls, key, "")
 		if err != nil {
 			return err
 		}
 		ls.mu.Lock()
 		ls.history = append(ls.history, reply)
 		ls.mu.Unlock()
-		if content, _ := reply["content"].(string); strings.TrimSpace(content) != "" {
-			m.pushItem(ls, ChatItem{ID: NewID("itm"), Role: "assistant", Text: content})
-		}
 		calls, _ := reply["tool_calls"].([]any)
 		if len(calls) == 0 {
 			return nil
@@ -72,6 +71,11 @@ func (m *AgentManager) runBuiltin(ctx context.Context, ls *liveSession, settings
 			var out string
 			var terr error
 			if name == "bash" {
+				terr = m.approve(ctx, ls, name, args, "本机 · "+workspace+"\n"+aStr(args, "command"))
+			}
+			if terr != nil {
+				out = "错误：" + terr.Error()
+			} else if name == "bash" {
 				res, err := RunLocalIn(ctx, workspace, aStr(args, "command"), time.Duration(aNum(args, "timeout_sec", 120))*time.Second)
 				out = fmt.Sprintf("exit=%d\n%s", res.ExitCode, truncate(res.Stdout, 20000))
 				if strings.TrimSpace(res.Stderr) != "" {
@@ -87,6 +91,7 @@ func (m *AgentManager) runBuiltin(ctx context.Context, ls *liveSession, settings
 					out = "错误：" + terr.Error()
 				}
 			}
+			out = m.redact(out)
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -95,7 +100,7 @@ func (m *AgentManager) runBuiltin(ctx context.Context, ls *liveSession, settings
 				if terr != nil {
 					status = "error"
 				}
-				m.pushItem(ls, ChatItem{ID: itemID, Role: "tool", Tool: &ToolCallInfo{CallID: callID, Name: name, Args: args, Result: truncate(out, 6000), IsError: terr != nil, Status: status}})
+				m.pushItem(ls, ChatItem{ID: itemID, Role: "tool", Tool: &ToolCallInfo{CallID: callID, Name: name, Args: args, Result: toolTranscript(name, out), IsError: terr != nil, Status: status}})
 			}
 			ls.mu.Lock()
 			ls.history = append(ls.history, map[string]any{"role": "tool", "tool_call_id": callID, "content": truncate(out, 24000)})
@@ -118,8 +123,8 @@ func trimHistory(h []map[string]any) []map[string]any {
 	return append([]map[string]any{h[0]}, tail...)
 }
 
-func chatCompletion(ctx context.Context, settings Settings, msgs []map[string]any, tools []map[string]any) (map[string]any, error) {
-	body := map[string]any{"model": settings.Model, "messages": msgs, "tools": tools, "temperature": 0.3}
+func chatCompletion(ctx context.Context, settings Settings, msgs []map[string]any, tools []map[string]any, emit func(string)) (map[string]any, error) {
+	body := map[string]any{"model": settings.Model, "messages": msgs, "tools": tools, "temperature": 0.3, "stream": true}
 	b, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(settings.ModelBaseURL, "/")+"/chat/completions", bytes.NewReader(b))
 	if err != nil {
@@ -134,14 +139,29 @@ func chatCompletion(ctx context.Context, settings Settings, msgs []map[string]an
 			req, _ = http.NewRequestWithContext(ctx, "POST", strings.TrimRight(settings.ModelBaseURL, "/")+"/chat/completions", bytes.NewReader(b))
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Authorization", "Bearer "+settings.ModelAPIKey)
-			time.Sleep(time.Duration(attempt*2) * time.Second)
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(time.Duration(attempt*2) * time.Second):
+			}
 		}
 		resp, err := client.Do(req)
 		if err != nil {
 			lastErr = err
 			continue
 		}
+		if resp.StatusCode == 200 && strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
+			defer resp.Body.Close()
+			return readCompletion(resp.Body, emit)
+		}
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024*1024))
+		if (resp.StatusCode == 400 || resp.StatusCode == 422) && body["stream"] == true && strings.Contains(strings.ToLower(string(data)), "stream") {
+			resp.Body.Close()
+			body["stream"] = false
+			b, _ = json.Marshal(body)
+			lastErr = errors.New("模型不支持流式回复")
+			continue
+		}
 		resp.Body.Close()
 		if resp.StatusCode == 429 || resp.StatusCode >= 500 {
 			lastErr = fmt.Errorf("模型接口 HTTP %d: %s", resp.StatusCode, truncate(string(data), 300))
@@ -159,6 +179,9 @@ func chatCompletion(ctx context.Context, settings Settings, msgs []map[string]an
 			return nil, fmt.Errorf("模型返回无法解析: %s", truncate(string(data), 300))
 		}
 		msg := out.Choices[0].Message
+		if content, ok := msg["content"].(string); ok {
+			emit(content)
+		}
 		reply := map[string]any{"role": "assistant", "content": msg["content"]}
 		if reply["content"] == nil {
 			reply["content"] = ""

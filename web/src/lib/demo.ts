@@ -12,7 +12,7 @@ function rnd() {
 }
 
 /** Generates a 24h (or longer) series sampled every `step` seconds with a daily wave. */
-function series(base: number, amp: number, noise: number, hours = 24, step = 300, opts: { floor?: number; trend?: number } = {}) {
+function series(base: number, amp: number, noise: number, hours = 24, step = 300, opts: { floor?: number; trend?: number; profile?: number } = {}) {
   const pts: { t: number; v: number }[] = [];
   const end = now() - (now() % step);
   const n = Math.floor((hours * 3600) / step);
@@ -21,6 +21,13 @@ function series(base: number, amp: number, noise: number, hours = 24, step = 300
     const hour = new Date(t * 1000).getHours() + new Date(t * 1000).getMinutes() / 60;
     const wave = Math.sin(((hour - 8) / 24) * Math.PI * 2);
     let v = base + amp * wave + (rnd() - 0.5) * noise + (opts.trend ?? 0) * (n - i);
+    if (opts.profile !== undefined) {
+      // Distinct morning, midday and evening traffic patterns in the demo.
+      const p = opts.profile;
+      const peak = (h: number, w: number) => Math.exp(-(((hour - h) / w) ** 2));
+      const volume = .09 + .45 * peak(9 + p, 1.8) + .76 * peak(14 - p, 2.2) + .68 * peak(19 + p, 2.1);
+      v = base * volume * (1 + .15 * Math.sin(2.6 * hour + p) + .10 * Math.cos(4.1 * hour - p)) + (rnd() - .5) * noise;
+    }
     if (opts.floor !== undefined) v = Math.max(opts.floor, v);
     pts.push({ t, v: Math.round(v * 10) / 10 });
   }
@@ -40,7 +47,7 @@ function down(pts: { t: number; v: number }[], max: number) {
 
 const M: Record<string, Record<string, { t: number; v: number }[]>> = {
   prj_lingxi: {
-    "cdn.visits_5m": series(420, 300, 120, 48, 300, { floor: 20 }),
+    "cdn.visits_5m": series(1850, 0, 130, 48, 300, { floor: 20, profile: 1 }),
     "cdn.traffic_mb_5m": series(640, 420, 160, 48, 300, { floor: 40 }),
     "web.latency_ms": series(182, 40, 60, 24, 300, { floor: 60 }),
     "api.latency_ms": series(96, 22, 40, 24, 300, { floor: 30 }),
@@ -51,7 +58,7 @@ const M: Record<string, Record<string, { t: number; v: number }[]>> = {
     "srv.hk1.net_tx_kbps": series(5200, 3400, 1500, 24, 300, { floor: 200 }),
   },
   prj_chaoxi: {
-    "cf.requests_5m": series(2300, 1500, 600, 48, 300, { floor: 100 }),
+    "cf.requests_5m": series(2700, 0, 200, 48, 300, { floor: 100, profile: -1 }),
     "cf.cache_hit_pct": series(91, 3, 3),
     "web.latency_ms": series(64, 12, 26, 24, 300, { floor: 20 }),
     "web.up": series(1, 0, 0),
@@ -65,7 +72,7 @@ const M: Record<string, Record<string, { t: number; v: number }[]>> = {
     "srv.sh2.disk_free_gb": series(25.6, 0, 0.3, 24, 300, { trend: -0.012 }),
   },
   prj_mira: {
-    "eo.visits_5m": series(66, 50, 28, 48, 300, { floor: 2 }),
+    "eo.visits_5m": series(970, 0, 85, 48, 300, { floor: 2, profile: 0 }),
     "eo.traffic_mb_5m": series(84, 60, 30, 48, 300, { floor: 2 }),
     "web.up": series(1, 0, 0),
   },
@@ -332,12 +339,27 @@ function emit(topic: string, e: StreamEvent) {
   listeners.get(topic)?.forEach((l) => l(e));
 }
 
-const sessions: any[] = [];
+const samples = [
+  ["", "检查项目运行状况", "有哪些项目需要我注意？", "有两个项目需要关注。**灵犀写作** 的用户画像刷新任务失败，**北斗 API 网关** 的磁盘占用达到 87.1%。\n\n建议先检查画像任务的请求频率，再确认网关日志的保留周期。"],
+  ["", "接入潮汐短链", "查看潮汐短链的监控配置。", "已关联 Cloudflare 和 Workers，面板上可以查看请求量、命中率和跳转延迟。"],
+  ["", "整理服务器清单", "目前有哪些服务器？", "除本机外，还有香港的 hk-api-1 和上海的 sh-core-2。"],
+  ["prj_lingxi", "分析画像刷新任务", "画像任务为什么失败？", "上游接口返回 429。任务重试了三次，仍未成功。"],
+  ["prj_lingxi", "查看应用资源", "后端在哪台机器上？", "API 与 worker 部署在 hk-api-1。"],
+];
+const sessions: any[] = samples.map(([projectId,title,question,reply],i) => ({
+  id: "sample-" + i, projectId, title, busy: false, createdAt: iso(850 + i * 13000),
+  items: [
+    {id:"u"+i, role:"user", text:question, at:iso(850+i*13000)},
+    {id:"a"+i, role:"assistant", text:reply, at:iso(849+i*13000)},
+  ],
+}));
+let demoUpgrade=0;
 let pendingAsk: { sid: string; reqId: string } | null = null;
 
 function pushItem(sid: string, item: any) {
   const s = sessions.find((x) => x.id === sid);
   if (!s) return;
+  s.updatedAt = new Date().toISOString();
   const i = s.items.findIndex((x: any) => x.id === item.id);
   if (i >= 0) s.items[i] = item;
   else s.items.push(item);
@@ -361,7 +383,7 @@ async function streamText(sid: string, text: string) {
   for (const ch of text.match(/.{1,6}/gs) ?? []) {
     acc += ch;
     emit("/api/agent/sessions/" + sid + "/stream", { type: "delta", data: { id, text: ch } });
-    await wait(18);
+    await wait(70);
   }
   pushItem(sid, { id, role: "assistant", text: acc, at: new Date().toISOString() });
 }
@@ -369,6 +391,7 @@ async function streamText(sid: string, text: string) {
 async function tool(sid: string, name: string, args: any, result: string, ms = 700) {
   const id = nid();
   pushItem(sid, { id, role: "tool", tool: { callId: id, name, args, status: "running", isError: false }, at: new Date().toISOString() });
+  if(name==="ph_docker_scan") emit("/api/agent/sessions/"+sid+"/stream",{type:"tool_progress",data:{id,text:"正在读取容器运行状态…"}});
   await wait(ms);
   pushItem(sid, { id, role: "tool", tool: { callId: id, name, args, result, status: "done", isError: false }, at: new Date().toISOString() });
 }
@@ -376,6 +399,20 @@ async function tool(sid: string, name: string, args: any, result: string, ms = 7
 async function runDemoAgent(sid: string, text: string) {
   setBusy(sid, true);
   await wait(400);
+  if (/docker|容器|扫描|负载|异常|查询|运行状况|流量|最近失败/i.test(text)) {
+    if (/docker|容器/i.test(text)) {
+      const containers = ["web-api-1","web-mysql-1","worker-1","redis-1","web-proxy-1","old-api-1","metrics-1"].map((name,i)=>({name, image:["app:1.2","mysql:8.4","worker:2","redis:7","nginx:alpine","app:1.1","stats:1"][i], ports:i===0?"0.0.0.0:18080->8000/tcp":"",state:i===5?"exited":"running",status:i===5?"Exited (0)":i===2?"Up 1 day (unhealthy)":"Up 8 days (healthy)"}));
+      await tool(sid,"ph_docker_scan",{server_id:"local"},JSON.stringify({containers},null,2));
+      if(!sessions.find(s=>s.id===sid)?.busy)return;
+      await streamText(sid,"**6 个运行中，1 个已退出。** worker-1 的健康检查失败。\n\n本次仅扫描，未接入项目或创建采集器。");
+    } else {
+      await tool(sid,"ph_overview",{},'{"projects":[{"name":"演示项目","status":"ok"}]}');
+      if(!sessions.find(s=>s.id===sid)?.busy)return;
+      await streamText(sid,"查询完成。当前使用演示数据。");
+    }
+    setBusy(sid,false);
+    return;
+  }
   if (/cloudflare|cf|wrangler|短链/i.test(text) || sessions.find((s) => s.id === sid)?.stage === undefined) {
     await tool(sid, "ph_overview", {}, '{"projects":[{"id":"prj_chaoxi","name":"潮汐短链","status":"ok"}, …]}', 500);
     await tool(sid, "bash", { command: "npm i -g wrangler --registry=https://registry.npmmirror.com" }, "added 1 package in 9s\nwrangler 3.99.0", 1400);
@@ -432,6 +469,12 @@ export async function demoRequest(method: string, path: string, body: any): Prom
   const seg = p.split("/").filter(Boolean); // ["api", ...]
   const mutation = method !== "GET";
 
+  if (p === "/api/update") {
+    if (method==="POST") demoUpgrade=Date.now();
+    const age=Date.now()-demoUpgrade;
+    const phase=!demoUpgrade?"idle":age<1600?"downloading":age<3400?"restarting":"done";
+    return {current:phase==="done"?"demo.2":"demo",latest:"demo.2",available:!demoUpgrade,phase,target:"demo.2",message:phase==="downloading"?"正在下载安装包…":phase==="restarting"?"正在重启服务…":"演示升级已完成"};
+  }
   if (p === "/api/ping") return { app: "pilothouse", version: "demo", name: "demo" };
   if (p === "/api/overview") {
     const open = alerts.filter((a) => a.status === "firing");
@@ -443,7 +486,7 @@ export async function demoRequest(method: string, path: string, body: any): Prom
     return {
       kpi: {
         projects: projects.length,
-        projectStatus: { ok: 2, warn: 1, down: 1 },
+        projectStatus: projects.reduce<Record<string,number>>((out,p) => { const key = status[p.id]; out[key] = (out[key] || 0) + 1; return out; }, {}),
         servers: servers.length,
         serverStatus: { ok: 2, warn: 1 },
         openAlerts: open.length,
@@ -451,12 +494,22 @@ export async function demoRequest(method: string, path: string, body: any): Prom
         tasks24h: t24,
         collectors: { ok: 12, warn: 1, total: 13 },
       },
-      projects: projects.map(summary),
+      projects: projects.map(p => {
+        const row = summary(p);
+        return { ...row, project: { ...row.project, ingestToken: undefined, memory: "", memorySources: [] } };
+      }),
       board: overviewBoard(),
       activity,
       alerts: alerts.filter((a) => a.status !== "resolved"),
       servers: servers.map((s) => ({ id: s.id, name: s.name, status: s.status, host: s.host })),
     };
+  }
+  if (p === "/api/projects" && method === "POST") {
+    const project = { id: "prj_" + nid(), name: body.name, description: body.description, order: projects.length,
+      color: "", memory: "", tags: [], memorySources: [], ingestToken: "ing_demo", createdAt: iso(0), updatedAt: iso(0) };
+    status[project.id] = "unknown";
+    projects.push(project);
+    return project;
   }
   if (p === "/api/projects" && !mutation) return projects.map(summary);
   if (seg[1] === "projects" && seg[2] && !mutation) {
@@ -494,13 +547,13 @@ export async function demoRequest(method: string, path: string, body: any): Prom
       { id: "chn_2", name: "运维飞书群", type: "feishu", config: { webhook: "••••a91c" }, minSeverity: "critical", enabled: true, lastError: "", lastSentAt: iso(31000) },
     ];
   if (p === "/api/settings" && !mutation)
-    return { engine: "auto", modelBaseUrl: "https://api.deepseek.com/v1", hasApiKey: true, model: "deepseek-chat", models: ["deepseek-chat", "deepseek-reasoner"], thinkingLevel: "medium", ompPath: "/root/.bun/bin/omp", defaultInterval: 300, instanceName: "pilothouse-hk", publicUrl: "https://43-154-x-x.sslip.io", approvalMode: "yolo", version: "demo", detectedUrl: "https://43-154-x-x.sslip.io" };
+    return { engine: "auto", modelBaseUrl: "https://api.deepseek.com/v1", hasApiKey: true, model: "deepseek-chat", models: ["deepseek-chat", "deepseek-reasoner"], thinkingLevel: "medium", ompPath: "/root/.bun/bin/omp", defaultInterval: 300, instanceName: "pilothouse-hk", publicUrl: "https://43-154-x-x.sslip.io", approvalMode: "always-ask", updateAPI:1, version: "demo", detectedUrl: "https://43-154-x-x.sslip.io" };
   if (p === "/api/settings/models/discover") return { models: ["deepseek-chat", "deepseek-reasoner"], baseUrl: "" };
   if (p === "/api/agent/status") return { engine: "omp", ompPath: "/root/.bun/bin/omp", ompVersion: "omp 19.7.1", installing: false, log: "", exitErr: "" };
   if (p === "/api/metrics") return range(q.get("project") ?? "", q.get("metric") ?? "", 24);
 
   // agent sessions
-  if (p === "/api/agent/sessions" && method === "GET") return sessions.filter((s) => q.get("all") === "1" || s.projectId === (q.get("project") ?? "")).map((s) => ({ id: s.id, projectId: s.projectId, title: s.title, createdAt: s.createdAt, updatedAt: s.createdAt, items: s.items.length }));
+  if (p === "/api/agent/sessions" && method === "GET") return sessions.filter((s) => q.get("all") === "1" || s.projectId === (q.get("project") ?? "")).map((s) => ({ id: s.id, projectId: s.projectId, title: s.title, createdAt: s.createdAt, updatedAt: s.updatedAt || s.createdAt, items: s.items.length }));
   if (p === "/api/agent/sessions" && method === "POST") {
     const s = { id: "ses_demo_" + (sessions.length + 1), projectId: body?.projectId ?? "", title: "", items: [] as any[], createdAt: new Date().toISOString(), busy: false, stage: undefined as any };
     sessions.push(s);

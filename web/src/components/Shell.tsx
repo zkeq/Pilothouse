@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useMatch } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Gauge, Server, Siren, Bot, Settings as SettingsIcon, MessageSquareText } from "lucide-react";
+import { Gauge, Server, Bell, Settings, Sparkles, FolderKanban, RefreshCw, ChevronDown } from "lucide-react";
+import { ThemeSwitch } from "./ThemeSwitch";
+import { ProjectActions } from "../pages/Projects";
 import { subscribe } from "../lib/api";
 import { activeConnection } from "../lib/conn";
 import { useOverview, useProject } from "../lib/queries";
 import { AgentChat } from "./AgentChat";
-import { Logo, toast } from "./ui";
+import { Lamp, Logo, toast } from "./ui";
 
 /** Listens to the global event stream and refreshes cached queries. */
 function useLiveUpdates(setLive: (v: boolean) => void) {
@@ -55,9 +57,9 @@ export function Shell() {
   const [live, setLive] = useState(false);
   const [dock, setDock] = useState(false);
   useLiveUpdates(setLive);
-  const { data } = useOverview();
+  const { data, isFetching } = useOverview();
   const loc = useLocation();
-  const pm = useMatch("/projects/:id");
+  const pm = useMatch("/projects/:id/*");
   const projectId = pm?.params.id;
   const { data: project } = useProject(projectId);
   const alerts = data?.kpi.openAlerts ?? 0;
@@ -65,69 +67,60 @@ export function Shell() {
 
   useEffect(() => setDock(false), [loc.pathname]);
 
-  const nav = [
-    { to: "/", label: "总控台", icon: Gauge, end: true },
-    { to: "/servers", label: "服务器", icon: Server },
-    { to: "/alerts", label: "告警", icon: Siren, badge: alerts },
-    { to: "/agent", label: "Agent", icon: Bot },
-    { to: "/settings", label: "设置", icon: SettingsIcon },
-  ];
+  const qc = useQueryClient();
 
+  const nav = [
+    { to: "/", label: "总控台", icon: Gauge },
+    { to: "/projects", label: "项目", icon: FolderKanban },
+    { to: "/servers", label: "服务器", icon: Server },
+    { to: "/alerts", label: "告警", icon: Bell, badge: alerts },
+    { to: "/agent", label: "Agent", icon: Sparkles },
+    { to: "/settings", label: "设置", icon: Settings },
+  ];
+  const home = loc.pathname === "/";
+  const demo = conn?.kind === "demo";
+  const inChat = loc.pathname.endsWith("/agent");
+  const links = nav.map(n => (
+    <NavLink key={n.to} to={n.to} title={n.label} className="nav-link">
+      <n.icon size={21} strokeWidth={1.8} /><span>{n.label}</span>
+      {!!n.badge && <span className="badge">{n.badge}</span>}
+    </NavLink>
+  ));
   return (
     <div className="shell">
       <nav className="rail" aria-label="主导航">
-        <NavLink to="/" className="rail-logo" aria-label="Pilothouse">
-          <Logo size={40} />
-        </NavLink>
-        {nav.map((n) => (
-          <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive ? "active" : "")}>
-            <n.icon size={19} strokeWidth={1.8} />
-            {n.label}
-            {!!n.badge && <span className="badge">{n.badge}</span>}
-          </NavLink>
-        ))}
-        <div className="rail-spacer" />
-        <div title={live ? "实时连接正常" : "实时连接已断开，正在重连"} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-          <span className={live ? "live-dot" : "live-dot off"} />
-          <span className="muted mono" style={{ fontSize: 9.5, maxWidth: 64, textAlign: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {conn?.kind === "demo" ? "DEMO" : conn?.name || "server"}
-          </span>
-        </div>
+        <NavLink to="/" className="rail-logo" title="Pilothouse"><Logo size={42} /></NavLink>
+        {links.slice(0,-1)}
+        <div className="rail-bottom">{links[links.length - 1]}</div>
       </nav>
-      <main className="main">
-        {conn?.kind === "demo" && (
-          <div className="notice" style={{ marginBottom: 16, justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}>
-            <span>你正在查看演示数据，所有操作都不会被保存。部署好服务端后，在「设置 → 连接」中填入地址和密钥即可连接你自己的环境。</span>
-            <NavLink to="/connect" className="btn sm">
-              连接服务器
-            </NavLink>
-          </div>
-        )}
-        <Outlet />
-      </main>
-      <nav className="tabbar" aria-label="主导航">
-        {nav.map((n) => (
-          <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive ? "active" : "")}>
-            <n.icon size={20} strokeWidth={1.8} />
-            {n.label}
-            {!!n.badge && <span className="badge">{n.badge}</span>}
+      <div className="workspace-main">
+        <header className="topbar">
+          <NavLink to="/" aria-label="Pilothouse" className="mobile-brand"><Logo size={35} /></NavLink>
+          <NavLink to="/" className="brand-name">Pilothouse</NavLink>
+          <NavLink to="/connect" className="env-link" title={demo ? "演示数据不保存，点击切换连接" : conn?.url}>
+            <Lamp status={demo || live ? "ok" : "warn"}/>
+            <strong className="mobile-title">Pilothouse</strong>
+            <span>{demo ? "演示模式" : live ? conn?.name || "已连接" : "正在重连"}</span>
+            <ChevronDown size={13}/>
           </NavLink>
-        ))}
-      </nav>
-      {loc.pathname !== "/agent" && !loc.pathname.endsWith("/agent") && (
-        <button className="dock-btn" onClick={() => setDock(true)} aria-label="打开 Agent">
-          <MessageSquareText size={18} />
-          {project ? `问 ${project.summary.project.name}` : "Agent"}
-        </button>
-      )}
-      {dock && (
-        <>
-          <div className="overlay" style={{ background: "rgba(10,9,6,.4)", zIndex: 65 }} onClick={() => setDock(false)} />
-          <aside className="drawer" aria-label="Agent">
-            <AgentChat key={projectId ?? "global"} projectId={projectId ?? ""} projectName={project?.summary.project.name} onClose={() => setDock(false)} />
-          </aside>
-        </>
-      )}
+          <div className="grow" />
+          <button className="btn icon hide-sm" aria-label="刷新数据" title="刷新数据" onClick={() => qc.invalidateQueries()}>
+            <RefreshCw size={16} className={isFetching ? "spin" : ""} />
+          </button>
+          <ThemeSwitch />
+          <NavLink to="/settings" aria-label="设置" className="btn icon mobile-settings"><Settings size={18} /></NavLink>
+          {!inChat && <button className="btn agent-open" onClick={() => setDock(true)} aria-label={project ? "快速提问" : "打开 Agent"}><Sparkles size={15} />{project ? "快速提问" : "Agent"}</button>}
+          {home && <ProjectActions compact />}
+        </header>
+        <main className="main"><Outlet /></main>
+      </div>
+      <nav className="tabbar" aria-label="主导航">{links.slice(0,-1)}</nav>
+      {dock && <>
+        <div className="overlay" style={{ zIndex: 65 }} onClick={() => setDock(false)} />
+        <aside className="drawer" aria-label="Agent">
+          <AgentChat key={projectId ?? "global"} projectId={projectId ?? ""} projectName={project?.summary.project.name} onClose={() => setDock(false)} />
+        </aside>
+      </>}
     </div>
   );
 }

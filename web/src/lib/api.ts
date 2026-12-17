@@ -26,13 +26,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch (e) {
-    const mixed = location.protocol === "https:" && c.url.startsWith("http:");
-    throw new ApiError(
-      mixed
-        ? "浏览器阻止了从 HTTPS 页面访问 http:// 服务器。请直接打开服务器地址使用内置网页端，或为服务端启用 HTTPS（pilothouse setup --sslip）。"
-        : "无法连接服务器：" + (e as Error).message,
-      0,
-    );
+    throw new ApiError("无法连接服务器：" + (e as Error).message, 0);
   }
   const text = await res.text();
   let data: any = null;
@@ -54,15 +48,12 @@ export const del = <T = any>(p: string) => api<T>("DELETE", p);
 export async function probe(url: string, token: string): Promise<{ name: string; version: string }> {
   let ping: Response;
   try {
-    ping = await fetch(url + "/api/ping");
-  } catch (e) {
-    const mixed = location.protocol === "https:" && url.startsWith("http:");
-    throw new Error(
-      mixed
-        ? "当前页面是 HTTPS，浏览器不允许连接 http:// 地址。可直接在浏览器打开该地址使用内置网页端，或用 --sslip 为服务端启用 HTTPS。"
-        : "连接失败：" + (e as Error).message + "。请检查地址、端口与安全组。",
-    );
+    ping = await fetch(url + "/api/ping", { cache: "no-store" });
+  } catch {
+    // Only a failed anonymous reachability check can trigger a switch to the embedded UI.
+    throw new ApiError("无法连接服务器，请检查地址、端口与网络。", 0);
   }
+  if (!ping.ok) throw new ApiError("服务端返回 HTTP " + ping.status, ping.status);
   const info = await ping.json().catch(() => null);
   if (!info || info.app !== "pilothouse") throw new Error("该地址不是 Pilothouse 服务端");
   const r = await fetch(url + "/api/settings", { headers: { Authorization: "Bearer " + token } });
@@ -99,7 +90,7 @@ export function subscribe(path: string, onEvent: (e: StreamEvent) => void, onSta
         for (;;) {
           const { value, done } = await reader.read();
           if (done) break;
-          buf += dec.decode(value, { stream: true });
+          buf = (buf + dec.decode(value, { stream: true })).replace(/\r\n/g, "\n");
           let idx: number;
           while ((idx = buf.indexOf("\n\n")) >= 0) {
             const chunk = buf.slice(0, idx);

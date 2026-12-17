@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Pilothouse installer
-#   curl -fsSL https://server-management-cli.netlify.app/install.sh | sudo bash -s -- [--sslip] [--domain ops.example.com] [--mirror] [--listen :8848]
+#   curl -fsSL https://server-management-cli.netlify.app/install.sh | sudo bash -s -- [--sslip] [--domain ops.example.com] [--mirror] [--listen :7241]
+# Without --listen or automatic ACME, setup picks an available port in 6000-7999.
 # Downloads the pilothouse binary, installs oh-my-pi, registers a systemd
 # service and prints the connection code for the web / mobile client.
 set -euo pipefail

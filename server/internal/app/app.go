@@ -9,6 +9,7 @@ import (
 
 // App wires all subsystems together.
 type App struct {
+	updater   updater
 	Store     *Store
 	SSH       *SSHPool
 	Scheduler *Scheduler

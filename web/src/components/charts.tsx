@@ -72,7 +72,7 @@ export function TimeChart({
   kind = "area",
   unit = "",
   decimals,
-  height = 190,
+  height: preferredHeight = 190,
   from,
   to,
 }: {
@@ -85,6 +85,7 @@ export function TimeChart({
   to?: number;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
+  const height = width < 480 ? Math.min(148, preferredHeight) : preferredHeight;
   const [hover, setHover] = useState<number | null>(null);
   const gid = useId().replace(/:/g, "");
   const live = series.filter((s) => s.points && s.points.length > 0);
@@ -97,11 +98,11 @@ export function TimeChart({
     const t1 = Math.max(to ?? 0, ...all.map((p) => p.t));
     const vmax = Math.max(...all.map((p) => p.v));
     const vmin = Math.min(0, ...all.map((p) => p.v));
-    const ticks = niceTicks(vmin, vmax * 1.05 || 1, 4);
+    const ticks = niceTicks(vmin, vmax * 1.02 || 1, width < 480 ? 3 : 5);
     const yMin = ticks[0];
     const yMax = ticks[ticks.length - 1];
-    const padL = 44;
-    const padR = 8;
+    const padL = width < 400 ? 38 : 45;
+    const padR = 9;
     const padT = 8;
     const padB = 22;
     const iw = width - padL - padR;
@@ -115,6 +116,7 @@ export function TimeChart({
   const span = geo ? geo.t1 - geo.t0 : 0;
   const tfmt = span > 86400 * 1.5 ? dayClock : clock;
 
+  const tickFractions = width < 360 || (width < 580 && tfmt === dayClock) ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1];
   const onMove = (e: RPointerEvent) => {
     if (!geo || !live.length) return;
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -132,6 +134,13 @@ export function TimeChart({
     setHover(best);
   };
 
+  useEffect(() => setHover(null), [width, from, to]);
+  useEffect(() => {
+    if (hover === null) return;
+    const dismiss = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setHover(null); };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [hover === null]);
   const hoverT = hover !== null && live[0] ? live[0].points[hover]?.t : undefined;
   const nearest = (pts: Point[], t: number) => {
     let best = pts[0];
@@ -140,7 +149,7 @@ export function TimeChart({
   };
 
   return (
-    <div className="chart-wrap" ref={ref} style={{ height: height + (live.length > 1 ? 24 : 0) }}>
+    <div className="chart-wrap" ref={ref} onBlur={() => setHover(null)} tabIndex={-1} style={{ height: height + (live.length > 1 ? 24 : 0) }}>
       {live.length > 1 && (
         <div className="legend">
           {live.map((s, i) => (
@@ -156,11 +165,11 @@ export function TimeChart({
           {width < 40 ? "" : "暂无数据 · 等待首次采集"}
         </div>
       ) : (
-        <svg width={width} height={height} onPointerMove={onMove} onPointerLeave={() => setHover(null)} style={{ display: "block", touchAction: "pan-y" }}>
+        <svg width={width} height={height} onPointerDown={onMove} onPointerMove={onMove} onPointerCancel={() => setHover(null)} onPointerLeave={e => { if (e.pointerType === "mouse") setHover(null); }} style={{ display: "block", touchAction: "pan-y" }}>
           <defs>
             {live.map((_, i) => (
               <linearGradient key={i} id={`${gid}-${i}`} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={SERIES[i]} stopOpacity={live.length > 1 ? 0.14 : 0.26} />
+                <stop offset="0%" stopColor={SERIES[i]} stopOpacity={live.length > 1 ? 0.2 : 0.26} />
                 <stop offset="100%" stopColor={SERIES[i]} stopOpacity="0" />
               </linearGradient>
             ))}
@@ -173,10 +182,10 @@ export function TimeChart({
               </text>
             </g>
           ))}
-          {[0, 0.25, 0.5, 0.75, 1].map((f, i) => {
+          {tickFractions.map((f, i) => {
             const t = geo.t0 + (geo.t1 - geo.t0) * f;
             return (
-              <text key={i} x={geo.x(t)} y={height - 5} textAnchor={i === 0 ? "start" : i === 4 ? "end" : "middle"} fontSize="10.5" fill="var(--muted)" fontFamily="var(--font-mono)">
+              <text key={i} x={geo.x(t)} y={height - 5} textAnchor={i === 0 ? "start" : f === 1 ? "end" : "middle"} fontSize="10.5" fill="var(--muted)" fontFamily="var(--font-mono)">
                 {tfmt(t)}
               </text>
             );
@@ -191,12 +200,19 @@ export function TimeChart({
                 });
               })()
             : live.map((s, i) => {
-                const d = s.points.map((p, j) => `${j ? "L" : "M"}${geo.x(p.t).toFixed(1)},${geo.y(p.v).toFixed(1)}`).join("");
+                const d = s.points.map((p,j) => {
+                  const x = geo.x(p.t), y = geo.y(p.v);
+                  if (j === 0) return "M" + x + "," + y;
+                  const prev = s.points[j - 1], dx = (x - geo.x(prev.t)) / 3;
+                  // Bounded control points keep the curve inside each sample interval.
+                  return "C" + (x-2*dx) + "," + geo.y(prev.v) + " " + (x-dx) + "," + y + " " + x + "," + y;
+                }).join("");
                 const last = s.points[s.points.length - 1];
                 return (
                   <g key={s.label}>
                     {effectiveKind === "area" && <path d={`${d}L${geo.x(last.t)},${geo.y(geo.yMin)}L${geo.x(s.points[0].t)},${geo.y(geo.yMin)}Z`} fill={`url(#${gid}-${i})`} />}
                     <path d={d} fill="none" stroke={SERIES[i % SERIES.length]} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+                    {hoverT === undefined && <circle cx={geo.x(last.t)} cy={geo.y(last.v)} r={3.7} fill={SERIES[i % SERIES.length]} stroke="var(--panel)" strokeWidth={1.5} />}
                   </g>
                 );
               })}
@@ -213,7 +229,7 @@ export function TimeChart({
         </svg>
       )}
       {geo && hoverT !== undefined && (
-        <div className="chart-tip" style={{ left: Math.min(Math.max(geo.x(hoverT), 70), width - 70), top: live.length > 1 ? 28 : 4 }}>
+        <div className="chart-tip" style={{ left: Math.min(Math.max(geo.x(hoverT), Math.min(width / 2, 110)), Math.max(width / 2, width - 110)), top: live.length > 1 ? 28 : 4 }}>
           <div className="muted mono" style={{ fontSize: 11, marginBottom: 4 }}>
             {dayClock(hoverT)}
           </div>

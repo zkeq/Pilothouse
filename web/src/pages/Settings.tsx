@@ -1,3 +1,4 @@
+import { ServerUpdate } from "../components/ServerUpdate";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -161,24 +162,30 @@ function ModelSection() {
 
 function EngineSection() {
   const { data: s } = useSettings();
-  const [polling, setPolling] = useState(false);
-  const { data: st, refetch } = useAgentStatus(polling);
+  const [starting, setStarting] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const { data: st, refetch } = useAgentStatus(waiting);
   const inv = useInvalidate();
   const [mirror, setMirror] = useState(true);
   useEffect(() => {
-    if (st && !st.installing && polling) {
-      setPolling(false);
-      if (st.exitErr) toast("安装失败：" + st.exitErr, "error");
+    if (!st || starting) return;
+    if (st.installing) setWaiting(true);
+    else if (waiting) {
+      setWaiting(false);
+      if (st.exitErr || st.probeError) toast("安装失败：" + (st.probeError || st.exitErr), "error");
       else if (st.ompPath) toast("oh-my-pi 已安装");
     }
-  }, [st, polling]);
+  }, [st, waiting, starting]);
   const install = async () => {
+    setStarting(true);
     try {
       await post("/api/agent/install", { mirror });
-      setPolling(true);
-      refetch();
+      await refetch({ throwOnError: true });
+      setWaiting(true);
     } catch (e) {
       toast((e as Error).message, "error");
+    } finally {
+      setStarting(false);
     }
   };
   const upd = async (body: any) => {
@@ -189,7 +196,7 @@ function EngineSection() {
   return (
     <div className="stack">
       <div className="row wrap" style={{ gap: 10 }}>
-        <span className={cx("pill", st.ompPath ? "ok" : "warn")}>{st.ompPath ? "oh-my-pi 已安装" : "oh-my-pi 未安装"}</span>
+        <span className={cx("pill", st.ompPath && !st.probeError ? "ok" : "warn")}>{st.probeError ? "oh-my-pi 启动失败" : st.ompPath ? "oh-my-pi 已安装" : "oh-my-pi 未安装"}</span>
         <span className="pill accent">当前引擎：{st.engine === "omp" ? "oh-my-pi" : "内置"}</span>
         {st.ompVersion && <span className="chip mono">{st.ompVersion}</span>}
         {st.ompPath && <span className="muted mono" style={{ fontSize: 11.5 }}>{st.ompPath}</span>}
@@ -202,22 +209,26 @@ function EngineSection() {
             <option value="builtin">内置引擎</option>
           </select>
         </Field>
-        <Field label="命令审批" hint="yolo：Agent 直接执行；其他模式会在对话中弹出确认">
-          <select className="select" value={s.approvalMode} onChange={(e) => upd({ approvalMode: e.target.value })}>
-            <option value="yolo">自动执行（推荐运维场景）</option>
+        <Field label="命令审批" hint="默认在会话中确认命令和写入操作。内置引擎的任意 Shell 命令均按可写操作处理。">
+          <select className="select" value={s.approvalMode} onChange={(e) => {
+              const approvalMode = e.target.value;
+              if (approvalMode !== "yolo" || confirm("允许 Agent 在本机和已连接的服务器上自动执行命令及修改配置？")) upd({ approvalMode });
+            }}>
+            <option value="yolo">自动执行（高风险）</option>
             <option value="write">修改类操作需确认</option>
-            <option value="always-ask">每条命令都确认</option>
+            <option value="always-ask">每条命令都确认（推荐）</option>
           </select>
         </Field>
       </div>
       <div className="row wrap">
-        <button className="btn" onClick={install} disabled={st.installing}>
-          {st.installing ? <Loader2 size={14} className="spin" /> : <Download size={14} />} {st.ompPath ? "更新 oh-my-pi" : "安装 oh-my-pi"}
+        <button className="btn" onClick={install} disabled={starting || st.installing}>
+          {starting || st.installing ? <Loader2 size={14} className="spin" /> : <Download size={14} />} {st.ompPath ? "更新 oh-my-pi" : "安装 oh-my-pi"}
         </button>
         <label className="row" style={{ gap: 8, fontSize: 13 }}>
           <Toggle on={mirror} onChange={setMirror} label="国内镜像" /> 使用国内镜像
         </label>
       </div>
+      {!st.installing && st.probeError && <div className="notice error">{st.probeError}</div>}
       {(st.installing || st.log) && <div className="code-block" style={{ maxHeight: 220, fontSize: 11 }}>{st.log || "启动中…"}</div>}
     </div>
   );
@@ -459,6 +470,9 @@ export default function SettingsPage() {
           <h1>设置</h1>
         </div>
       </div>
+      <Section icon={<Download size={18} />} title="服务端升级" desc="打开设置时自动检查新版本">
+        <ServerUpdate />
+      </Section>
       <Section icon={<Cpu size={18} />} title="模型" desc="填写自己的 Base URL 和 Key，自动获取可用模型；推荐国内低延迟模型">
         <ModelSection />
       </Section>

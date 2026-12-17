@@ -3,7 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#12110d" />
+    <meta name="theme-color" content="#f9f9fa" />
+    <script>
+      if (localStorage.getItem("ph.theme") === "dark") {
+        document.documentElement.dataset.theme = "dark";
+        document.querySelector('meta[name="theme-color"]').content = "#0a0a0a";
+      }
+    </script>
     <title>Pilothouse · AI 运维驾驶舱</title>
     <meta name="description" content="开源、可自部署的 AI 运维与项目监控面板：把分散在各云厂商的前端、后端、服务器与业务任务关联成项目，由 Agent 对话接入、持续采集、异常推送。" />
     <meta property="og:title" content="Pilothouse · AI 运维驾驶舱" />

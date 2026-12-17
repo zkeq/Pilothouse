@@ -6,6 +6,7 @@ export function Markdown({ text }: { text: string }) {
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
       components={{
+        table: ({ children }) => <div className="answer-table" tabIndex={0}><table>{children}</table></div>,
         a: ({ href, children }) => (
           <a href={href} target="_blank" rel="noreferrer">
             {children}

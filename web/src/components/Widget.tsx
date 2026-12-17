@@ -273,7 +273,7 @@ export function WidgetCard({ w, onPin, onDelete, onResize }: { w: Widget; onPin?
 }
 
 /** Compact rendering of a pinned widget inside a home-page project lane. */
-export function MiniMetric({ w, to }: { w: Widget; to: string }) {
+export function MiniMetric({ w, to, color }: { w: Widget; to: string; color?: string }) {
   const c = w.config ?? {};
   const d = w.data ?? {};
   let value: ReactNode = "—";
@@ -346,7 +346,7 @@ export function MiniMetric({ w, to }: { w: Widget; to: string }) {
     <Link to={to} className="mini">
       <div className="mini-label">{w.title}</div>
       <div className="mini-value">{value}</div>
-      {spark && spark.length > 1 ? <Sparkline points={spark} height={22} /> : foot}
+      {spark && spark.length > 1 ? <Sparkline points={spark} height={29} color={color} /> : foot}
       {spark && spark.length > 1 && foot}
     </Link>
   );

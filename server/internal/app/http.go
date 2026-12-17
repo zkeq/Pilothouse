@@ -375,7 +375,7 @@ func (a *App) Handler() http.Handler {
 		if in.Interval > 0 {
 			args["interval_sec"] = float64(in.Interval)
 		}
-		out, err := a.Agents.upsertCollector(r.Context(), args)
+		out, err := a.Agents.upsertCollector(r.Context(), nil, args)
 		if err != nil {
 			return nil, badRequest(err.Error())
 		}
@@ -662,6 +662,8 @@ func (a *App) Handler() http.Handler {
 	})
 
 	// settings
+	api("GET /api/update", a.update)
+	api("POST /api/update", a.update)
 	api("GET /api/settings", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return a.publicSettings(), nil
 	})
@@ -670,12 +672,16 @@ func (a *App) Handler() http.Handler {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		restart := false
+		if aHas(in, "approvalMode") && !validApproval(aStr(in, "approvalMode")) {
+			return nil, badRequest("不支持的命令审批模式")
+		}
+		restart, approvalChanged := false, false
 		_ = a.Store.Write(func(st *State) error {
 			s := &st.Settings
 			for k, ptr := range map[string]*string{"engine": &s.Engine, "modelBaseUrl": &s.ModelBaseURL, "model": &s.Model, "thinkingLevel": &s.ThinkingLevel, "ompPath": &s.OmpPath, "instanceName": &s.InstanceName, "publicUrl": &s.PublicURL, "approvalMode": &s.ApprovalMode} {
 				if aHas(in, k) {
 					if *ptr != aStr(in, k) {
+						approvalChanged = approvalChanged || k == "approvalMode"
 						restart = restart || k != "instanceName" && k != "publicUrl"
 					}
 					*ptr = aStr(in, k)
@@ -694,7 +700,7 @@ func (a *App) Handler() http.Handler {
 			return nil
 		})
 		if restart {
-			a.Agents.RestartAll()
+			a.Agents.RestartAll(approvalChanged)
 		}
 		a.Store.Changed("settings", "")
 		return a.publicSettings(), nil
@@ -729,16 +735,22 @@ func (a *App) Handler() http.Handler {
 	// agent
 	api("GET /api/agent/status", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		bin := a.Agents.FindOmp()
-		ver := ""
+		ver, probeErr := "", ""
 		if bin != "" {
 			ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
-			out, _ := exec.CommandContext(ctx, bin, "--version").CombinedOutput()
+			cmd := exec.CommandContext(ctx, bin, "--version")
+			cmd.Env = agentEnv()
+			out, err := cmd.CombinedOutput()
 			cancel()
-			ver = strings.TrimSpace(truncate(string(out), 120))
+			if err != nil {
+				probeErr = fmt.Sprintf("oh-my-pi 启动失败：%v %s", err, truncate(strings.TrimSpace(string(out)), 300))
+			} else {
+				ver = strings.TrimSpace(truncate(string(out), 120))
+			}
 		}
 		installer.Lock()
 		defer installer.Unlock()
-		return map[string]any{"engine": a.Agents.resolveEngine(), "ompPath": bin, "ompVersion": ver, "installing": installer.running, "log": installer.log.String(), "exitErr": installer.err}, nil
+		return map[string]any{"engine": a.Agents.resolveEngine(), "ompPath": bin, "ompVersion": ver, "probeError": probeErr, "installing": installer.running, "log": installer.log.String(), "exitErr": installer.err}, nil
 	})
 	api("POST /api/agent/install", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct {
@@ -793,7 +805,7 @@ func (a *App) Handler() http.Handler {
 		if out.Items == nil {
 			out.Items = []ChatItem{}
 		}
-		return map[string]any{"session": out, "busy": a.Agents.IsBusy(out.ID)}, nil
+		return map[string]any{"session": out, "busy": a.Agents.liveSnapshot(out)}, nil
 	})
 	api("DELETE /api/agent/sessions/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		id := r.PathValue("id")
@@ -1006,7 +1018,7 @@ func (a *App) publicSettings() map[string]any {
 	return map[string]any{
 		"engine": s.Engine, "modelBaseUrl": s.ModelBaseURL, "hasApiKey": s.ModelAPIKey != "", "model": s.Model, "models": nonNil(s.Models),
 		"thinkingLevel": s.ThinkingLevel, "ompPath": s.OmpPath, "defaultInterval": s.DefaultInterval, "instanceName": s.InstanceName,
-		"publicUrl": s.PublicURL, "approvalMode": orDefault(s.ApprovalMode, "yolo"), "version": a.Version, "detectedUrl": a.PublicURL(),
+		"publicUrl": s.PublicURL, "approvalMode": approvalMode(s.ApprovalMode), "updateAPI": 1, "version": a.Version, "detectedUrl": a.PublicURL(),
 	}
 }
 
@@ -1076,7 +1088,7 @@ func (a *App) handleStream(topic string) handlerFunc {
 			return nil, errors.New("streaming unsupported")
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Cache-Control", "no-cache, no-transform")
 		w.Header().Set("Connection", "keep-alive")
 		w.Header().Set("X-Accel-Buffering", "no")
 		w.WriteHeader(200)
@@ -1117,6 +1129,10 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) (any, error
 		tasks := map[string]int{}
 		for _, p := range st.Projects {
 			s := summarize(st, p)
+			project := *s.Project
+			// Only the project detail page needs the runbook and ingest credentials.
+			project.IngestToken, project.Memory, project.MemorySources = "", "", nil
+			s.Project = &project
 			counts[s.Status]++
 			for k, v := range s.Tasks24h {
 				tasks[k] += v

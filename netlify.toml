@@ -9,6 +9,18 @@
   NODE_VERSION = "22"
 
 [[headers]]
+  for = "/install-agent.sh"
+  [headers.values]
+    Content-Type = "text/x-shellscript; charset=utf-8"
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/upgrade.sh"
+  [headers.values]
+    Content-Type = "text/x-shellscript; charset=utf-8"
+    Cache-Control = "no-cache"
+
+[[headers]]
   for = "/install.sh"
   [headers.values]
     Content-Type = "text/x-shellscript; charset=utf-8"
@@ -18,7 +30,7 @@
   for = "/releases/*"
   [headers.values]
     Content-Type = "application/octet-stream"
-    Cache-Control = "public, max-age=300"
+    Cache-Control = "no-cache"
 
 [[redirects]]
   from = "/*"

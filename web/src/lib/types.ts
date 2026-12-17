@@ -214,6 +214,7 @@ export interface Settings {
   defaultInterval: number;
   instanceName: string;
   publicUrl: string;
+  updateAPI?: number;
   approvalMode: string;
   version: string;
   detectedUrl: string;
@@ -227,6 +228,7 @@ export interface AskQuestion {
 }
 
 export interface ChatItem {
+  streaming?: boolean;
   id: string;
   role: "user" | "assistant" | "thinking" | "tool" | "ask" | "link" | "notice" | "form";
   text?: string;
@@ -258,6 +260,7 @@ export interface AgentStatus {
   engine: string;
   ompPath: string;
   ompVersion: string;
+  probeError?: string;
   installing: boolean;
   log: string;
   exitErr: string;

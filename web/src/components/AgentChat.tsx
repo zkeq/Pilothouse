@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUp,
   Square,
   Plus,
-  ChevronDown,
+  MessageSquare,
+  Search,
   Loader2,
   Check,
   X,
@@ -14,7 +15,7 @@ import {
   Copy,
   Info,
   AlertTriangle,
-  Wrench,
+  ArrowDown, Container, RotateCw, CornerUpLeft,
   Sparkles,
   History,
   Brain,
@@ -26,76 +27,10 @@ import { cx, relTime } from "../lib/format";
 import { Markdown } from "./Markdown";
 import { toast } from "./ui";
 
-const TOOL_LABEL: Record<string, string> = {
-  bash: "执行命令",
-  read: "读取文件",
-  write: "写入文件",
-  edit: "编辑文件",
-  grep: "搜索内容",
-  find: "查找文件",
-  ls: "列目录",
-  web_search: "联网搜索",
-  fetch: "抓取网页",
-  task: "子任务",
-  todo_write: "更新待办",
-  ph_overview: "查看面板状态",
-  ph_upsert_project: "创建/更新项目",
-  ph_upsert_resource: "关联资源",
-  ph_server_exec: "在服务器执行",
-  ph_server_discover: "探查服务器",
-  ph_upsert_collector: "配置采集器",
-  ph_run_collector: "立即采集",
-  ph_upsert_widget: "配置面板组件",
-  ph_query_metrics: "查询指标",
-  ph_push_metrics: "写入指标",
-  ph_upsert_alert_rule: "配置告警规则",
-  ph_memory: "项目记忆",
-  ph_tasks: "查看业务任务",
-  ph_upsert_action: "定义运维动作",
-  ph_run_action: "执行运维动作",
-  ph_notify: "推送通知",
-  ph_delete: "删除对象",
-};
-
-function argSummary(name: string, args: any): string {
-  if (!args || typeof args !== "object") return "";
-  if (args.command) return String(args.command);
-  if (name === "ph_upsert_widget") return `${args.title ?? ""} · ${args.type ?? ""}`;
-  if (name === "ph_upsert_collector") return `${args.name ?? ""} · ${args.type ?? ""} · 每 ${args.interval_sec ?? 300}s`;
-  if (name === "ph_upsert_resource") return `${args.kind ?? ""} · ${args.name ?? ""}`;
-  if (name === "ph_upsert_project") return args.name ?? "";
-  if (args.path) return String(args.path);
-  if (args.pattern) return String(args.pattern);
-  if (args.url) return String(args.url);
-  const s = JSON.stringify(args);
-  return s === "{}" ? "" : s.slice(0, 140);
-}
-
-function ToolCard({ item }: { item: ChatItem }) {
-  const t = item.tool!;
-  const summary = argSummary(t.name, t.args);
-  const isCmd = t.name === "bash" || t.name === "ph_server_exec";
-  return (
-    <details className="tool-card">
-      <summary>
-        {t.status === "running" ? (
-          <Loader2 size={13} className="spin" color="var(--accent)" />
-        ) : t.status === "error" ? (
-          <X size={13} color="var(--down)" />
-        ) : (
-          <Check size={13} color="var(--ok)" />
-        )}
-        {isCmd ? <Terminal size={13} /> : <Wrench size={13} />}
-        <span style={{ color: "var(--text)" }}>{TOOL_LABEL[t.name] ?? t.name}</span>
-        <span className="mono muted" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, flex: 1, fontSize: 11.5 }}>
-          {summary}
-        </span>
-      </summary>
-      {t.args && Object.keys(t.args).length > 0 && <pre>{isCmd ? (t.args.server_id ? `[${t.args.server_id}] ` : "$ ") + t.args.command : JSON.stringify(t.args, null, 2)}</pre>}
-      {t.result && <pre style={t.isError ? { color: "#f4a58f" } : undefined}>{t.result}</pre>}
-    </details>
-  );
-}
+import { AgentSteps, CopyText, copyText, groupSteps } from "./AgentSteps";
+import { useAgentStatus, useSettings } from "../lib/queries";
+import { Link } from "react-router-dom";
+import { activeConnection } from "../lib/conn";
 
 function AskCard({ item, sessionId }: { item: ChatItem; sessionId: string }) {
   const a = item.ask!;
@@ -142,7 +77,7 @@ function AskCard({ item, sessionId }: { item: ChatItem; sessionId: string }) {
         const chosen = sel[q.id] ?? [];
         return (
           <div key={q.id} className="stack" style={{ gap: 8, marginBottom: 10 }}>
-            {q.question && q.question !== a.title && <div className="text2">{q.question}</div>}
+            {q.question && q.question !== a.title && <div className="text2" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{q.question}</div>}
             {!answered &&
               opts.map((o) => {
                 const on = chosen.includes(o.label);
@@ -172,7 +107,7 @@ function AskCard({ item, sessionId }: { item: ChatItem; sessionId: string }) {
                   </button>
                 );
               })}
-            {!answered && (
+            {!answered && a.kind !== "confirm" && (
               <input
                 className="input"
                 placeholder={opts.length ? "或者输入其他答案…" : "输入你的回答…"}
@@ -230,7 +165,7 @@ function LinkCard({ item, sessionId }: { item: ChatItem; sessionId: string }) {
           <span className="mono" style={{ fontSize: 20, letterSpacing: "0.12em", color: "var(--accent-2)" }}>
             {l.userCode}
           </span>
-          <button className="btn ghost sm icon" onClick={() => (navigator.clipboard?.writeText(l.userCode!), toast("已复制"))} aria-label="复制设备码">
+          <button className="btn ghost sm icon" onClick={() => copyText(l.userCode!)} aria-label="复制设备码">
             <Copy size={13} />
           </button>
         </div>
@@ -239,7 +174,7 @@ function LinkCard({ item, sessionId }: { item: ChatItem; sessionId: string }) {
         <a className="btn primary" href={l.url} target="_blank" rel="noreferrer">
           <ExternalLink size={14} /> 打开授权页面
         </a>
-        <button className="btn sm" onClick={() => (navigator.clipboard?.writeText(l.url), toast("链接已复制"))}>
+        <button className="btn sm" onClick={() => copyText(l.url)}>
           <Copy size={13} /> 复制链接
         </button>
       </div>
@@ -342,26 +277,26 @@ function Thinking({ text }: { text: string }) {
   );
 }
 
-function Item({ item, sessionId }: { item: ChatItem; sessionId: string }) {
+const Item = memo(function Item({ item, sessionId, reuse, busy }: { item: ChatItem; sessionId: string; reuse: (msg:string)=>void; busy: boolean }) {
   switch (item.role) {
     case "user":
-      return <div className="msg-user">{item.text}</div>;
+      return <div className="user-turn"><div className="msg-user">{item.text}</div><div className="turn-actions"><button className="mini-action" aria-label="重新编辑" title="重新编辑" onClick={()=>reuse(item.text || "")}><CornerUpLeft size={14}/></button></div></div>;
     case "assistant":
       return (
-        <div className="msg-assistant">
+        <div className={cx("msg-assistant",item.streaming && busy && "streaming")}>
           <Markdown text={item.text ?? ""} />
+          {item.text && !item.streaming && <div className="turn-actions"><CopyText value={item.text} label="复制回复"/><time>{new Date(item.at).toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit"})}</time></div>}
         </div>
       );
     case "thinking":
       return item.text ? <Thinking text={item.text} /> : null;
-    case "tool":
-      return item.tool ? <ToolCard item={item} /> : null;
+    case "tool": return null;
     case "ask":
-      return item.ask ? <AskCard item={item} sessionId={sessionId} /> : null;
+      return item.ask && !busy && !item.ask.answered ? <small className="muted">确认请求已过期，未执行</small> : item.ask ? <AskCard item={item} sessionId={sessionId} /> : null;
     case "link":
       return item.link ? <LinkCard item={item} sessionId={sessionId} /> : null;
     case "form":
-      return item.form ? <FormCard item={item} sessionId={sessionId} /> : null;
+      return item.form && !busy && !item.form.submitted ? <small className="muted">表单已过期</small> : item.form ? <FormCard item={item} sessionId={sessionId} /> : null;
     case "notice":
       return (
         <div className={cx("notice", item.level)}>
@@ -371,25 +306,23 @@ function Item({ item, sessionId }: { item: ChatItem; sessionId: string }) {
       );
   }
   return null;
-}
+});
 
-const GLOBAL_SUGGEST = [
-  "我有一台服务器要接入，帮我看看上面跑了哪些 Docker 容器",
-  "安装 Cloudflare CLI 并授权，把我的站点 24 小时请求量加到首页",
-  "接入腾讯云 EdgeOne，统计某个站点的访问人数和流量",
-  "新建项目：前端在 EdgeOne，后端在服务器的 api 容器里，再经过 CDN",
-  "我的业务每天有 10~20 个 skill 任务，帮我接入任务上报并在失败时推送",
-];
-const PROJECT_SUGGEST = [
-  "检查一下这个项目现在是否正常：前端、后端、服务器逐个看",
-  "读取项目里的运维文档，作为这个项目的记忆",
-  "最近 24 小时流量有没有异常？",
-  "服务器磁盘还够用多久？需要扩容吗？",
-  "给首页这一行加一个最关键的指标",
-];
+const GLOBAL_SUGGEST = ["扫描本机 Docker", "哪些项目有异常？", "查看服务器负载"];
+const PROJECT_SUGGEST = ["查看当前项目的健康状况", "分析近 24 小时流量", "检查最近失败的任务"];
 
 export function AgentChat({ projectId = "", projectName, onClose, compactHead }: { projectId?: string; projectName?: string; onClose?: () => void; compactHead?: boolean }) {
   const qc = useQueryClient();
+  const { data: settings } = useSettings();
+  const { data: status } = useAgentStatus();
+  const [posting,setPosting]=useState(false);
+  const [offline,setOffline]=useState(false);
+  const [failure,setFailure]=useState("");
+  const [scrolled,setScrolled]=useState(false);
+  const [reload,setReload]=useState(0);
+  const scope="ph.chat."+activeConnection()?.id+"."+projectId;
+  const drafts=useRef(new Map<string,string>());
+
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [sessions, setSessions] = useState<SessionBrief[]>([]);
   const [items, setItems] = useState<ChatItem[]>([]);
@@ -397,12 +330,14 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(true);
   const [showHistory, setShowHistory] = useState(false);
+  const [filter, setFilter] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const taRef = useRef<HTMLTextAreaElement>(null);
 
   const loadSessions = useCallback(async () => {
-    const list = await get<SessionBrief[]>(`/api/agent/sessions?project=${projectId}`).catch(() => []);
+    const list = await get<SessionBrief[]>(`/api/agent/sessions?project=${projectId}`).catch(() => {setFailure("无法载入会话列表，点此重试");return []});
+    list.sort((a,b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
     setSessions(list);
     return list;
   }, [projectId]);
@@ -411,32 +346,57 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
   useEffect(() => {
     let alive = true;
     setLoading(true);
+    setFailure("");
     setItems([]);
     setSessionId(null);
     loadSessions().then((list) => {
       if (!alive) return;
-      if (list.length) setSessionId(list[0].id);
+      if (list.length) setSessionId(list.find(s=>s.id===sessionStorage.getItem(scope))?.id ?? list[0].id);
       else setLoading(false);
     });
     return () => {
       alive = false;
     };
-  }, [projectId, loadSessions]);
+  }, [projectId, loadSessions,scope,reload]);
 
   // load + stream the active session
   useEffect(() => {
     if (!sessionId) return;
     let alive = true;
     setLoading(true);
-    get<{ session: { items: ChatItem[] }; busy: boolean }>(`/api/agent/sessions/${sessionId}`)
-      .then((r) => {
-        if (!alive) return;
-        setItems(r.session.items ?? []);
-        setBusy(r.busy);
-      })
-      .catch((e) => toast(e.message, "error"))
-      .finally(() => alive && setLoading(false));
+    setOffline(false);
+
+    sessionStorage.setItem(scope,sessionId);
+    let serial=0;
+    let revision=0;
+    const sync=async()=>{
+      const request=++serial, at=revision;
+      try {
+        const r=await get<{session:{items:ChatItem[]};busy:boolean}>(`/api/agent/sessions/${sessionId}`);
+        if(!alive || request!==serial) return;
+        setFailure("");
+        if(at===revision){setItems(r.session.items ?? []);setBusy(r.busy)}
+        else setItems(list=>{
+          const byID=new Map(list.map(i=>[i.id,i]));
+          const merged=(r.session.items??[]).map(i=>{
+            const current=byID.get(i.id);
+            byID.delete(i.id);
+            if(!current) return i;
+            if(current.streaming && i.text && i.text.length>(current.text?.length??0))return {...current,text:i.text};
+            return current;
+          });
+          return [...merged,...byID.values()];
+        });
+      } catch { if(alive) setFailure("读取对话失败，点此重试"); }
+      finally { if(alive) setLoading(false); }
+    };
+    sync();
+    const resume=()=>{if(!document.hidden) sync()};
+    document.addEventListener("visibilitychange",resume);
     const unsub = subscribe(`/api/agent/sessions/${sessionId}/stream`, (ev) => {
+      if (!alive) return;
+      if (!ev.type) return;
+      revision++;
       if (ev.type === "item") {
         const it = ev.data as ChatItem;
         setItems((list) => {
@@ -448,33 +408,46 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
           }
           return [...list, it];
         });
-        if (it.role === "tool" && it.tool?.status !== "running" && it.tool?.name?.startsWith("ph_")) {
+        if (it.role === "tool" && it.tool?.status === "done" && it.tool?.name?.startsWith("ph_upsert_")) {
           // the agent changed something: refresh dashboards
           qc.invalidateQueries();
         }
+      } else if (ev.type === "tool_progress") {
+        setItems(list=>list.map(x=>x.id===ev.data.id && x.tool ? {...x,tool:{...x.tool,result:ev.data.text}}:x));
       } else if (ev.type === "delta") {
-        const { id, text: d } = ev.data as { id: string; text: string };
-        setItems((list) => list.map((x) => (x.id === id ? { ...x, text: (x.text ?? "") + d } : x)));
+        const { id, text: part, offset, role, at } = ev.data;
+        setBusy(true);
+        setItems(list=>{
+          const i=list.findIndex(x=>x.id===id);
+          if(i<0) return [...list,{id,role:role||"assistant",at:at||new Date().toISOString(),text:part,streaming:true}];
+          const old=list[i].text || "";
+          if(offset!==undefined && old.length>=offset+part.length) return list;
+          const copy=list.slice();
+          copy[i]={...list[i],streaming:true,text:old.slice(0,offset ?? old.length)+part};
+          return copy;
+        });
       } else if (ev.type === "status") {
         setBusy(!!ev.data.busy);
-        if (!ev.data.busy) qc.invalidateQueries();
+        if (!ev.data.busy) { sync(); loadSessions(); }
       }
-    });
+    }, live=>{ if(alive){setOffline(!live); if(live) sync()} });
     return () => {
       alive = false;
+      document.removeEventListener("visibilitychange",resume);
       unsub();
     };
-  }, [sessionId, qc]);
+  }, [sessionId, qc, loadSessions,scope]);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [items, busy]);
+  }, [items, busy, loading]);
 
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
     stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    setScrolled(!stick.current);
   };
 
   const ensureSession = async () => {
@@ -486,25 +459,36 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
   };
 
   const send = async (msg?: string) => {
-    const content = (msg ?? text).trim();
-    if (!content) return;
+    const content = msg === "扫描本机 Docker" ? "扫描本机 Docker，列出运行状态和异常容器，只汇报结果，不接入项目。" : (msg ?? text);
+    if (!content.trim() || posting || loading) return;
+    setPosting(true);
     setText("");
     stick.current = true;
+    setScrolled(false);
     try {
       const id = await ensureSession();
-      await post(`/api/agent/sessions/${id}/prompt`, { text: content });
+      await post("/api/agent/sessions/"+id+"/prompt", {text:content});
+      loadSessions();
     } catch (e) {
       toast((e as Error).message, "error");
       setText(content);
-    }
+    } finally {setPosting(false)}
+  };
+  const selectSession=(id:string)=>{
+    if(posting || id===sessionId) return;
+    if(sessionId) drafts.current.set(sessionId,text);
+    setItems([]);setLoading(true);setBusy(false);
+    setText(drafts.current.get(id) || "");
+    setScrolled(false);stick.current=true;
+    setSessionId(id);
   };
 
   const newSession = async () => {
     try {
       const s = await post<{ id: string }>("/api/agent/sessions", { projectId });
-      setItems([]);
-      setBusy(false);
-      setSessionId(s.id);
+      setShowHistory(false);
+      setFilter("");
+      selectSession(s.id);
       loadSessions();
       setTimeout(() => taRef.current?.focus(), 50);
     } catch (e) {
@@ -512,7 +496,7 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
     }
   };
 
-  const abort = () => sessionId && post(`/api/agent/sessions/${sessionId}/abort`).catch(() => {});
+  const abort = () => sessionId && post(`/api/agent/sessions/${sessionId}/abort`).catch(()=>toast("停止失败，请检查连接","error"));
 
   useEffect(() => {
     const ta = taRef.current;
@@ -522,58 +506,59 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
   }, [text]);
 
   const suggestions = projectId ? PROJECT_SUGGEST : GLOBAL_SUGGEST;
-  const lastIsUser = items.length > 0 && items[items.length - 1].role === "user";
+  const locked=posting||loading;
+  const turnStart=items.map(i=>i.role).lastIndexOf("user");
+  const activeStep=busy && items[items.length-1]?.tool?.status==="running";
+  const pending=busy && items.slice(turnStart+1).some(it=>it.ask && !it.ask.answered || it.form && !it.form.submitted);
+  const engine=status?.engine==="omp" ? "oh-my-pi" : "内置引擎";
+  const reuse=useCallback((value:string)=>{setText(value);taRef.current?.focus()},[]);
+  const title=projectName || sessions.find(s=>s.id===sessionId)?.title || "新会话";
 
+  const filtered = sessions.filter(s => (s.title || "新会话").toLowerCase().includes(filter.trim().toLowerCase()));
   return (
-    <div className="chat">
+    <div className={cx("conversation", showHistory && "show-history")}>
+      {showHistory && <button className="history-shade" aria-label="关闭历史会话" onClick={() => setShowHistory(false)} />}
+      <aside className="history-pane" aria-label="历史会话">
+        <div className="row">
+          <strong className="grow">历史会话</strong>
+          <button className="btn ghost icon sm narrow-history" onClick={() => setShowHistory(false)} aria-label="收起会话列表"><X size={16} /></button>
+        </div>
+        <button className="btn primary" disabled={posting} onClick={newSession}><Plus size={15}/>新会话</button>
+        <label className="project-search"><Search size={14}/>
+          <input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="搜索历史会话" aria-label="搜索历史会话"/>
+        </label>
+        <div className="history-list">
+          {filtered.length === 0 && <small className="muted">{filter ? "没有匹配的会话" : "还没有历史会话"}</small>}
+          {filtered.map(s => (
+            <button key={s.id} title={s.title || "新会话"} aria-current={s.id === sessionId} onClick={() => {
+              setShowHistory(false);
+              selectSession(s.id);
+            }}>
+              <MessageSquare size={14} />
+              <span>{s.title || "新会话"}</span>
+              <small>{relTime(s.updatedAt)} · {s.items} 条消息</small>
+            </button>
+          ))}
+        </div>
+      </aside>
+      <div className="chat">
       <div className="chat-head">
-        <div className="grow" style={{ minWidth: 0 }}>
-          <div className="display" style={{ fontWeight: 600, fontSize: 15 }}>
-            {projectName ? `${projectName} · Agent` : "运维 Agent"}
-          </div>
-          {!compactHead && (
-            <div className="muted" style={{ fontSize: 11.5 }}>
-              {projectName ? "已载入此项目的资源、规则与记忆" : "接入资源、安装 CLI、配置面板都在这里完成"}
-            </div>
-          )}
+        <button className="btn ghost sm narrow-history show-sessions" onClick={() => setShowHistory(true)} aria-label="打开历史会话"><History size={17}/>历史</button>
+        <div className="chat-identity grow">
+          <strong>{title}</strong>
+          <small>{offline?"连接中断，正在重连…":busy?(pending?"等待你确认":"正在处理…"):projectName?"项目会话":"全局会话"} · {settings?.model || "未配置模型"}</small>
         </div>
-        <div style={{ position: "relative" }}>
-          <button className="btn ghost sm" onClick={() => setShowHistory(!showHistory)} aria-label="历史会话">
-            <History size={14} />
-            <ChevronDown size={12} />
-          </button>
-          {showHistory && (
-            <div className="panel" style={{ position: "absolute", right: 0, top: 32, zIndex: 20, width: 280, maxHeight: 340, overflow: "auto", padding: 4, boxShadow: "0 16px 40px rgba(0,0,0,.5)" }} onMouseLeave={() => setShowHistory(false)}>
-              {sessions.length === 0 && <div className="muted" style={{ padding: 10, fontSize: 12.5 }}>还没有历史会话</div>}
-              {sessions.map((s) => (
-                <button
-                  key={s.id}
-                  className="btn ghost"
-                  style={{ width: "100%", justifyContent: "space-between", height: "auto", padding: "8px 10px", background: s.id === sessionId ? "var(--panel-2)" : undefined }}
-                  onClick={() => {
-                    setSessionId(s.id);
-                    setShowHistory(false);
-                  }}
-                >
-                  <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textAlign: "left" }}>{s.title || "新会话"}</span>
-                  <span className="muted" style={{ fontSize: 11, flex: "none" }}>
-                    {relTime(s.updatedAt)}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        <button className="btn ghost sm" onClick={newSession} aria-label="新会话">
-          <Plus size={14} />
-          <span className="hide-sm">新会话</span>
-        </button>
+        <button className="btn ghost sm icon" title="同步会话" aria-label="同步会话" disabled={posting} onClick={()=>{setFailure("");setReload(n=>n+1)}}><RotateCw size={15}/></button>
+        <button className="btn ghost sm icon narrow-history" disabled={posting} onClick={newSession} aria-label="新建会话"><Plus size={16}/></button>
         {onClose && (
           <button className="btn ghost sm icon" onClick={onClose} aria-label="关闭">
             <X size={16} />
           </button>
         )}
       </div>
+      {failure && <button className="notice error" onClick={()=>setReload(n=>n+1)}>{failure}</button>}
+
+      {settings && !settings.model && <Link className="notice" to="/settings">配置模型以开始对话 →</Link>}
       <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
         {loading ? (
           <div className="stack">
@@ -581,67 +566,34 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
             <div className="skel" style={{ height: 60 }} />
           </div>
         ) : items.length === 0 ? (
-          <div style={{ margin: "auto 0", padding: "20px 4px" }}>
-            <div className="display" style={{ fontSize: 22, fontWeight: 600, lineHeight: 1.2 }}>
-              {projectId ? "问点什么，或者交给我去查。" : "说说你想接入什么。"}
-            </div>
-            <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>
-              {projectId
-                ? "我能直接看这个项目的前端、后端、服务器和容器，按项目记忆里的规则排障和重启。"
-                : "我会安装需要的 CLI、给你授权链接、连上服务器找出容器，然后把采集和面板配置好。"}
-            </p>
-            <div className="stack" style={{ gap: 6, marginTop: 16 }}>
-              {suggestions.map((s) => (
-                <button key={s} className="opt" onClick={() => send(s)}>
-                  <Sparkles size={13} color="var(--accent)" style={{ marginTop: 3, flex: "none" }} />
-                  <span>{s}</span>
-                </button>
-              ))}
-            </div>
+          <div className="chat-welcome">
+            <span><Terminal size={25}/></span>
+            <h2>{projectName || "今天想查什么？"}</h2>
+            <p>查看运行状况、定位异常，或告诉我需要接入哪个项目。</p>
+            <div>{suggestions.map(s=><button key={s} disabled={locked} onClick={()=>send(s)}>{s}<ArrowUp size={14}/></button>)}</div>
           </div>
-        ) : (
-          items.map((it) => <Item key={it.id} item={it} sessionId={sessionId!} />)
-        )}
-        {busy && (lastIsUser || items[items.length - 1]?.role === "tool") && (
-          <div className="row muted" style={{ fontSize: 12.5, gap: 8 }}>
-            <Loader2 size={14} className="spin" color="var(--accent)" /> 正在处理…
-          </div>
-        )}
+        ) : groupSteps(items).map(it=> Array.isArray(it)
+          ? <AgentSteps key={it[0].id} items={it} busy={busy && items.indexOf(it[0])>turnStart}/>
+          : <Item key={it.id} item={it} busy={busy} sessionId={sessionId!} reuse={reuse}/>)}
+        {(busy||posting) && !items[items.length-1]?.streaming && (!activeStep || pending) && <div className="chat-progress" role="status"><Loader2 size={14} className="spin"/>{pending?"等待你确认":posting ? "正在发送…" : "正在处理…"}</div>}
       </div>
       <div className="composer">
-        {items.length > 0 && !busy && (
-          <div className="suggest">
-            {suggestions.slice(0, 3).map((s) => (
-              <button key={s} onClick={() => send(s)}>
-                {s}
-              </button>
-            ))}
-          </div>
-        )}
+        {scrolled && <button className="jump-end" onClick={()=>{const el=scrollRef.current;if(el)el.scrollTop=el.scrollHeight;stick.current=true;setScrolled(false)}}><ArrowDown size={15}/>回到底部</button>}
         <div className="composer-box">
-          <textarea
-            ref={taRef}
-            rows={1}
-            value={text}
-            placeholder={busy ? "Agent 正在执行，发送的消息会作为补充指令…" : "描述你想做的事，Enter 发送，Shift+Enter 换行"}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                send();
-              }
-            }}
-          />
-          {busy && !text ? (
-            <button className="btn icon" onClick={abort} aria-label="停止" title="停止">
-              <Square size={13} fill="currentColor" />
-            </button>
-          ) : (
-            <button className="btn primary icon" onClick={() => send()} disabled={!text.trim()} aria-label="发送">
-              <ArrowUp size={16} />
-            </button>
-          )}
+          <textarea ref={taRef} rows={1} value={text} disabled={posting} aria-label="发送给 Agent"
+            placeholder={busy?"补充说明或调整当前任务…":"发消息给 Agent…"}
+            onChange={e=>setText(e.target.value)}
+            onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing&&!matchMedia("(pointer: coarse)").matches){e.preventDefault();send()}}}/>
+          <div className="composer-tools">
+            <button className="docker-shortcut" disabled={locked||busy||!!text.trim()} title="扫描本机 Docker" aria-label="扫描本机 Docker" onClick={()=>send("扫描本机 Docker")}><Container size={16}/><span>Docker</span></button>
+            <span className="grow"/>
+            <Link className="engine-link" to="/settings">{engine}</Link>
+            {busy && <button className="btn icon stop-agent" onClick={abort} aria-label="停止" title="停止"><Square size={13} fill="currentColor"/></button>}
+            {(!busy || !!text.trim()) && <button className="btn primary icon" onClick={()=>send()} disabled={locked||!text.trim()} aria-label="发送">{posting?<Loader2 className="spin" size={16}/>:<ArrowUp size={18}/>}</button>}
+          </div>
         </div>
+
+      </div>
       </div>
     </div>
   );

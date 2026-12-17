@@ -23,6 +23,8 @@ type Settings struct {
 	DefaultInterval int      `json:"defaultInterval"` // seconds
 	InstanceName    string   `json:"instanceName"`
 	PublicURL       string   `json:"publicUrl"`
+	ListenURL       string   `json:"listenUrl,omitempty"` // last generated endpoint
+	AutoPort        int      `json:"autoPort,omitempty"`  // preferred on restart, never a fixed --listen
 }
 
 type Project struct {
@@ -193,15 +195,16 @@ type Activity struct {
 
 // ChatItem is one entry of an agent transcript, rendered by the client.
 type ChatItem struct {
-	ID    string        `json:"id"`
-	Role  string        `json:"role"` // user | assistant | thinking | tool | ask | link | notice | form
-	Text  string        `json:"text,omitempty"`
-	Tool  *ToolCallInfo `json:"tool,omitempty"`
-	Ask   *AskInfo      `json:"ask,omitempty"`
-	Link  *LinkInfo     `json:"link,omitempty"`
-	Form  *FormInfo     `json:"form,omitempty"`
-	Level string        `json:"level,omitempty"`
-	At    time.Time     `json:"at"`
+	position int
+	ID       string        `json:"id"`
+	Role     string        `json:"role"` // user | assistant | thinking | tool | ask | link | notice | form
+	Text     string        `json:"text,omitempty"`
+	Tool     *ToolCallInfo `json:"tool,omitempty"`
+	Ask      *AskInfo      `json:"ask,omitempty"`
+	Link     *LinkInfo     `json:"link,omitempty"`
+	Form     *FormInfo     `json:"form,omitempty"`
+	Level    string        `json:"level,omitempty"`
+	At       time.Time     `json:"at"`
 }
 
 type ToolCallInfo struct {

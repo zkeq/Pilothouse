@@ -96,6 +96,13 @@ func (s *Scheduler) tick() {
 
 // RunNow executes a collector immediately and records the result.
 func (s *Scheduler) RunNow(ctx context.Context, id string) (CollectResult, error) {
+	c, found := s.snapshot(id)
+	if !found {
+		return CollectResult{}, fmt.Errorf("collector %s not found", id)
+	}
+	return s.runSnapshot(ctx, c)
+}
+func (s *Scheduler) snapshot(id string) (Collector, bool) {
 	var c Collector
 	var found bool
 	s.app.Store.Read(func(st *State) {
@@ -105,9 +112,10 @@ func (s *Scheduler) RunNow(ctx context.Context, id string) (CollectResult, error
 			found = true
 		}
 	})
-	if !found {
-		return CollectResult{}, fmt.Errorf("collector %s not found", id)
-	}
+	return c, found
+}
+func (s *Scheduler) runSnapshot(ctx context.Context, c Collector) (CollectResult, error) {
+	id := c.ID
 	start := time.Now()
 	res := s.execute(ctx, c)
 	if res.Status == "" {

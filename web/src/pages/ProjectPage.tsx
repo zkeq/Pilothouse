@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Bot, Copy, Play, Trash2, RefreshCw, ShieldCheck, ShieldAlert, Pencil, Check, LayoutGrid, Loader2, FileText, MoreHorizontal } from "lucide-react";
+import { ArrowLeft, Bot, Copy, Play, Trash2, RefreshCw, ShieldCheck, ShieldAlert, Pencil, Check, Activity, Network, ChevronRight, LayoutGrid, Loader2, FileText, MoreHorizontal } from "lucide-react";
 import { useProject, useTasks, useInvalidate } from "../lib/queries";
 import { del, patch, post } from "../lib/api";
 import { cx, fmtNum, kindLabel, providerLabel, relTime, statusLabel } from "../lib/format";
@@ -15,7 +15,46 @@ type Tab = "board" | "resources" | "collectors" | "tasks" | "alerts" | "memory" 
 
 const SIZES: Widget["size"][] = ["sm", "md", "lg", "xl"];
 
-function Board({ d, onAgent }: { d: ProjectDetail; onAgent: () => void }) {
+function ProjectOverview({ d, onTab }: { d: ProjectDetail; onTab: (tab: Tab) => void }) {
+  const { resources, collectors, tasks24h, openAlerts, lastActivity } = d.summary;
+  const healthy = collectors.filter(c => c.status === "ok").length;
+  const facts: [Tab, string, string | number][] = [
+    ["resources", "关联资源", resources.length],
+    ["collectors", "正常采集器", healthy + " / " + collectors.length],
+    ["tasks", "24h 任务成功", (tasks24h.success ?? 0) + " / " + (tasks24h.total ?? 0)],
+    ["alerts", "未处理告警", openAlerts],
+  ];
+  return (
+    <div className="project-overview">
+      <section className="panel architecture">
+        <div className="dash-title">
+          <h2><Network />项目架构</h2>
+          <button onClick={() => onTab("resources")}>链路与资源 <ChevronRight size={14} /></button>
+        </div>
+        <div className="architecture-body">
+          <TopologyView resources={resources} collectors={collectors} />
+        </div>
+      </section>
+      <section className="panel project-summary">
+        <div className="dash-title"><h2><Activity />运行概况</h2><StatusPill status={d.summary.status} /></div>
+        <div className="project-facts">
+          {facts.map(([tab, label, value]) => (
+            <button key={tab} onClick={() => onTab(tab)}>
+              <span>{label}</span>
+              <strong style={{color: tab === "alerts" && openAlerts ? "var(--down)" : undefined}}>{value}</strong>
+              <ChevronRight size={14} />
+            </button>
+          ))}
+        </div>
+        {lastActivity && <div className="project-recent" title={lastActivity.text}>
+          <time>{relTime(lastActivity.at)}</time> · {lastActivity.text}
+        </div>}
+      </section>
+    </div>
+  );
+}
+
+function Board({ d, onTab }: { d: ProjectDetail; onTab: (tab: Tab) => void }) {
   const inv = useInvalidate();
   const act = async (fn: () => Promise<unknown>) => {
     try {
@@ -27,20 +66,13 @@ function Board({ d, onAgent }: { d: ProjectDetail; onAgent: () => void }) {
   };
   return (
     <div className="stack" style={{ gap: 16 }}>
-      <div className="panel">
-        <div className="panel-head">
-          <div className="panel-title">请求链路</div>
-        </div>
-        <div className="panel-body">
-          <TopologyView resources={d.summary.resources} collectors={d.summary.collectors} />
-        </div>
-      </div>
+      <ProjectOverview d={d} onTab={onTab} />
       {d.board.length === 0 ? (
         <Empty
           icon={<LayoutGrid size={28} />}
           title="面板还是空的"
           action={
-            <button className="btn primary" onClick={onAgent}>
+            <button className="btn primary" onClick={() => onTab("agent")}>
               <Bot size={15} /> 让 Agent 搭面板
             </button>
           }
@@ -247,16 +279,22 @@ function Tasks({ d }: { d: ProjectDetail }) {
         <div className="panel">
           <div className="panel-head">
             <div className="panel-title">任务上报接口</div>
-            <button className="btn ghost sm" onClick={() => (navigator.clipboard?.writeText(curl.replace(/\\\n\s+/g, " ")), toast("已复制"))}>
-              <Copy size={12} /> 复制
+            <button className="btn ghost sm" disabled={!token} onClick={async () => {
+              try { await navigator.clipboard.writeText(curl.replace(/\\\n\s+/g, " ")); toast("已复制含密钥的命令，请勿发送到对话中"); }
+              catch { toast("当前浏览器不允许访问剪贴板", "error"); }
+            }}>
+              <Copy size={12} /> 复制完整命令（含密钥）
             </button>
           </div>
           <div className="panel-body stack" style={{ gap: 8 }}>
             <div className="muted" style={{ fontSize: 12.5 }}>
-              业务系统在任务开始、进度变化、结束时调用。<span className="mono">status</span> 为 queued / running / success / failed，失败会立即推送。
+              <button className="btn sm" disabled={!token} onClick={async () => {
+                try { await navigator.clipboard.writeText(token); toast("已复制上报密钥，请勿发送到对话中"); }
+                catch { toast("无法访问剪贴板", "error"); }
+              }}>复制上报密钥</button> 业务系统在任务开始、进度变化、结束时调用。<span className="mono">status</span> 为 queued / running / success / failed，失败会立即推送。
             </div>
             <div className="code-block" style={{ fontSize: 11 }}>
-              {curl}
+              {token ? curl.replace(token, "$PILOTHOUSE_INGEST_TOKEN") : curl}
             </div>
           </div>
         </div>
@@ -579,7 +617,7 @@ export default function ProjectPage() {
 
   return (
     <div>
-      <div className="page-head">
+      <div className="page-head project-head">
         <div style={{ minWidth: 0 }}>
           <Link to="/" className="eyebrow" style={{ textDecoration: "none" }}>
             <ArrowLeft size={12} /> 总控台
@@ -599,7 +637,7 @@ export default function ProjectPage() {
           </div>
         </div>
         <div className="row">
-          <button className="btn primary" onClick={() => setTab("agent")}>
+          <button className="btn primary" aria-label="项目 Agent" onClick={() => setTab("agent")}>
             <Bot size={15} /> 项目 Agent
           </button>
           <div style={{ position: "relative" }}>
@@ -644,7 +682,7 @@ export default function ProjectPage() {
         ]}
       />
 
-      {tab === "board" && <Board d={d} onAgent={() => setTab("agent")} />}
+      {tab === "board" && <Board d={d} onTab={setTab} />}
       {tab === "resources" && <Resources d={d} />}
       {tab === "collectors" &&
         (d.collectors.length === 0 ? (

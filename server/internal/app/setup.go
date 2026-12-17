@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bufio"
 	"context"
 	"embed"
 	"encoding/base64"
@@ -21,45 +20,27 @@ import (
 //go:embed all:webui
 var webFS embed.FS
 
-const ompInstallScript = `set -e
-export PATH="$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:$PATH"
-need_unzip() { command -v unzip >/dev/null 2>&1 || { (apt-get update -qq && apt-get install -y -qq unzip) || yum install -y unzip || dnf install -y unzip || apk add --no-cache unzip; }; }
-if [ "$MIRROR" = "1" ]; then
-  export BUN_CONFIG_REGISTRY=https://registry.npmmirror.com
-  export NPM_CONFIG_REGISTRY=https://registry.npmmirror.com
-  echo "使用国内镜像 registry.npmmirror.com"
-fi
-if ! command -v bun >/dev/null 2>&1; then
-  echo "==> 安装 bun"
-  if [ "$MIRROR" = "1" ] && command -v npm >/dev/null 2>&1; then
-    npm install -g bun
-  else
-    need_unzip
-    curl -fsSL https://bun.sh/install | bash
-    export PATH="$HOME/.bun/bin:$PATH"
-  fi
-fi
-echo "==> bun $(bun --version)"
-echo "==> 安装 oh-my-pi (@oh-my-pi/pi-coding-agent)"
-bun install -g @oh-my-pi/pi-coding-agent
-OMP="$(command -v omp || echo $HOME/.bun/bin/omp)"
-echo "==> $OMP"
-"$OMP" --version || true
-command -v jq >/dev/null 2>&1 || { (apt-get install -y -qq jq || yum install -y jq || apk add --no-cache jq) >/dev/null 2>&1 || true; }
-echo "==> 完成"
-`
+//go:embed install-agent.sh
+var ompInstallScript string
 
-// InstallOmp runs the installer synchronously, streaming output to w.
+// InstallOmp runs the same script as the standalone repair command.
 func InstallOmp(ctx context.Context, mirror bool, w io.Writer) error {
-	cmd := exec.CommandContext(ctx, "/bin/bash", "-c", ompInstallScript)
-	env := agentEnv()
+	args := []string{"-c", ompInstallScript, "install-agent.sh"}
 	if mirror {
-		env = append(env, "MIRROR=1")
+		args = append(args, "--mirror")
 	}
-	cmd.Env = env
-	cmd.Stdout = w
-	cmd.Stderr = w
+	cmd := exec.CommandContext(ctx, "/bin/bash", args...)
+	cmd.Env = agentEnv()
+	cmd.Stdout, cmd.Stderr = w, w
 	return cmd.Run()
+}
+
+type installOutput struct{}
+
+func (installOutput) Write(p []byte) (int, error) {
+	installer.Lock()
+	defer installer.Unlock()
+	return installer.log.Write(p)
 }
 
 // StartInstallOmp runs the installer in the background (UI-triggered).
@@ -74,19 +55,9 @@ func StartInstallOmp(mirror bool) error {
 	installer.log = limitedBuffer{max: 64 * 1024}
 	installer.Unlock()
 	go func() {
-		pr, pw := io.Pipe()
-		go func() {
-			sc := bufio.NewScanner(pr)
-			for sc.Scan() {
-				installer.Lock()
-				_, _ = installer.log.Write([]byte(sc.Text() + "\n"))
-				installer.Unlock()
-			}
-		}()
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 		defer cancel()
-		err := InstallOmp(ctx, mirror, pw)
-		_ = pw.Close()
+		err := InstallOmp(ctx, mirror, installOutput{})
 		installer.Lock()
 		installer.running = false
 		if err != nil {
@@ -146,7 +117,7 @@ func ConnectionCode(url, token, name string) string {
 
 func PrintConnectionInfo(w io.Writer, url, token, name string) {
 	fmt.Fprintln(w, "")
-	fmt.Fprintln(w, "  ┌─ Pilothouse 已就绪 ───────────────────────────────────────")
+	fmt.Fprintln(w, "  ┌─ Pilothouse 连接信息 ───────────────────────────────────────")
 	fmt.Fprintf(w, "  │ 地址   %s\n", url)
 	fmt.Fprintf(w, "  │ 密钥   %s\n", token)
 	fmt.Fprintln(w, "  │")
@@ -155,8 +126,7 @@ func PrintConnectionInfo(w io.Writer, url, token, name string) {
 	fmt.Fprintln(w, "  └────────────────────────────────────────────────────────────")
 	fmt.Fprintln(w, "")
 	if strings.HasPrefix(url, "http://") {
-		fmt.Fprintln(w, "  提示：HTTPS 网页无法直接连接 http:// 地址（浏览器混合内容限制）。")
-		fmt.Fprintln(w, "  可以直接打开上面的地址使用内置网页端，或用 --sslip / --domain 启用 HTTPS。")
+		fmt.Fprintln(w, "  可直接打开上面的地址，粘贴连接码。HTTP 连接不加密。")
 		fmt.Fprintln(w, "")
 	}
 }
@@ -167,7 +137,7 @@ After=network-online.target docker.service
 Wants=network-online.target
 
 [Service]
-Type=simple
+Type=notify
 ExecStart=%s serve %s
 Restart=always
 RestartSec=3

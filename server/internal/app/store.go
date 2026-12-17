@@ -77,6 +77,7 @@ func OpenStore(dir string) (*Store, error) {
 }
 
 func applyDefaults(st *State) {
+	st.Settings.ApprovalMode = approvalMode(st.Settings.ApprovalMode)
 	if st.Settings.Engine == "" {
 		st.Settings.Engine = "auto"
 	}
@@ -161,14 +162,17 @@ func (s *Store) saveNow() error {
 }
 
 // Flush persists state if it changed.
-func (s *Store) Flush() {
+func (s *Store) Flush() error {
 	s.mu.Lock()
-	if s.dirty {
-		if err := s.saveNow(); err != nil {
-			log.Printf("save state: %v", err)
-		}
+	defer s.mu.Unlock()
+	if !s.dirty {
+		return nil
 	}
-	s.mu.Unlock()
+	err := s.saveNow()
+	if err != nil {
+		log.Printf("save state: %v", err)
+	}
+	return err
 }
 
 // RunPersistence periodically writes state and metrics to disk.

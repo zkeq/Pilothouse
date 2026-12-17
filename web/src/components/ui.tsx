@@ -122,13 +122,13 @@ export function Field({ label, hint, children, error }: { label: string; hint?: 
 
 export function Logo({ size = 40 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-label="Pilothouse">
-      <rect width="64" height="64" rx="14" fill="#1f1d16" stroke="#3b372b" />
-      <circle cx="32" cy="32" r="16" fill="none" stroke="#d98b3a" strokeWidth="3.5" />
-      <g stroke="#d98b3a" strokeWidth="3.5" strokeLinecap="round">
-        <path d="M32 8v8M32 48v8M8 32h8M48 32h8M15 15l5.7 5.7M43.3 43.3L49 49M15 49l5.7-5.7M43.3 20.7L49 15" />
+    <svg width={size} height={size} viewBox="0 0 48 48" aria-label="Pilothouse">
+      <rect x="2" y="2" width="44" height="44" rx="13" fill="var(--accent)"/>
+      <g fill="none" stroke="var(--accent-ink)" strokeWidth="2.1" strokeLinecap="round">
+        <circle cx="24" cy="24" r="10.5"/>
+        {Array.from({length:8}, (_,i) => <path key={i} transform={"rotate("+45*i+" 24 24)"} d="M24 9v7" />)}
       </g>
-      <circle cx="32" cy="32" r="4.5" fill="#ece5d3" />
+      <circle cx="24" cy="24" r="3.5" fill="#e89c59" />
     </svg>
   );
 }

@@ -67,7 +67,7 @@ function nodeStatus(r: Resource, collectors: CollectorBrief[]) {
 export function ChainLine({ resources, collectors, max = 5 }: { resources: Resource[]; collectors: CollectorBrief[]; max?: number }) {
   const chains = buildChains(resources);
   const main = chains[0] ?? [];
-  const rest = resources.length - main.length;
+  const rest = resources.length - Math.min(max, main.length);
   if (!resources.length) return <span className="muted" style={{ fontSize: 12 }}>未关联资源</span>;
   return (
     <div className="chain">
@@ -93,15 +93,15 @@ export function TopologyView({ resources, collectors }: { resources: Resource[];
   const chains = buildChains(resources);
   if (!resources.length) return <div className="muted" style={{ fontSize: 12.5 }}>还没有关联资源。在 Agent 中描述你的部署方式，例如“前端在 EdgeOne，后端是 hk-api-1 上的 api 容器”。</div>;
   return (
-    <div className="stack" style={{ gap: 10 }}>
+    <div className="topology-map">
       {chains.map((chain, ci) => (
-        <div className="topology" key={ci}>
+        <div className={chain.length === 1 ? "topology isolated" : "topology"} key={ci}>
           {chain.map((r, i) => {
             const st = nodeStatus(r, collectors);
             return (
               <Fragment key={r.id}>
                 {i > 0 && <div className="topo-link" />}
-                <div className="topo-node">
+                <div className="topo-node" title={[r.name,r.endpoint].filter(Boolean).join(" · ")}>
                   <div className="row" style={{ justifyContent: "space-between" }}>
                     <span className="topo-kind row" style={{ gap: 5 }}>
                       <KindIcon kind={r.kind} size={11} />

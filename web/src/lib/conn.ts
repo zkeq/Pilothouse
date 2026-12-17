@@ -66,8 +66,8 @@ export function parseConnectionCode(code: string): { url: string; token: string;
     const bin = atob(b64);
     const bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
     const obj = JSON.parse(new TextDecoder().decode(bytes));
-    if (!obj.u || !obj.t) return null;
-    return { url: normalizeUrl(obj.u), token: obj.t, name: obj.n || "" };
+    if (typeof obj.u !== "string" || !obj.u || typeof obj.t !== "string" || !obj.t.trim()) return null;
+    return { url: normalizeUrl(obj.u), token: obj.t.trim(), name: typeof obj.n === "string" ? obj.n : "" };
   } catch {
     return null;
   }

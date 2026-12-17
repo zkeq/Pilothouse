@@ -314,8 +314,8 @@ func (a *App) notePublicURL(u string) {
 }
 
 func (a *App) PublicURL() string {
-	var configured string
-	a.Store.Read(func(st *State) { configured = st.Settings.PublicURL })
+	var configured, direct string
+	a.Store.Read(func(st *State) { configured, direct = st.Settings.PublicURL, st.Settings.ListenURL })
 	if configured != "" {
 		return strings.TrimRight(configured, "/")
 	}
@@ -324,5 +324,8 @@ func (a *App) PublicURL() string {
 	if publicURL.seen != "" {
 		return publicURL.seen
 	}
-	return "http://<pilothouse-host>:8848"
+	if direct != "" {
+		return direct
+	}
+	return "http://<pilothouse-host>:<port>"
 }
