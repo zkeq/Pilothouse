@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, ChartColumnStacked, ChevronDown, ChevronRight, X } from "lucide-react";
@@ -64,6 +64,7 @@ type UsageProps = {
 };
 
 function StackedUsage({data,groups,unit,height,line,lineLabel}: UsageProps) {
+  const gradientId = "usage-fill-" + useId().replace(/:/g, "");
   const [hover, setHover] = useState<number | null>(null);
   const [pinned, setPinned] = useState<number | null>(null);
   const [highlight, setHighlight] = useState("");
@@ -110,6 +111,15 @@ function StackedUsage({data,groups,unit,height,line,lineLabel}: UsageProps) {
       {[0,1,2,3,4].map(i => <div className="usage-tick" key={i} style={{bottom: i*25+"%"}}><span>{amount(i*tick)}</span>
         {!!line.length && <span className="usage-right">{amount(i*lineTick)}</span>}
       </div>)}
+      {line.length > 1 && <svg className="usage-area" aria-hidden viewBox="0 0 100 100" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--s1)" stopOpacity={0.26} />
+            <stop offset="100%" stopColor="var(--s1)" stopOpacity={0} />
+          </linearGradient>
+        </defs>
+        <path d={`${path}L${x(line[line.length - 1].t)},100L${x(line[0].t)},100Z`} fill={`url(#${gradientId})`} />
+      </svg>}
       <div className="usage-bars" role="group" aria-label="柱形按项目堆叠，折线按右轴显示趋势，点击柱子查看时段明细" onPointerLeave={() => setHover(null)}>
         {totals.map((v,i) => <button key={i}
           className={active === i ? "active" : ""}
