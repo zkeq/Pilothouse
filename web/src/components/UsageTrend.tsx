@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, ChartColumnStacked, ChartSpline, ChevronDown, ChevronRight, X } from "lucide-react";
@@ -14,10 +14,20 @@ import "./usage-trend.css";
 const previewCount = 3;
 const periods: BoardRange[] = ["1h", "6h", "24h", "7d", "30d"];
 const byAmount = (a: number | null, b: number | null) => (b ?? -1) - (a ?? -1);
+const projectColor = (color: string) => ({"--project-color":color} as CSSProperties);
+
+type ProjectSelection = {
+  id: string;
+  highlight: string;
+  toggle: (id: string) => void;
+  preview: (id: string) => void;
+};
 
 export function UsageTrend({chart, projects}: {chart: Widget; projects: Overview["projects"]}) {
   const initial = boardRange(chart.config.range);
   const [range, setRange] = useState(initial);
+  // Keep the selected project when a range change temporarily unmounts the plot.
+  const [project, setProject] = useState("");
   const query = useQuery({
     queryKey: ["overview", "usage", chart.id, range],
     queryFn: async ({signal}) => {
@@ -44,7 +54,7 @@ export function UsageTrend({chart, projects}: {chart: Widget; projects: Overview
     ? "分时合计" : daily ? "当日累计" : "累计总量";
   const options = periods.includes(initial) ? periods : [...periods,initial].sort((a,b) => rangeHours(a)-rangeHours(b));
 
-  return <section className="panel trend usage-trend">
+  return <section className="panel trend usage-trend" onKeyDown={e => {if (e.key === "Escape") setProject("");}}>
     <div className="dash-title">
       <h2>{perProject && !overlay ? <ChartSpline /> : <ChartColumnStacked />}{chart.title}
         {perProject && chartData?.usageCurve && <small className="curve-mode">{usageCurveLabel(chartData.usageCurve,minutes)}</small>}
@@ -54,14 +64,17 @@ export function UsageTrend({chart, projects}: {chart: Widget; projects: Overview
       </div>
     </div>
     {chartData && chart.config.view?.code ? <div className="usage-view" style={{height:chart.config.view.height,overflow:"auto"}}><WidgetBody w={{...chart,data:chartData}}/></div>
-      : perProject && chartData && groups.length ? <ProjectUsage chart={{...chart,data:chartData}} groups={groups} range={range} />
+      : perProject && chartData && groups.length ? <ProjectUsage chart={{...chart,data:chartData}} groups={groups} range={range}
+          focus={project} setFocus={setProject} />
       : data && groups.length ? <StackedUsage key={range} lines={aggregate} lineLabel={lineLabel} height={chart.config.view?.height} data={data} groups={groups} unit={chart.config.unit ?? ""} />
       : <div className="usage-empty" role="status">{query.isError ? <>用量加载失败 <button onClick={() => query.refetch()}>重试</button></> : "正在加载用量…"}</div>}
   </section>;
 }
 
-function ProjectUsage({chart: {config, data}, groups,range}: {chart: Widget; groups: UsageGroup[]; range: BoardRange}) {
-  const [focus, setFocus] = useState("");
+function ProjectUsage({chart: {config, data}, groups, range, focus, setFocus}: {
+  chart: Widget; groups: UsageGroup[]; range: BoardRange; focus: string; setFocus: (id:string) => void;
+}) {
+  const [preview, setPreview] = useState("");
   const unit = config.unit ?? "";
   const overlay = config.usageLayout === "projectOverlay";
   const {ranked,series} = useMemo(() => {
@@ -79,15 +92,24 @@ function ProjectUsage({chart: {config, data}, groups,range}: {chart: Widget; gro
   }, [data, groups, overlay]);
   const single = series.find(s => s.project === focus);
   const visible = useMemo(() => single ? [single] : series, [single,series]);
-  return <div className="project-usage" onKeyDown={e => {if (e.key === "Escape") setFocus("");}}>
-    <div className="legend" role="group" aria-label="选择项目单独查看折线，再次选择恢复全部折线">
+  const selection: ProjectSelection = {
+    id: single?.project ?? "",
+    highlight: single?.project ?? preview,
+    toggle: id => { setPreview(""); setFocus(id === focus ? "" : id); },
+    preview: id => setPreview(single ? "" : id),
+  };
+  return <div className="project-usage" onKeyDown={e => {if (e.key === "Escape") setPreview("");}}>
+    <div className="legend" role="group" aria-label="选择项目联动查看趋势和排行，再次选择恢复全部">
       {series.map(s => <button key={s.project} aria-pressed={single === s}
-        title={single === s ? "显示全部项目折线" : "单独查看 " + s.label + " 的折线"}
-        onClick={() => setFocus(single === s ? "" : s.project)}>
+        data-highlight={selection.highlight === s.project} style={projectColor(s.color)}
+        title={single === s ? "显示全部项目" : "选择 " + s.label}
+        onPointerEnter={e => { if (e.pointerType === "mouse") selection.preview(s.project); }}
+        onPointerLeave={() => selection.preview("")}
+        onClick={() => selection.toggle(s.project)}>
         <i style={{background:s.color}} />{s.label}
       </button>)}
     </div>
-    {overlay ? <StackedUsage key={range} data={data.breakdown} groups={ranked}
+    {overlay ? <StackedUsage key={range} data={data.breakdown} groups={ranked} selection={selection}
       lines={visible} unit={unit} height={config.view?.height} fill={config.kind !== "line"} />
     : <>
       <TimeChart key={focus} series={visible} showLegend={false} asOf
@@ -95,7 +117,7 @@ function ProjectUsage({chart: {config, data}, groups,range}: {chart: Widget; gro
         formatValue={/^(B|KB|MB|GB|TB|PB)$/.test(unit) ? v => usageAmount(v, unit) : undefined}
         kind={config.kind === "line" ? "line" : "area"} height={config.view?.height ?? 213} bucketMinutes={data.usageBucketMinutes} />
       <div className="usage-caption">时段内新增用量{data.breakdown.updatedAt > 0 && <time>{relTime(data.breakdown.updatedAt)}更新</time>}</div>
-      <UsageRanking ranked={ranked} selected={null} unit={unit} total={sum(groups.map(g => g.total))} />
+      <UsageRanking ranked={ranked} selected={null} unit={unit} total={sum(groups.map(g => g.total))} selection={selection} />
     </>}
   </div>;
 }
@@ -108,14 +130,15 @@ function ticksFor(peak: number) {
 type UsageProps = {
   data: Breakdown; groups: UsageGroup[]; unit: string; height?: number;
   lines: {project:string; color:string; points:Point[]}[];
-  lineLabel?: string; fill?: boolean;
+  lineLabel?: string; fill?: boolean; selection?: ProjectSelection;
 };
 
-function StackedUsage({data,groups,unit,height,lines,lineLabel,fill = true}: UsageProps) {
+function StackedUsage({data,groups,unit,height,lines,lineLabel,fill = true,selection}: UsageProps) {
   const gradientId = "usage-fill-" + useId().replace(/:/g, "");
   const [hover, setHover] = useState<number | null>(null);
   const [pinned, setPinned] = useState<number | null>(null);
-  const [highlight, setHighlight] = useState("");
+  const [rowHover, setRowHover] = useState("");
+  const highlight = selection?.highlight ?? rowHover;
   const totals = groups[0].values.map((_, i) => sum(groups.map(g => g.values[i])));
   const labels = totals.map((_,i) => bucketLabels(data,i));
   const tick = ticksFor(Math.max(...totals.map(t => t ?? 0)));
@@ -176,13 +199,23 @@ function StackedUsage({data,groups,unit,height,lines,lineLabel,fill = true}: Usa
           className={active === i ? "active" : ""}
           aria-label={labels[i].detail+"，"+(v === null ? "暂无采样" : amount(v))}
           aria-pressed={selected === i}
-          onClick={() => { setPinned(selected === i ? null : i); setHover(null); }}
+          onClick={e => {
+            const id = (e.target as HTMLElement).dataset.project;
+            if (selection && id) {
+              selection.toggle(id);
+              setPinned(selected === i && selection.id === id ? null : i);
+            } else setPinned(selected === i ? null : i);
+            setHover(null);
+          }}
           onPointerEnter={e => { if (e.pointerType !== "touch") setHover(i); }}
           onFocus={e => {if(e.target.matches(":focus-visible")) setHover(i);}}
           onBlur={() => setHover(null)}>
           {groups.map(g => {
             const val = g.values[i];
-            return val !== null && val > 0 && <i key={g.id} style={{height:val/max*100+"%",background:g.color,opacity:dim(g.id)}}/>;
+            return val !== null && val > 0 && <i key={g.id} data-project={g.id}
+              onPointerEnter={e => { if (e.pointerType === "mouse") selection?.preview(g.id); }}
+              onPointerLeave={() => selection?.preview("")}
+              style={{height:val/max*100+"%",background:g.color,opacity:dim(g.id)}}/>;
           })}
         </button>)}
       </div>
@@ -209,32 +242,42 @@ function StackedUsage({data,groups,unit,height,lines,lineLabel,fill = true}: Usa
         {tip.length > previewCount && <div><span>其他 {tip.length-previewCount} 个项目</span><b>{amount(sum(tip.slice(previewCount).map(g=>g.values[detail])))}</b></div>}
       </div>}
     </div>
-    <UsageRanking ranked={ranked} selected={selected} unit={unit} total={total} setHighlight={setHighlight} />
+    <UsageRanking ranked={ranked} selected={selected} unit={unit} total={total}
+      selection={selection} setHighlight={setRowHover} />
   </div>;
 }
 
-function UsageRanking({ranked,selected,unit,total,setHighlight}: {
+function UsageRanking({ranked,selected,unit,total,setHighlight,selection}: {
   ranked: UsageGroup[]; selected: number | null; unit: string; total: number | null; setHighlight?: (id:string) => void;
+  selection?: ProjectSelection;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [open, setOpen] = useState<string[]>([]);
   const toggle = (id: string) => setOpen(prev => prev.includes(id) ? prev.filter(k => k !== id) : [...prev, id]);
   const amount = (v: number | null) => usageAmount(v, unit);
   const value = (g: UsageGroup) => selected === null ? g.total : g.values[selected];
+  const rows = expanded ? ranked : ranked.filter((g,i) => i < previewCount || g.id === selection?.highlight);
+  const preview = selection?.preview ?? setHighlight;
   return <>
     <div className="usage-list" aria-label="项目用量排行">
-      {(expanded ? ranked : ranked.slice(0,previewCount)).map(g => {
+      {rows.map(g => {
         const multi = g.sources.length > 1;
         const show = open.includes(g.id);
+        const icon = multi ? <ChevronRight className={show ? "rotated" : ""} /> : <ArrowUpRight />;
         const content = <>
-          {multi ? <ChevronRight className={show ? "rotated" : ""} /> : <ArrowUpRight />}
           <i style={{background:g.color}}/><span title={g.name}>{g.name}</span>
           <b>{amount(value(g))}</b><small>{usageShare(value(g),total)}</small>
         </>;
-        return <div key={g.id} onMouseEnter={() => setHighlight?.(g.id)} onMouseLeave={() => setHighlight?.("")}
-          onFocus={() => setHighlight?.(g.id)} onBlur={() => setHighlight?.("")}>
-          {multi ? <button className="usage-row" aria-expanded={show} onClick={() => toggle(g.id)}>{content}</button>
-            : <Link className="usage-row" to={"/projects/"+g.id}>{content}</Link>}
+        return <div key={g.id}
+          onPointerEnter={e => {if (e.pointerType === "mouse") preview?.(g.id);}}
+          onPointerLeave={() => preview?.("")}
+          onFocus={e => {if(e.target.matches(":focus-visible")) preview?.(g.id);}} onBlur={() => preview?.("")}>
+          {selection ? <div className="usage-linked" style={projectColor(g.color)} data-highlight={selection.highlight === g.id}>
+            {multi ? <button className="usage-action" aria-expanded={show} aria-label={g.name+" 来源明细"} onClick={() => toggle(g.id)}>{icon}</button>
+              : <Link className="usage-action" aria-label={"打开 "+g.name} to={"/projects/"+g.id}>{icon}</Link>}
+            <button className="usage-row" aria-pressed={selection.id === g.id} onClick={() => selection.toggle(g.id)}>{content}</button>
+          </div> : multi ? <button className="usage-row" aria-expanded={show} onClick={() => toggle(g.id)}>{icon}{content}</button>
+            : <Link className="usage-row" to={"/projects/"+g.id}>{icon}{content}</Link>}
           {multi && show && g.sources.map(s => {
             const part = selected === null ? sum(s.values) : s.values[selected];
             return <Link key={s.metric} className="usage-row usage-part" to={"/projects/"+g.id}>

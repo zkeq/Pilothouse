@@ -22,7 +22,9 @@
   font: inherit; text-align: left; overflow-wrap: anywhere;
 }
 .project-usage .legend:has([aria-pressed=true]) [aria-pressed=false] { color: var(--muted); }
-.project-usage .legend button[aria-pressed=true], .project-usage .legend button:hover { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
+.project-usage .legend button[data-highlight=true] {
+  color: var(--text); text-decoration: underline 2px var(--project-color); text-underline-offset: 4px;
+}
 .usage-caption { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin: 15px 0 7px; }
 @container (max-width: 500px) {
   .project-usage .legend { gap: 0 12px; }
@@ -79,8 +81,19 @@
   min-height: 34px; align-items: center; gap: 11px; padding: 4px 12px; background: none;
   border: 0; border-radius: 5px; text-align: left; font-size: 13px; cursor: pointer;
 }
-.usage-row svg { width: 14px; height: 14px; color: var(--muted); }
-.usage-row svg.rotated { transform: rotate(90deg); }
+.usage-linked { display: flex; align-items: stretch; border-radius: 5px; }
+.usage-linked[data-highlight=true] {
+  background: color-mix(in srgb, var(--project-color) 14%, transparent);
+  box-shadow: inset 3px 0 var(--project-color);
+}
+.usage-action {
+  display: grid; place-items: center; flex: 0 0 38px; background: none; border: 0;
+  padding: 0; cursor: pointer; color: var(--muted); border-radius: 5px;
+}
+.usage-linked .usage-row { min-width: 0; padding-left: 0; grid-template-columns: 9px minmax(0,1fr) auto 58px; }
+.usage-linked .usage-row[aria-pressed=true] { font-weight: 600; }
+.usage-list svg { width: 14px; height: 14px; color: var(--muted); }
+.usage-list svg.rotated { transform: rotate(90deg); }
 .usage-row i, .usage-tip i { display: block; border-radius: 50%; width: 9px; height: 9px; flex: none; }
 .usage-row b { color: var(--text-2); font-weight: 500; white-space: nowrap; }
 .usage-row small { text-align: right; font-size: 12px; color: var(--muted); }
@@ -89,7 +102,7 @@
 .usage-more { color: var(--text-2); font-size: 12px; margin: 10px auto 0; padding: 4px 14px; }
 .usage-more[aria-expanded=true] svg { transform: rotate(180deg); }
 @media (hover: hover) {
-  .usage-row:hover, .usage-more:hover, .usage-clear:hover { background: var(--accent-wash); color: var(--text); }
+  .usage-action:hover, .usage-row:hover, .usage-more:hover, .usage-clear:hover { background: var(--accent-wash); color: var(--text); }
 }
 @container (max-width: 500px) {
   .usage-trend .dash-title { gap: 8px; }
@@ -104,6 +117,8 @@
   .usage-tick span { right: calc(100% + 6px); }
   .usage-tip { padding: 8px; }
   .usage-row { min-height: 39px; grid-template-columns: 13px 8px minmax(0,1fr) auto 47px; gap: 6px; padding-inline: 5px; font-size: 12px; }
+  .usage-action { flex-basis: 32px; }
+  .usage-linked .usage-row { grid-template-columns: 8px minmax(0,1fr) auto 47px; }
   .usage-row small { font-size: 11px; }
   .usage-more { min-height: 33px; }
 }
