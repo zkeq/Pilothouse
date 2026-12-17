@@ -123,6 +123,9 @@ func (a *App) resolveWidget(w *Widget, period string, now time.Time) map[string]
 	data := map[string]any{}
 	switch w.Type {
 	case "stat", "gauge":
+		if sources, _ := cfg["sources"].([]any); len(sources) > 0 {
+			return a.sumSources(w.ProjectID, sources, cfg, now, since)
+		}
 		pid, metric := metricRef(w.ProjectID, cfg, cfgStr(cfg, "metric"))
 		agg := cfgStr(cfg, "agg")
 		if w.Type == "gauge" {
@@ -308,6 +311,63 @@ func (a *App) resolveWidget(w *Widget, period string, now time.Time) map[string]
 		data["tasks"] = tasks
 	}
 	return data
+}
+
+// Sum the latest value of each distinct source. Retain only the period
+// where all sources have been sampled for the sparkline.
+func (a *App) sumSources(pid string, sources []any, cfg map[string]any, now, since time.Time) map[string]any {
+	if cfgBool(cfg, "daily", false) {
+		since = time.Unix(beijingDay(now.Unix())*86400-28800, 0)
+	}
+	type entry struct {
+		key string
+		Point
+	}
+	var history []entry
+	keys := map[string]bool{}
+	var sum float64
+	var at int64
+	var found int
+	for _, item := range sources {
+		row, _ := item.(map[string]any)
+		p, m := metricRef(pid, row, cfgStr(row, "metric"))
+		k := metricKey(p, m)
+		if keys[k] || m == "" {
+			continue
+		}
+		keys[k] = true
+		factor := cfgNum(row, "factor", 1)
+		pts := a.Store.Metrics.Query(p, m, since, 0)
+		if last, ok := a.currentPoint(p, m, since, pts); ok {
+			sum += last.V * factor
+			found++
+			if at == 0 || last.T < at {
+				at = last.T
+			}
+		}
+		for _, pt := range pts {
+			history = append(history, entry{k, Point{T: pt.T, V: pt.V * factor}})
+		}
+	}
+	out := map[string]any{"available": found, "expected": len(keys)}
+	if found > 0 {
+		out["value"], out["at"] = sum, at
+	}
+	if cfgBool(cfg, "sparkline", true) {
+		sort.Slice(history, func(i, j int) bool { return history[i].T < history[j].T })
+		seen := map[string]float64{}
+		var curve []Point
+		var value float64
+		for i, p := range history {
+			value += p.V - seen[p.key]
+			seen[p.key] = p.V
+			if len(seen) == len(keys) && (i+1 == len(history) || history[i+1].T != p.T) {
+				curve = append(curve, Point{T: p.T, V: value})
+			}
+		}
+		out["spark"] = samplePoints(curve, 48)
+	}
+	return out
 }
 
 func nonNilPts(p []Point) []Point {

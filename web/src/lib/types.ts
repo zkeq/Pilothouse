@@ -14,7 +14,9 @@ export interface Project {
   updatedAt: string;
 }
 
+export type ResourceMetric = {metric: string; label: string; unit: string; agg?: string};
 export interface Resource {
+  detail?: { title?: string; metrics?: ResourceMetric[] };
   id: string;
   projectIds: string[];
   kind: string;

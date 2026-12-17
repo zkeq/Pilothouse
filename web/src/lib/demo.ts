@@ -550,17 +550,21 @@ function demoUsageCurve(raw: {t:number;v:number}[], daily = false) {
   return { mode:demoCurve, usageBucketMinutes:demoCurve==="interval"?demoBucketMinutes:undefined, total, points };
 }
 
-function demoUsage() {
-  const start=Math.floor((now()+28800)/86400)*86400-28800;
-  const n=Math.floor((now()-start)/300);
+function demoUsage(edge:boolean, period:string|null) {
+  const today=Math.floor((now()+28800)/86400)*86400-28800;
+  const step=period==="7d"?3600:300;
+  const start=today-(period==="7d"?6:period==="yesterday"?1:0)*86400;
+  const end=today+(period==="yesterday"?0:86400);
+  const n=Math.floor((Math.min(now(),end)-start)/step);
   const samples=Array.from({length:n},(_,i)=>Math.max(0,Math.sin(i*0.13)+0.3*Math.sin(i*0.5)+0.3));
-  const line=(values:number[],value:number)=>({value,points:values.map((v,i)=>({t:start+i*300,v}))});
+  const line=(values:number[],value:number)=>({value,points:values.map((v,i)=>({t:start+i*step,v}))});
   const sum=(values:number[])=>values.reduce((a,v)=>a+v,0);
-  const bytes=samples.map(v=>Math.round(v*12e6)), band=bytes.map(v=>v*8/300);
+  const bytes=samples.map(v=>Math.round(v*12e6*step/300)), band=bytes.map(v=>v*8/step);
   const req=samples.map(v=>Math.round(v*140)),hits=samples.map((v,i)=>v?85+9*Math.sin(i*0.23):0);
-  return {start,area:"china",fetchedAt:now(),series:{
+  const metrics=[["traffic","出站流量","B"],["bandwidth","峰值带宽","bps"],["request","请求数","次"],edge?["inbound","入站流量","B"]:["flux_hitrate","流量命中率","%"]].map(([metric,label,unit])=>({metric,label,unit}));
+  return {start,end,step,metrics,range:period||"today",ranges:edge?["today","yesterday","7d"]:["today"],area:edge?"":"china",fetchedAt:now(),series:{
     traffic:line(bytes,sum(bytes)),bandwidth:line(band,Math.max(0,...band)),request:line(req,sum(req)),
-    flux_hitrate:line(hits,sum(hits.map((v,i)=>v*bytes[i]))/(sum(bytes)||1)),
+    ...(edge ? {inbound:line(bytes.map(v=>v/10),sum(bytes)/10)} : {flux_hitrate:line(hits,sum(hits.map((v,i)=>v*bytes[i]))/(sum(bytes)||1))}),
   }};
 }
 
@@ -667,7 +671,19 @@ export async function demoRequest(method: string, path: string, body: any): Prom
     const total = project.collectors.filter((c: { enabled: boolean; type: string }) => c.enabled && c.type !== "push").length;
     return { ...project, live: { total, fresh: total, lastRun: iso(0) } };
   }
-  if (seg[1] === "projects" && seg[5] === "cdn-usage" && !mutation) return demoUsage();
+  if (seg[1] === "projects" && seg[5] === "cdn-usage" && !mutation) return demoUsage(resources.find(r=>r.id===seg[4])?.provider==="edgeone",q.get("range"));
+  if (seg[1]==="projects" && seg[5]==="usage" && !mutation) {
+    const item=resources.find(r=>r.id===seg[4]&&r.projectIds.includes(seg[2]));
+    if(item?.detail?.metrics?.length){
+      const key=boardRange(q.get("range")||"24h"),hours=rangeHours(key);
+      const series=Object.fromEntries(item.detail.metrics.map(({metric}:{metric:string})=>{
+        const points=range(seg[2],metric,hours);
+        return [metric,{points,value:points[points.length-1]?.v}];
+      }));
+      return {...item.detail,title:item.detail.title||"资源趋势",range:key,ranges:["1h","6h","24h","7d","30d"],series,start:now()-hours*3600,end:now(),fetchedAt:now()};
+    }
+    return item?.kind==="cdn"||item?.kind==="frontend"?demoUsage(item.provider==="edgeone",q.get("range")):{};
+  }
   if (seg[1] === "projects" && seg[2] && !mutation) {
     const proj = projects.find((x) => x.id === seg[2]);
     if (!proj) throw new Error("项目不存在");
@@ -695,6 +711,7 @@ export async function demoRequest(method: string, path: string, body: any): Prom
     if(!item) throw new Error("资源不存在");
     if(body.serverId!==undefined) item.serverId=body.serverId;
     if(body.endpoint!==undefined) item.endpoint=body.endpoint;
+    if(body.detail!==undefined) item.detail=body.detail;
     return {ok:true};
   }
   if (seg[1]==="collectors" && seg[3]==="history" && !mutation) {
@@ -745,6 +762,7 @@ export async function demoRequest(method: string, path: string, body: any): Prom
     const points=demoCurve==="interval"?result.points:result.points.filter(p=>p.t>=from);
     return {...result,from,to:now(),total,points};
   }
+  if (p === "/api/metrics"&&!q.get("metric")) return Object.keys(M[q.get("project")??""]??{});
   if (p === "/api/metrics") return range(q.get("project") ?? "", q.get("metric") ?? "", q.get("range")==="1h"?1:q.get("range")==="7d"?168:24);
 
   // agent sessions

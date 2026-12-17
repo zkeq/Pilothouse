@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -26,41 +27,75 @@ type cdnSeries struct {
 }
 
 type cdnUsage struct {
+	ResourceDetail
+	Range     string               `json:"range,omitempty"`
+	Ranges    []string             `json:"ranges,omitempty"`
+	Console   string               `json:"console,omitempty"`
 	Domain    string               `json:"domain"`
 	Start     int64                `json:"start"`
 	FetchedAt int64                `json:"fetchedAt"`
+	End       int64                `json:"end,omitempty"`
+	Step      int64                `json:"step,omitempty"`
 	Area      string               `json:"area"`
 	Series    map[string]cdnSeries `json:"series"`
 }
 
 var cdnHost = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$`)
 
-func (a *App) cdnResource(pid, rid string) (string, string, error) {
-	var endpoint, provider, area string
+type cdnTarget struct{ domain, area, provider, zone, domainID string }
+
+func init() {
+	usageAdapters["dogecloud"] = usageAdapter{
+		kinds: []string{"cdn"}, ranges: []string{"today"},
+		metrics: []DetailMetric{{"traffic", "流量", "B", "sum"}, {"bandwidth", "峰值带宽", "bps", "max"}, {"request", "请求数", "次", "sum"}, {"flux_hitrate", "流量命中率", "%", ""}},
+		fetch: func(ctx context.Context, target cdnTarget, period string, now time.Time) (cdnUsage, error) {
+			v, err := fetchCDNUsage(ctx, target.domain, target.area, now, dogeStat)
+			v.End, v.Step = v.Start+86400, 300
+			if regexp.MustCompile(`^[0-9]+$`).MatchString(target.domainID) {
+				v.Console = "https://console.dogecloud.com/cdn/domain?domainId=cdnd_" + target.domainID
+			}
+			return v, err
+		},
+	}
+}
+
+func (a *App) cdnResource(pid, rid string) (cdnTarget, error) {
+	var endpoint string
+	var target cdnTarget
 	a.Store.Read(func(st *State) {
 		p, r := findProject(st, pid), findResource(st, rid)
-		if p == nil || r == nil || r.Kind != "cdn" || !contains(r.ProjectIDs, p.ID) {
+		if p == nil || r == nil || !contains(r.ProjectIDs, p.ID) {
 			return
 		}
-		provider, endpoint, area = r.Provider, r.Endpoint, r.Meta["area"]
+		provider := strings.ToLower(r.Provider)
+		if r.Kind != "cdn" && !slices.Contains(usageAdapters[provider].kinds, r.Kind) {
+			return
+		}
+		target.provider, endpoint, target.area = provider, r.Endpoint, r.Meta["area"]
+		target.domainID = strings.TrimPrefix(orDefault(r.Meta["domain_id"], r.Meta["domainId"]), "cdnd_")
+		target.zone = r.Meta["zone_id"]
+		if target.zone == "" {
+			target.zone = r.Meta["zone"]
+		}
 	})
-	if provider == "" && endpoint == "" {
-		return "", "", notFound("项目中找不到该 CDN 资源")
+	if target.provider == "" && endpoint == "" {
+		return target, notFound("项目中找不到该 CDN 资源")
 	}
-	if !strings.EqualFold(provider, "dogecloud") {
-		return "", "", badRequest("当前 CDN 暂未接入厂商用量接口")
+	if _, ok := usageAdapters[target.provider]; !ok {
+		return target, badRequest("当前 CDN 暂未接入厂商用量接口")
 	}
 	if !strings.Contains(endpoint, "://") {
 		endpoint = "https://" + endpoint
 	}
 	u, err := url.Parse(endpoint)
 	if err != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || !cdnHost.MatchString(strings.ToLower(u.Hostname())) {
-		return "", "", badRequest("请为 CDN 资源配置单个加速域名")
+		return target, badRequest("请为 CDN 资源配置单个加速域名")
 	}
-	if area != "oversea" {
-		area = "china"
+	if target.area != "oversea" {
+		target.area = "china"
 	}
-	return strings.ToLower(u.Hostname()), area, nil
+	target.domain = strings.ToLower(u.Hostname())
+	return target, nil
 }
 
 var errDogeConfig = errors.New("未配置多吉云接口，请检查服务端的多吉云凭据或 doge.py")
@@ -188,15 +223,24 @@ func fetchCDNUsage(ctx context.Context, domain, area string, now time.Time, fetc
 	return result, nil
 }
 
-func (a *App) readCDNUsage(ctx context.Context, pid, rid string) (cdnUsage, error) {
-	domain, area, err := a.cdnResource(pid, rid)
+func (a *App) readCDNUsage(ctx context.Context, pid, rid, period string) (cdnUsage, error) {
+	target, err := a.cdnResource(pid, rid)
 	if err != nil {
 		return cdnUsage{}, err
 	}
-	return fetchCDNUsage(ctx, domain, area, time.Now(), dogeStat)
+	adapter := usageAdapters[target.provider]
+	if period == "" {
+		period = adapter.ranges[0]
+	}
+	if !slices.Contains(adapter.ranges, period) {
+		return cdnUsage{}, badRequest("该资源不支持所选时间范围")
+	}
+	u, err := adapter.fetch(ctx, target, period, time.Now())
+	u.Metrics, u.Ranges, u.Range = adapter.metrics, adapter.ranges, period
+	return u, err
 }
 
 func (a *App) handleCDNUsage(w http.ResponseWriter, r *http.Request) (any, error) {
 	w.Header().Set("Cache-Control", "no-store")
-	return a.readCDNUsage(r.Context(), r.PathValue("id"), r.PathValue("resource"))
+	return a.readCDNUsage(r.Context(), r.PathValue("id"), r.PathValue("resource"), r.URL.Query().Get("range"))
 }

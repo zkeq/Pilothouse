@@ -58,9 +58,9 @@ func TestCDNUsageResourceScope(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	domain, area, err := a.cdnResource("p", "a")
-	if domain != "app.example.com" || area != "china" || err != nil {
-		t.Fatal(domain, area, err)
+	target, err := a.cdnResource("p", "a")
+	if target.domain != "app.example.com" || target.area != "china" || err != nil {
+		t.Fatal(target, err)
 	}
 	for id, code := range map[string]int{"b": 404, "c": 400, "d": 404, "absent": 404} {
 		topologyRequest(t, a, "GET", "/api/projects/p/resources/"+id+"/cdn-usage", "", code)

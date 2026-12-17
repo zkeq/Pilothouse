@@ -58,6 +58,7 @@ var hostTools = []ToolDef{
 			"provider": pStr("厂商/平台，如 edgeone, cloudflare, tencentcloud, aliyun, docker, vercel, self"),
 			"name":     pStr("显示名"), "endpoint": pStr("访问地址/域名/区域 ID"), "server_id": pStr("实际部署的服务器 ID，用于架构图同机分组，可用 ph_get_topology 查询。留空解除关联。"),
 			"container": pStr("容器名"), "upstream": pStr("请求的下一跳资源 ID"), "meta": pFreeObj("其他键值，如 zone_id、site_id、region"), "notes": pStr("备注"),
+			"detail": pFreeObj("任意资源详情。{title,metrics:[{metric,label,unit,agg}]}，metric 取项目内指标名，agg 支持 last/max/avg/min/sum/delta。传 {} 恢复自动。"),
 		}, "project_ids", "kind", "name")},
 	{Name: "ph_request_server", Label: "请求服务器凭据", Description: "在对话中弹出服务器登录表单，让用户填写 IP、端口、账号、密码或私钥。凭据不会经过模型。会阻塞直到用户提交，随后自动测试 SSH 连接并返回 server_id 与系统信息。需要接入新服务器时必须用它，不要让用户把密码发在聊天里。",
 		Parameters: obj(map[string]any{"name": pStr("建议的服务器名"), "host": pStr("已知的 IP/域名（可预填）"), "user": pStr("预填用户名，默认 root"), "port": pNum("预填端口，默认 22"), "reason": pStr("为什么需要这台服务器")})},
@@ -90,8 +91,8 @@ var hostTools = []ToolDef{
 		}, "project_id", "title", "type")},
 	{Name: "ph_query_metrics", Label: "查询指标", Description: "查询项目指标。不传 metric 时列出所有指标名与最新值；传 metric 时返回该时间范围的统计与采样点。指标可能已停采，按 at 区分。当前健康与告警以 ph_overview 的 activeHealth 为准，单盘不参与默认告警。",
 		Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "metric": pStr("指标名"), "range": pStr("1h|6h|12h|24h|3d|7d|30d，默认 24h")}, "project_id")},
-	{Name: "ph_push_metrics", Label: "写入指标", Description: "直接写入一组指标值（时间为当前）。适合一次性补录或你在排障中计算出的值；周期性数据请用采集器。",
-		Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "metrics": pFreeObj("指标名→数值")}, "project_id", "metrics")},
+	{Name: "ph_push_metrics", Label: "写入指标", Description: "metrics 写入当前值。补录历史时传 metrics={}，history 为完整指标名到 [{t,v}] 的映射，t 为过去 30 天内的 Unix 秒。每次最多 5000 点，跳过同秒已有采样，历史值不触发当前告警。只使用真实来源。持续采集请用采集器。",
+		Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "metrics": pFreeObj("指标名→当前值，纯补录时传 {}"), "history": pFreeObj("历史指标名→[{t:Unix秒,v:数值}]，不触发实时告警")}, "project_id", "metrics")},
 	{Name: "ph_upsert_alert_rule", Label: "配置告警规则", Description: "为指标设置阈值告警，触发后推送到所有通知渠道。采集器失败与业务任务失败会自动告警，无需配置。",
 		Parameters: obj(map[string]any{"id": pStr("更新时传"), "project_id": pStr("项目 ID"), "name": pStr("规则名"), "metric": pStr("指标全名"), "op": pEnum("比较", ">", ">=", "<", "<=", "==", "!="), "threshold": pNum("阈值"), "for": pNum("连续几次满足才触发，默认 1"), "severity": pEnum("级别", "info", "warning", "critical")}, "project_id", "name", "metric", "op", "threshold")},
 	{Name: "ph_memory", Label: "项目记忆", Description: "读写项目记忆（运维文档：部署方式、修复方法、重启条件等规则）。op=get 读取；set 覆盖；append 追加一段；import 从文件导入（path 为文件路径，server_id 不填表示 Pilothouse 主机，填则从远程服务器读取，例如开发 Agent 写的 AGENTS.md / OPERATIONS.md），导入后记录来源以便日后刷新。",
@@ -260,8 +261,12 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 			return "", err
 		}
 		return toJSON(result), nil
-	case "ph_get_cdn_usage":
-		usage, err := a.readCDNUsage(ctx, aStr(args, "project_id"), aStr(args, "resource_id"))
+	case "ph_get_cdn_usage", "ph_get_resource_usage":
+		read := a.readCDNUsage
+		if name == "ph_get_resource_usage" {
+			read = a.resourceUsage
+		}
+		usage, err := read(ctx, aStr(args, "project_id"), aStr(args, "resource_id"), aStr(args, "range"))
 		if err != nil {
 			return "", err
 		}
@@ -337,6 +342,16 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 
 	case "ph_upsert_resource":
 		var r Resource
+		var detail ResourceDetail
+		if aHas(args, "detail") {
+			raw, _ := json.Marshal(args["detail"])
+			if err := json.Unmarshal(raw, &detail); err != nil {
+				return "", badRequest("详情配置格式不正确")
+			}
+			if err := detail.validate(); err != nil {
+				return "", err
+			}
+		}
 		err := st.Write(func(s *State) error {
 			if sid := aStr(args, "server_id"); sid != "" {
 				sv := findServer(s, sid)
@@ -371,6 +386,9 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 			}
 			if aHas(args, "meta") {
 				x.Meta = aStrMap(args, "meta")
+			}
+			if aHas(args, "detail") {
+				x.Detail = &detail
 			}
 			if aStr(args, "id") == "" {
 				s.Resources = append(s.Resources, x)
@@ -508,6 +526,14 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 
 	case "ph_push_metrics":
 		pid := aStr(args, "project_id")
+		count := 0
+		if aHas(args, "history") {
+			var err error
+			count, err = a.importMetricHistory(pid, args["history"])
+			if err != nil {
+				return "", err
+			}
+		}
 		vals := map[string]float64{}
 		for k, v := range aMap(args, "metrics") {
 			if f, ok := v.(float64); ok {
@@ -515,8 +541,13 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 				st.Metrics.Add(pid, k, time.Now(), f)
 			}
 		}
-		a.Alerts.EvaluateRules(pid, vals)
+		if len(vals) > 0 {
+			a.Alerts.EvaluateRules(pid, vals)
+		}
 		st.Changed("metrics", pid)
+		if count > 0 {
+			return fmt.Sprintf("已写入 %d 个当前值、%d 个历史点", len(vals), count), nil
+		}
 		return fmt.Sprintf("已写入 %d 个指标", len(vals)), nil
 
 	case "ph_upsert_alert_rule":

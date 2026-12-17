@@ -377,6 +377,10 @@ func (m *Metrics) Save() {
 }
 
 func (m *Metrics) Add(projectID, name string, t time.Time, v float64) {
+	m.addSample(projectID, name, t, v, true)
+}
+
+func (m *Metrics) addSample(projectID, name string, t time.Time, v float64, replace bool) bool {
 	key := metricKey(projectID, name)
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -384,13 +388,19 @@ func (m *Metrics) Add(projectID, name string, t time.Time, v float64) {
 	p := Point{T: t.Unix(), V: v}
 	if n := len(pts); n > 0 && pts[n-1].T >= p.T {
 		if pts[n-1].T == p.T {
+			if !replace {
+				return false
+			}
 			pts[n-1] = p
 			m.dirty = true
-			return
+			return true
 		}
 		// out-of-order: insert sorted
 		idx := sort.Search(n, func(i int) bool { return pts[i].T >= p.T })
 		if idx < n && pts[idx].T == p.T {
+			if !replace {
+				return false
+			}
 			pts[idx] = p
 		} else {
 			pts = append(pts, Point{})
@@ -413,6 +423,7 @@ func (m *Metrics) Add(projectID, name string, t time.Time, v float64) {
 	}
 	m.Series[key] = pts
 	m.dirty = true
+	return true
 }
 
 // Query averages older buckets but keeps the latest sample exact for live charts.

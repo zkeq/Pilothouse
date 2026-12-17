@@ -34,7 +34,8 @@ type topologyConfig struct {
 }
 
 var topologyTools = []ToolDef{
-	{Name: "ph_get_cdn_usage", Label: "查看 CDN 今日用量", Description: "按单个多吉云 CDN 资源实时读取北京时间今日用量，独立于面板本地采样。返回流量字节、峰值带宽 bit/s、请求数、流量命中率 %。指定 metric 可取得对应五分钟分段。没有返回的指标不可当成零。", Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "resource_id": pStr("项目内多吉云 CDN 资源 ID"), "metric": pEnum("可选，指定要读取的五分钟曲线", "traffic", "bandwidth", "request", "flux_hitrate")}, "project_id", "resource_id")},
+	{Name: "ph_get_resource_usage", Label: "查询资源详情", Description: "按项目和资源 ID 查询通用详情。省略 range 和 metric 先读取 ranges、metrics 及汇总，再用返回的范围、指标名读取曲线。", Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "resource_id": pStr("资源 ID"), "range": pStr("返回的 ranges 中的一项"), "metric": pStr("返回的 metrics 中的指标名")}, "project_id", "resource_id")},
+	{Name: "ph_get_cdn_usage", Label: "查看 CDN 用量", Description: "直接按单个域名查询多吉云 CDN 或 EdgeOne 的流量、峰值带宽和请求数。多吉云还提供流量命中率，EdgeOne 还提供入站字节。默认北京时间今日，EdgeOne 还支持昨日和近七天。缺失值不可当成零。", Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "resource_id": pStr("CDN 或 EdgeOne 前端、域名资源 ID"), "range": pEnum("可选，今日和昨日按五分钟，近七天按小时", "today", "yesterday", "7d"), "metric": pEnum("可选，指定要读取的曲线，省略时只返回汇总", "traffic", "bandwidth", "request", "flux_hitrate", "inbound")}, "project_id", "resource_id")},
 	{Name: "ph_monitor_resource", Label: "启用资源监控", Description: "按用户要求为已有容器或服务器启用监控，重复调用复用采集器。resource_id 和 server_id 二选一。服务器采集内存、CPU、全部分区、项目卷及网络，容器采集 CPU、内存、流量等。使用 ph_get_topology 查 ID。", Parameters: obj(map[string]any{
 		"project_id": pStr("项目 ID 或名称"), "resource_id": pStr("要监控的容器资源 ID"), "server_id": pStr("要监控的服务器 ID"), "interval_sec": pNum("采样秒数，新增默认 300")}, "project_id")},
 	{Name: "ph_get_monitor_history", Label: "查询资源历史与采集日志", Description: "查询已有服务器或容器的采集日志、分盘信息、当前用量以及历史折线数据。只读。activeHealth 是当前采集结论，logs 是历史记录。不要把历史 warn 或分盘占用当成当前告警。采样点最多 24 个，日志最近 12 条，完整指标请用 ph_query_metrics。", Parameters: obj(map[string]any{
@@ -110,7 +111,7 @@ func (a *App) readTopology(id string) (any, error) {
 		}
 		resources := []map[string]any{}
 		for _, r := range projectResources(s, p.ID) {
-			resources = append(resources, map[string]any{"id": r.ID, "name": r.Name, "kind": r.Kind, "endpoint": r.Endpoint, "provider": r.Provider, "upstream": r.Upstream, "source": r.Meta["source"], "domain_id": r.Meta["domain_id"], "container": r.Container, "server_id": r.ServerID})
+			resources = append(resources, map[string]any{"id": r.ID, "name": r.Name, "kind": r.Kind, "endpoint": r.Endpoint, "provider": r.Provider, "upstream": r.Upstream, "source": r.Meta["source"], "domain_id": r.Meta["domain_id"], "container": r.Container, "server_id": r.ServerID, "detail": r.Detail})
 		}
 		servers := make([]map[string]string, 0, len(s.Servers))
 		for _, sv := range s.Servers {

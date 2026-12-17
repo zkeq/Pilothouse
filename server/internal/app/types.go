@@ -64,6 +64,7 @@ type Resource struct {
 	Container  string            `json:"container,omitempty"`
 	Upstream   string            `json:"upstream,omitempty"` // resource id requests flow to next
 	Meta       map[string]string `json:"meta"`
+	Detail     *ResourceDetail   `json:"detail,omitempty"`
 	Notes      string            `json:"notes"`
 	CreatedAt  time.Time         `json:"createdAt"`
 }

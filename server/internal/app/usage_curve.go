@@ -92,6 +92,13 @@ func (a *App) plotSeries(pid, metric string, since time.Time, cfg, row, data map
 	}
 	raw := a.Store.Metrics.Query(pid, metric, since, 0)
 	pts := d.points(raw, counter, 0)
+	factor := cfgNum(row, "factor", 1)
+	if factor != 1 {
+		pts = append([]Point(nil), pts...)
+		for i := range pts {
+			pts[i].V *= factor
+		}
+	}
 	display := pts
 	if counter == "" {
 		display = samplePoints(pts, 160)
@@ -112,7 +119,7 @@ func (a *App) plotSeries(pid, metric string, since time.Time, cfg, row, data map
 	}
 	if counter == "" || d.mode == "cumulative" {
 		if latest, ok := a.currentPoint(pid, metric, since, raw); ok {
-			line["latest"] = latest.V
+			line["latest"] = latest.V * factor
 		}
 	}
 	return line

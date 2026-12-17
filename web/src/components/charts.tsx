@@ -21,7 +21,10 @@ function useWidth<T extends HTMLElement>() {
 export function Sparkline({ points, height = 34, color = "var(--s1)", fill = true }: { points?: Point[] | null; height?: number; color?: string; fill?: boolean }) {
   const gid = useId().replace(/:/g, "");
   const pts = points ?? [];
-  if (pts.length < 2) return <div style={{ height }} />;
+  if (pts.length < 2) return <small className="muted" style={{ minHeight:height, display:"flex", alignItems:"center",gap:6 }}>
+    {pts.length===1 && <i style={{width:6,height:6,borderRadius:"50%",background:color}}/>}
+    {pts.length===1?"首个采样点 · 等待下次采集":"等待采样"}
+  </small>;
   const W = 120;
   const min = Math.min(...pts.map((p) => p.v));
   const max = Math.max(...pts.map((p) => p.v));
@@ -192,6 +195,7 @@ export function TimeChart({
 
   return (
     <div className="chart-wrap" ref={ref} onBlur={() => setHover(null)} tabIndex={-1} style={{ minHeight: height }}>
+      {live.length>0 && live.every(s=>s.points.length===1) && <small className="muted" style={{display:"block",marginBottom:6}}>首个采样点 · 下次采集后显示趋势线</small>}
       {live.length > 1 && (
         <div className="legend">
           {live.map((s, i) => (

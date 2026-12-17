@@ -38,8 +38,15 @@ ph_query_metrics {"project_id":"<项目ID>"}
 ph_query_metrics {"project_id":"<项目ID>","metric":"<指标前缀>mem_mb","range":"24h"}
 ph_get_monitor_history {"collector_id":"<采集器ID>","range":"24h"}
 ph_get_cdn_usage {"project_id":"<项目ID>","resource_id":"<CDN资源ID>","metric":"traffic"}
+ph_get_cdn_usage {"project_id":"<项目ID>","resource_id":"<EdgeOne前端ID>","range":"7d","metric":"request"}
+ph_get_resource_usage {"project_id":"<项目ID>","resource_id":"<资源ID>"}
+ph_upsert_resource {"id":"<资源ID>","project_ids":["<项目ID>"],"kind":"storage","name":"对象存储","detail":{"title":"存储与对象","metrics":[{"metric":"store.used_gb","label":"已使用","unit":"GB","agg":"last"},{"metric":"store.objects","label":"对象数","unit":"个","agg":"last"}]}}
 
 项目面板右上角的时间范围默认最近 24 小时。切换只影响当前视图，组件配置保持原样。GET /boards/<项目ID>?range=7d 可临时查看 7 天数据。LIVE 每 5 秒刷新当前值，历史曲线按后台周期记录。指标查询可用 1h、6h、12h、24h、3d、7d、30d。跨日查看日累计曲线时，北京时间零点会重新计数。
+
+任何平台、任何资源类型都可以定义 detail。先读项目指标，缺少指标时用授权的采集器或推送接入服务商数据。再将项目内的完整指标名、标签、单位和汇总方式写入 detail.metrics。更新时保留原名称、类型和所有所属项目。agg 支持 last、max、min、avg、delta、sum，累计值用 last，只有不重叠的分段值才用 sum。详情优先显示自定义曲线，传 detail={} 恢复自动。用 ph_get_resource_usage 先读 ranges 和 metrics，再传 range 和 metric 取曲线。主页 stat 可用 config.sources 指定多组 {project,metric,factor}，daily=true 从北京时间零点起汇总各来源最新值。chart 的每项 series 也支持 factor 做单位换算。避免把账号总量和其下属域名叠加。
+
+EdgeOne 资源用 provider=edgeone，kind 支持 frontend、cdn 和 domain。endpoint 填单个实际域名，meta.zone_id 填真实站点 ID。Pilothouse 主机上的 tccli 需要有 teo DescribeTimingL7AnalysisData 查询权限。range 默认 today，可选 yesterday（均为北京时间五分钟明细）或 7d（含今日的七个自然日，按小时）。metric 支持 traffic（出站字节）、inbound（入站字节）、bandwidth（出站带宽 bit/s）、request（请求数）。省略 metric 返回汇总。详情单独查询，不会写入本地采样。
 
 多吉云详情按单个域名实时查询今日数据。资源要设 kind 为 cdn、provider 为 dogecloud、endpoint 为加速域名，境外节点设 meta.area 为 oversea。省略 metric 获取四项汇总。选择 traffic（字节）、bandwidth（bit/s）、request（次数）或 flux_hitrate（百分比）获取该项北京时间五分钟明细。缺项表示尚未取得数据。查询不会写入本地采样。主页和项目看板用本地指标，chart 的 series 项可用 counter 指定 daily（每日累计）、total（连续计数器）或 gauge（瞬时或已经分段）。「设置 → 通用」的分时与累计选项只切换累计数据的曲线，默认显示累计值。分时模式按整点对齐，以 usageBucketMinutes 指定的 5 或 15 分钟汇总增量，时间戳表示起点。当前时段数据仍在增加。采集频率独立设置，原始数据仍可用 ph_query_metrics 查询。
 
@@ -105,6 +112,7 @@ ph_monitor_resource {"project_id":"<项目ID>","resource_id":"<容器资源ID>",
 ph_upsert_collector {"project_id":"<项目ID>","type":"http","name":"健康检查","metric_prefix":"api.","interval_sec":300,"fail_after":2,"config":{"url":"https://example.invalid/health","expectStatus":"200"}}
 ph_run_collector {"id":"<已核对的采集器ID>"}
 ph_push_metrics {"project_id":"<项目ID>","metrics":{"jobs.duration_ms":235}}
+ph_push_metrics {"project_id":"<项目ID>","metrics":{},"history":{"site.traffic_mb":[{"t":1797437100,"v":3.2}]}}
 ph_upsert_alert_rule {"project_id":"<项目ID>","name":"整机存储","metric":"<实际前缀>disk_all_pct","op":">=","threshold":85,"for":3,"severity":"warning"}
 
 ph_monitor_resource 的 server_id 与 resource_id 二选一，优先复用。普通采集器更新须带 id，config 中 serverId 用驼峰，值用字符串。server 采主机，docker 采容器，http 检查接口，command 在本机运行，ssh_command 在指定服务器运行，push 等待主动上报。命令采集器只运行可重复且无副作用的查询脚本，输出 {"metrics":{"traffic_mb":12.4,"requests":250},"message":"采集完成"}。配置保存会立即试跑，检查 firstRun.status、message 和 values。前缀与指标名直接拼接。打开项目页可触发每 5 秒一次的主动采集，离开后按原周期运行，注意厂商配额。ph_push_metrics 只用于明确要求的一次性真实数据写入。规则 for 表示连续命中次数。采集器失败和任务失败已有自动告警，不要重复配置。

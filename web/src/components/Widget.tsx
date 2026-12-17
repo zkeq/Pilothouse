@@ -61,6 +61,7 @@ export function WidgetBody({ w, compact }: { w: Widget; compact?: boolean }) {
               <span className="muted">{c.hint ?? (c.agg && c.agg !== "last" ? `近 ${boardRanges[boardRange(d.range ?? c.range)]}` : d.at ? relTime(d.at) : "")}</span>
             </div>
           </div>
+          {d.expected > d.available && <small className="muted">已采集 {d.available}/{d.expected} 个来源</small>}
           {c.sparkline !== false && d.spark && <Sparkline points={d.spark} height={compact ? 28 : 38} />}
         </div>
       );
@@ -372,7 +373,7 @@ export function MiniMetric({ w, to, color }: { w: Widget; to: string; color?: st
     <Link to={to} className="mini">
       <div className="mini-label">{w.title}</div>
       <div className="mini-value">{value}</div>
-      {spark && spark.length > 1 ? <Sparkline points={spark} height={29} color={color} /> : foot}
+      {spark?.length ? <Sparkline points={spark} height={29} color={color} /> : foot}
       {spark && spark.length > 1 && foot}
     </Link>
   );

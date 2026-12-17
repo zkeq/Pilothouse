@@ -1,9 +1,9 @@
-import { CdnUsage } from "./CdnUsage";
+import { ResourceUsage } from "./ResourceUsage";
 import { MonitorHistory } from "./MonitorHistory";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useQueries } from "@tanstack/react-query";
-import { ExternalLink, Waypoints } from "lucide-react";
+import { Waypoints } from "lucide-react";
 import { trafficPoints, type Graph, type TopologyConfig } from "../lib/architecture";
 import { boardRanges, rangeHours } from "../lib/boardRange";
 import { useBoardRange, useInvalidate, useServers } from "../lib/queries";
@@ -29,13 +29,9 @@ export function ResourceInfo({r,graph,collectors,close,projectId}:{projectId?:st
     finally{setSaving(false)}
   };
   const sampler=collectors.find(c=>c.resourceId===r.id && (c.type==="docker"||c.type==="server"));
-  const domain = r.meta?.domain_id?.replace(/^cdnd_/,"");
-  const consoleUrl = r.provider==="dogecloud" && domain && /^\d+$/.test(domain)
-    ? "https://console.dogecloud.com/cdn/domain?domainId=cdnd_"+domain : undefined;
-  const cdn = r.kind==="cdn" && !!projectId;
-  return createPortal(<Modal wide={!!sampler || cdn} title={r.name} onClose={close}>
+  return createPortal(<Modal wide={!!sampler || !!projectId} title={r.name} onClose={close}>
     <div className="arch-info">
-      {cdn && <CdnUsage project={projectId!} resource={r.id} provider={providerLabel[r.provider] || r.provider || "CDN"}/>}
+      {projectId && <ResourceUsage key={r.id} project={projectId} resource={r} provider={providerLabel[r.provider] || r.provider}/>}
       {sampler && <MonitorHistory id={sampler.id}/>}
       {r.kind!=="cdn" && r.kind!=="domain" && r.kind!=="origin" && <div>
         <small>所属服务器{r.projectIds.length>1 && " · 同步到共享此资源的所有项目"}</small>
@@ -59,7 +55,6 @@ export function ResourceInfo({r,graph,collectors,close,projectId}:{projectId?:st
       {r.endpoint && <div><small>地址</small>{r.endpoint}</div>}
       {r.container && <div><small>容器</small>{r.container}</div>}
       {r.meta?.source && <div><small>回源</small>{r.meta.source}</div>}
-      {consoleUrl && <a className="btn sm" target="_blank" rel="noreferrer" href={consoleUrl}>多吉云域名管理 <ExternalLink size={13}/></a>}
       {graph.edges.filter(e=>e.from===r.id||e.to===r.id).map(e=><div key={e.from+e.to}>
         <small>{e.label || "依赖"}</small>{graph.nodes.get(e.to)?.name} → {graph.nodes.get(e.from)?.name}
       </div>)}

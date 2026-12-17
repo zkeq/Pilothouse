@@ -248,16 +248,21 @@ func (a *App) Handler() http.Handler {
 	// resources
 	api("POST /api/projects/{id}/resources/{resource}/monitor", a.monitorContainer)
 	api("GET /api/projects/{id}/resources/{resource}/cdn-usage", a.handleCDNUsage)
+	api("GET /api/projects/{id}/resources/{resource}/usage", a.handleResourceUsage)
 	api("PATCH /api/resources/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct {
-			Endpoint *string `json:"endpoint"`
-			ServerID *string `json:"serverId"`
+			Endpoint *string         `json:"endpoint"`
+			ServerID *string         `json:"serverId"`
+			Detail   *ResourceDetail `json:"detail"`
 		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		if in.Endpoint == nil && in.ServerID == nil {
-			return nil, badRequest("请指定资源地址或所属服务器")
+		if in.Endpoint == nil && in.ServerID == nil && in.Detail == nil {
+			return nil, badRequest("请指定资源地址、所属服务器或详情配置")
+		}
+		if err := in.Detail.validate(); err != nil {
+			return nil, err
 		}
 		var projects []string
 		err := a.Store.Write(func(st *State) error {
@@ -278,6 +283,9 @@ func (a *App) Handler() http.Handler {
 			}
 			if in.Endpoint != nil {
 				res.Endpoint = strings.TrimSpace(*in.Endpoint)
+			}
+			if in.Detail != nil {
+				res.Detail = in.Detail
 			}
 			projects = append(projects, res.ProjectIDs...)
 			return nil
