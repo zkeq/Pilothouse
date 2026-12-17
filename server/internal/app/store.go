@@ -87,6 +87,9 @@ func applyDefaults(st *State) {
 	if st.Settings.DefaultInterval <= 0 {
 		st.Settings.DefaultInterval = 300
 	}
+	if st.Settings.ModelProtocol == "" {
+		st.Settings.ModelProtocol = "openai"
+	}
 	if st.Settings.ThinkingLevel == "" {
 		st.Settings.ThinkingLevel = "medium"
 	}

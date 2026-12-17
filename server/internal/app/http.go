@@ -679,10 +679,20 @@ func (a *App) Handler() http.Handler {
 		if aHas(in, "approvalMode") && !validApproval(aStr(in, "approvalMode")) {
 			return nil, badRequest("不支持的命令审批模式")
 		}
+		if aHas(in, "modelProtocol") && !validModelProtocol(aStr(in, "modelProtocol")) {
+			return nil, badRequest("不支持的模型协议")
+		}
 		restart, approvalChanged := false, false
 		_ = a.Store.Write(func(st *State) error {
 			s := &st.Settings
-			for k, ptr := range map[string]*string{"engine": &s.Engine, "modelBaseUrl": &s.ModelBaseURL, "model": &s.Model, "thinkingLevel": &s.ThinkingLevel, "ompPath": &s.OmpPath, "instanceName": &s.InstanceName, "publicUrl": &s.PublicURL, "approvalMode": &s.ApprovalMode} {
+			if aHas(in, "modelBaseUrl") {
+				in["modelBaseUrl"] = cleanModelBase(aStr(in, "modelBaseUrl"))
+				if !sameModelEndpoint(s.ModelBaseURL, aStr(in, "modelBaseUrl")) {
+					s.ModelAPIKey = ""
+					s.Models = nil
+				}
+			}
+			for k, ptr := range map[string]*string{"engine": &s.Engine, "modelProtocol": &s.ModelProtocol, "modelBaseUrl": &s.ModelBaseURL, "model": &s.Model, "thinkingLevel": &s.ThinkingLevel, "ompPath": &s.OmpPath, "instanceName": &s.InstanceName, "publicUrl": &s.PublicURL, "approvalMode": &s.ApprovalMode} {
 				if aHas(in, k) {
 					if *ptr != aStr(in, k) {
 						approvalChanged = approvalChanged || k == "approvalMode"
@@ -698,6 +708,9 @@ func (a *App) Handler() http.Handler {
 			if aHas(in, "models") {
 				s.Models = aStrList(in, "models")
 			}
+			if s.ModelProtocol == "gemini" && aHas(in, "model") {
+				s.Model = strings.TrimPrefix(s.Model, "models/")
+			}
 			if v := aNum(in, "defaultInterval", 0); v >= 15 {
 				s.DefaultInterval = int(v)
 			}
@@ -711,23 +724,24 @@ func (a *App) Handler() http.Handler {
 	})
 	api("POST /api/settings/models/discover", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct {
-			BaseURL string `json:"baseUrl"`
-			APIKey  string `json:"apiKey"`
+			Protocol string `json:"modelProtocol"`
+			BaseURL  string `json:"baseUrl"`
+			APIKey   string `json:"apiKey"`
 		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		if in.APIKey == "" {
-			a.Store.Read(func(st *State) { in.APIKey = st.Settings.ModelAPIKey })
-		}
-		ids, err := DiscoverModels(r.Context(), in.BaseURL, in.APIKey)
+		a.Store.Read(func(st *State) {
+			if in.Protocol == "" {
+				in.Protocol = st.Settings.ModelProtocol
+			}
+			if in.APIKey == "" && sameModelEndpoint(in.BaseURL, st.Settings.ModelBaseURL) {
+				in.APIKey = st.Settings.ModelAPIKey
+			}
+		})
+		ids, base, err := DiscoverModels(r.Context(), in.Protocol, in.BaseURL, in.APIKey)
 		if err != nil {
 			return nil, badRequest("获取模型失败：" + err.Error())
-		}
-		base := ""
-		if len(ids) > 0 && strings.HasPrefix(ids[0], "__base__:") {
-			base = strings.TrimPrefix(ids[0], "__base__:")
-			ids = ids[1:]
 		}
 		sort.Strings(ids)
 		return map[string]any{"models": ids, "baseUrl": base}, nil
@@ -990,7 +1004,7 @@ func (a *App) publicSettings() map[string]any {
 	var s Settings
 	a.Store.Read(func(st *State) { s = st.Settings })
 	return map[string]any{
-		"engine": s.Engine, "modelBaseUrl": s.ModelBaseURL, "hasApiKey": s.ModelAPIKey != "", "model": s.Model, "models": nonNil(s.Models),
+		"engine": s.Engine, "modelProtocol": s.ModelProtocol, "modelBaseUrl": s.ModelBaseURL, "hasApiKey": s.ModelAPIKey != "", "model": s.Model, "models": nonNil(s.Models),
 		"thinkingLevel": s.ThinkingLevel, "ompPath": s.OmpPath, "defaultInterval": s.DefaultInterval, "instanceName": s.InstanceName,
 		"publicUrl": s.PublicURL, "approvalMode": approvalMode(s.ApprovalMode), "updateAPI": 1, "version": a.Version, "detectedUrl": a.PublicURL(),
 	}

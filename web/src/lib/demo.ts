@@ -470,6 +470,7 @@ async function continueDemo(sid: string, answer: any) {
 // --- router -----------------------------------------------------------------------
 
 const demoKeys: import("./externalAgent").ExternalKey[] = [];
+let demoModel = { modelProtocol: "openai", modelBaseUrl: "https://api.example.com/v1", hasApiKey: true, model: "demo-chat", models: ["demo-chat", "demo-reasoner"], thinkingLevel: "medium" };
 
 export async function demoRequest(method: string, path: string, body: any): Promise<any> {
   await wait(120 + Math.random() * 160);
@@ -596,9 +597,21 @@ export async function demoRequest(method: string, path: string, body: any): Prom
       { id: "chn_1", name: "我的 iPhone", type: "bark", config: { server: "https://api.day.app", key: "••••Q8xk" }, minSeverity: "warning", enabled: true, lastError: "", lastSentAt: iso(9400) },
       { id: "chn_2", name: "运维飞书群", type: "feishu", config: { webhook: "••••a91c" }, minSeverity: "critical", enabled: true, lastError: "", lastSentAt: iso(31000) },
     ];
-  if (p === "/api/settings" && !mutation)
-    return { engine: "auto", modelBaseUrl: "https://api.deepseek.com/v1", hasApiKey: true, model: "deepseek-chat", models: ["deepseek-chat", "deepseek-reasoner"], thinkingLevel: "medium", ompPath: "/root/.bun/bin/omp", defaultInterval: 300, instanceName: "pilothouse-hk", publicUrl: "https://43-154-x-x.sslip.io", approvalMode: "always-ask", updateAPI:1, version: "demo", detectedUrl: "https://43-154-x-x.sslip.io" };
-  if (p === "/api/settings/models/discover") return { models: ["deepseek-chat", "deepseek-reasoner"], baseUrl: "" };
+  if (p === "/api/settings") {
+    if (mutation && body?.modelProtocol) {
+      const { modelProtocol, modelBaseUrl, model, models, thinkingLevel } = body;
+      const hasApiKey = !!body.modelApiKey || (demoModel.hasApiKey && demoModel.modelBaseUrl === modelBaseUrl);
+      demoModel = { modelProtocol, modelBaseUrl, model, models, thinkingLevel, hasApiKey };
+    }
+    return { engine: "auto", ...demoModel, ompPath: "/root/.bun/bin/omp", defaultInterval: 300, instanceName: "pilothouse-hk", publicUrl: "https://43-154-x-x.sslip.io", approvalMode: "always-ask", updateAPI:1, version: "demo", detectedUrl: "https://43-154-x-x.sslip.io" };
+  }
+  if (p === "/api/settings/models/discover") {
+    const byProtocol: Record<string, string[]> = {
+      openai: ["demo-chat", "demo-reasoner"], responses: ["demo-responses", "demo-mini"],
+      anthropic: ["demo-sonnet", "demo-haiku"], gemini: ["demo-flash", "demo-pro"],
+    };
+    return { models: byProtocol[body.modelProtocol] ?? byProtocol.openai, baseUrl: body.baseUrl };
+  }
   if (p === "/api/agent/status") return { engine: "omp", ompPath: "/root/.bun/bin/omp", ompVersion: "omp 19.7.1", installing: false, log: "", exitErr: "" };
   if (p === "/api/metrics") return range(q.get("project") ?? "", q.get("metric") ?? "", q.get("range")==="1h"?1:q.get("range")==="7d"?168:24);
 

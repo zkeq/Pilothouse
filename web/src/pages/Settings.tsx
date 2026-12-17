@@ -1,23 +1,14 @@
 import { ServerUpdate } from "../components/ServerUpdate";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bot, BellRing, Cpu, Download, Loader2, LogOut, Plus, RefreshCw, Send, Trash2, Check, Search, Link2 } from "lucide-react";
+import { Bot, BellRing, Cpu, Download, Loader2, LogOut, Plus, RefreshCw, Send, Trash2, Check, ChevronDown, Link2 } from "lucide-react";
 import { useAgentStatus, useChannels, useSettings, useInvalidate } from "../lib/queries";
 import { del, patch, post } from "../lib/api";
 import { activeConnection, addConnection, setActive } from "../lib/conn";
 import { relTime, cx } from "../lib/format";
 import { Field, Modal, Skel, Toggle, toast } from "../components/ui";
-
-const PRESETS = [
-  { name: "DeepSeek", url: "https://api.deepseek.com/v1" },
-  { name: "硅基流动", url: "https://api.siliconflow.cn/v1" },
-  { name: "阿里百炼", url: "https://dashscope.aliyuncs.com/compatible-mode/v1" },
-  { name: "Moonshot", url: "https://api.moonshot.cn/v1" },
-  { name: "智谱", url: "https://open.bigmodel.cn/api/paas/v4" },
-  { name: "火山方舟", url: "https://ark.cn-beijing.volces.com/api/v3" },
-  { name: "OpenRouter", url: "https://openrouter.ai/api/v1" },
-];
+import type { Settings } from "../lib/types";
 
 function Section({ icon, title, desc, children }: { icon: ReactNode; title: string; desc?: string; children: ReactNode }) {
   return (
@@ -40,110 +31,131 @@ function Section({ icon, title, desc, children }: { icon: ReactNode; title: stri
   );
 }
 
+type ModelProtocol = NonNullable<Settings["modelProtocol"]>;
+const modelProtocols = {
+  openai: { name: "OpenAI 兼容", path: "/chat/completions", version: "/v1" },
+  responses: { name: "OpenAI Responses", path: "/responses", version: "/v1" },
+  anthropic: { name: "Anthropic 兼容", path: "/v1/messages", version: "" },
+  gemini: { name: "Gemini", path: "/v1beta/models/…:generateContent", version: "/v1beta" },
+} as const;
+const endpoint = (url: string) => url.trim().replace(/\/+$/, "").replace(/\/v1$/, "");
+
 function ModelSection() {
-  const { data: s } = useSettings();
+  const { data } = useSettings();
+  if (!data) return <Skel h={200} />;
+  return <ModelForm key={JSON.stringify([data.modelProtocol, data.modelBaseUrl, data.model])} saved={data} />;
+}
+
+function ModelForm({ saved }: { saved: Settings }) {
   const inv = useInvalidate();
-  const [base, setBase] = useState("");
+  const initial = saved.modelProtocol ?? "openai";
+  const [protocol, setProtocol] = useState<ModelProtocol>(initial);
+  const [base, setBase] = useState(saved.modelBaseUrl);
   const [key, setKey] = useState("");
-  const [models, setModels] = useState<string[]>([]);
-  const [model, setModel] = useState("");
-  const [thinking, setThinking] = useState("medium");
+  const [model, setModel] = useState(saved.model);
+  const [thinking, setThinking] = useState(saved.thinkingLevel || "medium");
+  const [models, setModels] = useState<string[]>(saved.models ?? []);
+  const [expanded, setExpanded] = useState(false);
   const [q, setQ] = useState("");
   const [fetching, setFetching] = useState(false);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
+  const drafts = useRef<Partial<Record<ModelProtocol, {base: string; key: string; model: string; models: string[]}>>>({});
+  const hasKey = saved.hasApiKey && endpoint(base) === endpoint(saved.modelBaseUrl);
+  const busy = fetching || saving;
+  const unsupported = protocol !== "openai" && !saved.modelProtocol;
+  const selected = modelProtocols[protocol];
+  const filtered = models.filter((m) => m.toLowerCase().includes(q.trim().toLowerCase()));
 
-  useEffect(() => {
-    if (!s) return;
-    setBase(s.modelBaseUrl);
-    setModels(s.models ?? []);
-    setModel(s.model);
-    setThinking(s.thinkingLevel || "medium");
-  }, [s]);
+  function resetList(list: string[] = []) {
+    setModels(list);
+    setQ("");
+    setExpanded(false);
+    setErr("");
+  }
 
-  const discover = async () => {
+  function chooseProtocol(next: ModelProtocol) {
+    if (next === protocol) return;
+    drafts.current[protocol] = { base, key, model, models };
+    const draft = drafts.current[next];
+    setProtocol(next);
+    setBase(draft?.base ?? "");
+    setKey(draft?.key ?? "");
+    setModel(draft?.model ?? "");
+    resetList(draft?.models);
+  }
+
+  async function discover() {
     setErr("");
     setFetching(true);
     try {
-      const r = await post<{ models: string[]; baseUrl: string }>("/api/settings/models/discover", { baseUrl: base, apiKey: key });
+      const r = await post<{ models: string[]; baseUrl: string }>("/api/settings/models/discover", {
+        modelProtocol: protocol, baseUrl: base.trim(), apiKey: key.trim(),
+      });
       setModels(r.models);
+      setQ("");
+      setExpanded(true);
       if (r.baseUrl) setBase(r.baseUrl);
-      if (!r.models.includes(model)) setModel(r.models[0] ?? "");
-      toast(`获取到 ${r.models.length} 个模型`);
     } catch (e) {
       setErr((e as Error).message);
     } finally {
       setFetching(false);
     }
-  };
+  }
 
-  const save = async () => {
+  async function save() {
     setSaving(true);
     try {
-      await patch("/api/settings", { modelBaseUrl: base, ...(key ? { modelApiKey: key } : {}), model, models, thinkingLevel: thinking });
+      await patch("/api/settings", {
+        modelProtocol: protocol, modelBaseUrl: base.trim(), ...(key.trim() ? { modelApiKey: key.trim() } : {}),
+        model: protocol === "gemini" ? model.trim().replace(/^models\//, "") : model.trim(), models, thinkingLevel: thinking,
+      });
+      drafts.current = {};
       setKey("");
+      setExpanded(false);
+      setErr("");
       inv("settings", "agent-status");
-      toast("模型配置已保存，Agent 会在下一条消息时使用新模型");
+      toast("模型配置已保存，下一条消息起生效");
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
       setSaving(false);
     }
-  };
-
-  const filtered = useMemo(() => models.filter((m) => m.toLowerCase().includes(q.toLowerCase())), [models, q]);
-  if (!s) return <Skel h={200} />;
+  }
 
   return (
-    <div className="stack">
-      <div className="row wrap" style={{ gap: 6 }}>
-        {PRESETS.map((p) => (
-          <button key={p.name} className={cx("chip")} style={{ cursor: "pointer", borderColor: base === p.url ? "var(--accent)" : undefined }} onClick={() => setBase(p.url)}>
-            {p.name}
+    <div className="stack model-config">
+      <div className="model-protocol" role="group" aria-label="接口协议">
+        {(Object.keys(modelProtocols) as ModelProtocol[]).map((p) => (
+          <button type="button" key={p} aria-pressed={protocol === p} disabled={busy} onClick={() => chooseProtocol(p)}>
+            {modelProtocols[p].name}
           </button>
         ))}
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.3fr) minmax(0,1fr)", gap: 12 }}>
-        <Field label="Base URL" hint="任意 OpenAI 兼容接口，通常以 /v1 结尾">
-          <input className="input mono" value={base} onChange={(e) => setBase(e.target.value)} placeholder="https://api.deepseek.com/v1" />
+      {unsupported && <div className="notice">当前服务端需要更新才能使用 {selected.name} 协议。</div>}
+      <div className="model-fields">
+        <Field label="接口地址 · Base URL" hint={`无需填写 ${selected.path}`}>
+          <input className="input mono" aria-label="接口地址" type="url" autoCapitalize="off" spellCheck={false}
+            value={base} disabled={busy} onChange={(e) => { setBase(e.target.value); resetList(); }}
+            placeholder={`https://api.example.com${selected.version}`} />
         </Field>
-        <Field label="API Key" hint={s.hasApiKey ? "已保存。留空表示不修改" : "只保存在你的服务端"}>
-          <input className="input mono" type="password" autoComplete="new-password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={s.hasApiKey ? "••••••••（已保存）" : "sk-…"} />
+        <Field label="API Key" hint={hasKey ? "留空沿用已保存的密钥" : "密钥仅保存在你的服务端"}>
+          <input className="input mono" type="password" aria-label="API Key" autoComplete="new-password" disabled={busy}
+            value={key} onChange={(e) => { setKey(e.target.value); resetList(); }}
+            placeholder={hasKey ? "••••••••" : "填写此接口的密钥"} />
         </Field>
-      </div>
-      <div className="row">
-        <button className="btn" onClick={discover} disabled={!base || fetching || (!key && !s.hasApiKey)}>
-          {fetching ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} 获取可用模型
-        </button>
-        {models.length > 0 && <span className="muted" style={{ fontSize: 12.5 }}>共 {models.length} 个</span>}
-      </div>
-      {err && <div className="notice error">{err}</div>}
-      {models.length > 0 && (
-        <div className="stack" style={{ gap: 8 }}>
-          {models.length > 8 && (
-            <div className="row" style={{ position: "relative" }}>
-              <Search size={14} style={{ position: "absolute", left: 11, color: "var(--muted)" }} />
-              <input className="input" style={{ paddingLeft: 32 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索模型" />
-            </div>
-          )}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 6, maxHeight: 260, overflow: "auto" }}>
-            {filtered.map((m) => (
-              <button key={m} className={cx("opt radio", model === m && "on")} onClick={() => setModel(m)}>
-                <span className="box">{model === m && <Check size={10} strokeWidth={3} />}</span>
-                <span className="mono" style={{ fontSize: 12.5, wordBreak: "break-all" }}>
-                  {m}
-                </span>
-              </button>
-            ))}
+        <Field label="模型 ID">
+          <div className="model-id">
+            <input className="input mono" aria-label="模型 ID" value={model} disabled={saving} spellCheck={false} autoCapitalize="off"
+              onChange={(e) => setModel(e.target.value)} placeholder="手动输入或从列表选择" />
+            {models.length > 0 && (
+              <button className="btn icon ghost" aria-label="选择模型" aria-expanded={expanded} disabled={busy}
+                onClick={() => { setExpanded(!expanded); setQ(""); }}><ChevronDown size={15} /></button>
+            )}
           </div>
-        </div>
-      )}
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.3fr) minmax(0,1fr)", gap: 12 }}>
-        <Field label="模型 ID" hint="接口不提供模型列表时可以直接填写">
-          <input className="input mono" value={model} onChange={(e) => setModel(e.target.value)} placeholder="deepseek-chat" />
         </Field>
-        <Field label="思考强度" hint="仅对推理模型生效">
-          <select className="select" value={thinking} onChange={(e) => setThinking(e.target.value)}>
+        <Field label="思考强度">
+          <select className="select" aria-label="思考强度" value={thinking} disabled={saving} onChange={(e) => setThinking(e.target.value)}>
             <option value="off">关闭</option>
             <option value="low">低</option>
             <option value="medium">中</option>
@@ -151,9 +163,30 @@ function ModelSection() {
           </select>
         </Field>
       </div>
-      <div>
-        <button className="btn primary" onClick={save} disabled={saving || !base || !model}>
+      {expanded && models.length > 0 && (
+        <div className="model-options">
+          <div className="row">
+            <span className="muted">可用模型 · {models.length}</span>
+            {models.length > 8 && <input className="input" type="search" value={q} aria-label="搜索模型" onChange={(e) => setQ(e.target.value)} placeholder="搜索模型" />}
+          </div>
+          <div className="model-list">
+            {filtered.map((m) => (
+              <button key={m} className="mono" type="button" aria-pressed={model === m} disabled={busy}
+                onClick={() => { setModel(m); setExpanded(false); }}>
+                {m}{model === m && <Check size={14} />}
+              </button>
+            ))}
+            {filtered.length === 0 && <span className="muted">没有匹配的模型</span>}
+          </div>
+        </div>
+      )}
+      {err && <div className="notice error" role="alert">{err}</div>}
+      <div className="row wrap model-actions">
+        <button className="btn primary" onClick={save} disabled={busy || unsupported || !base.trim() || !model.trim()}>
           {saving ? <Loader2 size={14} className="spin" /> : <Check size={14} />} 保存模型配置
+        </button>
+        <button className="btn" onClick={discover} disabled={busy || unsupported || !base.trim()}>
+          {fetching ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} 获取可用模型
         </button>
       </div>
     </div>
@@ -473,7 +506,7 @@ export default function SettingsPage() {
       <Section icon={<Download size={18} />} title="服务端升级" desc="打开设置时自动检查新版本">
         <ServerUpdate />
       </Section>
-      <Section icon={<Cpu size={18} />} title="模型" desc="填写自己的 Base URL 和 Key，自动获取可用模型；推荐国内低延迟模型">
+      <Section icon={<Cpu size={18} />} title="模型">
         <ModelSection />
       </Section>
       <Section icon={<Bot size={18} />} title="Agent 引擎" desc="服务端使用 oh-my-pi 作为编程与运维执行工具">

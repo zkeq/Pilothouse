@@ -12,7 +12,8 @@ const (
 
 // Settings holds server-wide configuration. Secrets are never serialized to clients.
 type Settings struct {
-	Engine          string   `json:"engine"` // auto | omp | builtin
+	Engine          string   `json:"engine"`        // auto | omp | builtin
+	ModelProtocol   string   `json:"modelProtocol"` // openai | responses | anthropic | gemini
 	ModelBaseURL    string   `json:"modelBaseUrl"`
 	ModelAPIKey     string   `json:"modelApiKey,omitempty"`
 	Model           string   `json:"model"`

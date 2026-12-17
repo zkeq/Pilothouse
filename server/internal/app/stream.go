@@ -6,11 +6,47 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf16"
 )
+
+// modelEvents yields either one JSON body or each SSE data record. The
+// protocol reader still checks its own final event before returning calls.
+func modelEvents(r io.Reader, stream bool) iter.Seq2[[]byte, error] {
+	return func(yield func([]byte, error) bool) {
+		r = io.LimitReader(r, 16<<20)
+		if !stream {
+			yield(io.ReadAll(r))
+			return
+		}
+		sc := bufio.NewScanner(r)
+		sc.Buffer(make([]byte, 8192), 4<<20)
+		for sc.Scan() {
+			raw, ok := strings.CutPrefix(strings.TrimSpace(sc.Text()), "data:")
+			raw = strings.TrimSpace(raw)
+			if !ok || raw == "" {
+				continue
+			}
+			if raw == "[DONE]" || !yield([]byte(raw), nil) {
+				return
+			}
+		}
+		if err := sc.Err(); err != nil {
+			yield(nil, err)
+		}
+	}
+}
+
+func modelToolCall(id, name, args string) (map[string]any, error) {
+	var input map[string]any
+	if id == "" || name == "" || json.Unmarshal([]byte(args), &input) != nil || input == nil {
+		return nil, errors.New("模型返回了不完整的工具调用")
+	}
+	return map[string]any{"type": "function", "id": id, "function": map[string]any{"name": name, "arguments": args}}, nil
+}
 
 // OpenAI-compatible SSE may interleave fragments for several function calls.
 // Never execute a partial call if the upstream connection breaks.

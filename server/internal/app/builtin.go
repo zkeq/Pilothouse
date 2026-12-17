@@ -8,13 +8,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 )
 
-// The builtin engine is a compact OpenAI-compatible tool-calling loop. It keeps
+// The builtin engine is a compact tool-calling loop. It keeps
 // Pilothouse usable before oh-my-pi is installed, or when omp cannot start.
 
 var bashTool = ToolDef{Name: "bash", Description: "在 Pilothouse 主机上执行 bash 命令（安装 CLI、调用厂商 CLI、读写文件）。长时间或交互式命令请放到后台并写日志。", Parameters: obj(map[string]any{
@@ -125,26 +126,47 @@ func trimHistory(h []map[string]any) []map[string]any {
 
 func chatCompletion(ctx context.Context, settings Settings, msgs []map[string]any, tools []map[string]any, emit func(string)) (map[string]any, error) {
 	body := map[string]any{"model": settings.Model, "messages": msgs, "tools": tools, "temperature": 0.3, "stream": true}
-	b, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(settings.ModelBaseURL, "/")+"/chat/completions", bytes.NewReader(b))
+	endpoint := cleanModelBase(settings.ModelBaseURL) + "/chat/completions"
+	stream := true
+	switch settings.ModelProtocol {
+	case "anthropic":
+		endpoint = anthropicBase(settings.ModelBaseURL) + "/messages"
+		body = anthropicRequest(settings.Model, msgs, tools)
+	case "responses":
+		endpoint = cleanModelBase(settings.ModelBaseURL) + "/responses"
+		body = responsesRequest(settings.Model, msgs, tools)
+	case "gemini":
+		endpoint = geminiBase(settings.ModelBaseURL) + "/models/" + url.PathEscape(strings.TrimPrefix(settings.Model, "models/"))
+		body = geminiRequest(msgs, tools)
+	}
+	b, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+settings.ModelAPIKey)
-	client := &http.Client{Timeout: 5 * time.Minute}
+	client := modelClient(5 * time.Minute)
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
 		if attempt > 0 {
-			req, _ = http.NewRequestWithContext(ctx, "POST", strings.TrimRight(settings.ModelBaseURL, "/")+"/chat/completions", bytes.NewReader(b))
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("Authorization", "Bearer "+settings.ModelAPIKey)
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			case <-time.After(time.Duration(attempt*2) * time.Second):
 			}
 		}
+		target := endpoint
+		if settings.ModelProtocol == "gemini" {
+			if stream {
+				target += ":streamGenerateContent?alt=sse"
+			} else {
+				target += ":generateContent"
+			}
+		}
+		req, err := http.NewRequestWithContext(ctx, "POST", target, bytes.NewReader(b))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		modelHeaders(req, settings.ModelProtocol, settings.ModelAPIKey)
 		resp, err := client.Do(req)
 		if err != nil {
 			lastErr = err
@@ -152,12 +174,23 @@ func chatCompletion(ctx context.Context, settings Settings, msgs []map[string]an
 		}
 		if resp.StatusCode == 200 && strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
 			defer resp.Body.Close()
+			switch settings.ModelProtocol {
+			case "anthropic":
+				return readAnthropicStream(resp.Body, emit)
+			case "responses":
+				return readResponses(resp.Body, true, emit)
+			case "gemini":
+				return readGemini(resp.Body, true, emit)
+			}
 			return readCompletion(resp.Body, emit)
 		}
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024*1024))
-		if (resp.StatusCode == 400 || resp.StatusCode == 422) && body["stream"] == true && strings.Contains(strings.ToLower(string(data)), "stream") {
+		if (resp.StatusCode == 400 || resp.StatusCode == 422) && stream && strings.Contains(strings.ToLower(string(data)), "stream") {
 			resp.Body.Close()
-			body["stream"] = false
+			stream = false
+			if settings.ModelProtocol != "gemini" {
+				body["stream"] = false
+			}
 			b, _ = json.Marshal(body)
 			lastErr = errors.New("模型不支持流式回复")
 			continue
@@ -169,6 +202,14 @@ func chatCompletion(ctx context.Context, settings Settings, msgs []map[string]an
 		}
 		if resp.StatusCode >= 300 {
 			return nil, fmt.Errorf("模型接口 HTTP %d: %s", resp.StatusCode, truncate(string(data), 500))
+		}
+		switch settings.ModelProtocol {
+		case "anthropic":
+			return readAnthropicMessage(data, emit)
+		case "responses":
+			return readResponses(bytes.NewReader(data), false, emit)
+		case "gemini":
+			return readGemini(bytes.NewReader(data), false, emit)
 		}
 		var out struct {
 			Choices []struct {
@@ -197,71 +238,4 @@ func chatCompletion(ctx context.Context, settings Settings, msgs []map[string]an
 // RunLocalIn runs a command in a working directory.
 func RunLocalIn(ctx context.Context, dir, cmd string, timeout time.Duration) (ExecResult, error) {
 	return RunLocal(ctx, "cd "+shellQuote(dir)+" && "+cmd, timeout, nil)
-}
-
-// DiscoverModels lists models from an OpenAI-compatible /models endpoint.
-func DiscoverModels(ctx context.Context, baseURL, apiKey string) ([]string, error) {
-	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	if base == "" {
-		return nil, errors.New("请填写 Base URL")
-	}
-	candidates := []string{base + "/models"}
-	if !strings.HasSuffix(base, "/v1") {
-		candidates = append(candidates, base+"/v1/models")
-	}
-	client := &http.Client{Timeout: 20 * time.Second}
-	var lastErr error
-	for _, u := range candidates {
-		req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Authorization", "Bearer "+apiKey)
-		req.Header.Set("x-api-key", apiKey)
-		resp, err := client.Do(req)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		data, _ := io.ReadAll(io.LimitReader(resp.Body, 8*1024*1024))
-		resp.Body.Close()
-		if resp.StatusCode >= 300 {
-			lastErr = fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncate(string(data), 300))
-			continue
-		}
-		var out struct {
-			Data []struct {
-				ID string `json:"id"`
-			} `json:"data"`
-			Models []struct {
-				ID   string `json:"id"`
-				Name string `json:"name"`
-			} `json:"models"`
-		}
-		if err := json.Unmarshal(data, &out); err != nil {
-			lastErr = fmt.Errorf("返回不是模型列表: %s", truncate(string(data), 200))
-			continue
-		}
-		var ids []string
-		for _, d := range out.Data {
-			if d.ID != "" {
-				ids = append(ids, d.ID)
-			}
-		}
-		for _, d := range out.Models {
-			id := orDefault(d.ID, strings.TrimPrefix(d.Name, "models/"))
-			if id != "" && !contains(ids, id) {
-				ids = append(ids, id)
-			}
-		}
-		if len(ids) == 0 {
-			lastErr = errors.New("接口没有返回任何模型，可以手动填写模型 ID")
-			continue
-		}
-		if u != base+"/models" {
-			ids = append([]string{"__base__:" + base + "/v1"}, ids...)
-		}
-		return ids, nil
-	}
-	return nil, lastErr
 }

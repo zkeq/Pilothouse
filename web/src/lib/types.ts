@@ -217,6 +217,7 @@ export interface Channel {
 
 export interface Settings {
   engine: string;
+  modelProtocol?: "openai" | "responses" | "anthropic" | "gemini";
   modelBaseUrl: string;
   hasApiKey: boolean;
   model: string;

@@ -18,7 +18,7 @@
 
 - **Agent 辅助导入**：全局 / 项目 Agent 基于 [oh-my-pi](https://github.com/can1357/oh-my-pi)（`omp --mode rpc`），Pilothouse 通过 RPC 注册 20 个宿主工具（`ph_*`），Agent 可以：创建项目、关联资源、弹出服务器凭据表单、SSH 执行与探查、给出单选/多选框、展示 CLI 授权链接（含 localhost 回调转发）、配置采集器 / 面板组件 / 告警规则 / 运维动作、导入项目文档为记忆、推送通知。
 - **执行审批**：默认在执行命令和写入配置前确认。已有的审批模式会保留，可在「设置」中调整。上报密钥从项目「业务任务」页复制，不要粘贴到对话中。
-- **自带模型**：填写任意 OpenAI 兼容 Base URL 与 Key，自动获取 `/models` 并选择；Key 只保存在服务端，通过环境变量传给 omp。
+- **自带模型**　在设置中选择协议，填写接口地址与 API Key。点击「获取可用模型」选择模型，也可手动输入模型 ID。OpenAI Chat Completions 和 Responses 的地址一般以 `/v1` 结尾，Anthropic Messages 可省略 `/v1`，Gemini 原生接口默认使用 `/v1beta`。更换接口地址时重新填写对应密钥。密钥只保存在服务端，通过环境变量传给 omp。
 - **项目多资源关联**：资源有角色（前端/后端/CDN/服务器/容器/数据库…）、厂商与 `upstream` 下一跳，界面画出请求链路；一个资源可属于多个项目（共享服务器）。
 - **采集器**：`http`、`server`（CPU/内存/磁盘/网络/容器数，按趋势估算磁盘写满天数）、`docker`、`command`（调用已登录 CLI 输出 JSON）、`ssh_command`、`push`。周期可设，默认 5 分钟。
 - **可扩展面板**：stat / chart / gauge / status / progress / tasks / table / alerts / resources / markdown / **custom（Agent 编写的 React 组件，隔离的 iframe 内使用 sucrase 编译）**；`pinned` 组件出现在首页项目行。
@@ -139,5 +139,5 @@ npm run dev        # http://localhost:5173，选择「先看看演示数据」�
 ## 技术栈
 
 - 服务端：Go（标准库 HTTP 路由、`golang.org/x/crypto/ssh`、`acme/autocert`），JSON 文件持久化 + 内存时序（30 天保留）。
-- Agent：oh-my-pi RPC 协议（宿主工具、扩展 UI 请求、增量事件流）；内置 OpenAI 兼容工具调用循环作为兜底。
+- Agent 使用 oh-my-pi RPC 协议（宿主工具、扩展 UI 请求、增量事件流）。内置引擎支持上述四种协议的流式对话和工具调用。
 - 网页端：React 18、Vite、TanStack Query、React Router、自绘 SVG 图表、sucrase（自定义组件）。
