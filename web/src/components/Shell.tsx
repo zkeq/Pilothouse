@@ -30,8 +30,9 @@ function useLiveUpdates(setLive: (v: boolean) => void) {
       (ev) => {
         switch (ev.type) {
           case "collector":
-            // A live pulse returns the entire project once for all probes.
-            if (!document.hidden && qc.getQueryData(["live-project", ev.data?.projectId])) break;
+            // A visible live page gets all its own probes in one response.
+            if (!document.hidden && (qc.getQueryData(["live-project", ev.data?.projectId]) ||
+                (["server", "docker"].includes(ev.data?.type) && qc.getQueryData(["live-server", ev.data?.serverId])))) break;
             queue("monitor-history", "cpu-history");
             queue("overview", "project", "servers");
             break;

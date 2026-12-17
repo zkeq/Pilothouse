@@ -74,7 +74,7 @@ func (s *Scheduler) tick() {
 		}
 	})
 	for _, id := range due {
-		s.schedule(id, "")
+		s.schedule(id, liveScope{})
 	}
 }
 
@@ -150,7 +150,7 @@ func (s *Scheduler) runSnapshot(ctx context.Context, c Collector) (CollectResult
 		return nil
 	})
 	s.app.Hub().Publish("global", Event{Type: "collector", Data: map[string]any{
-		"id": id, "projectId": c.ProjectID, "status": res.Status, "message": res.Message, "values": res.Values, "at": now,
+		"id": id, "projectId": c.ProjectID, "serverId": c.Config["serverId"], "type": c.Type, "status": res.Status, "message": res.Message, "values": res.Values, "at": now,
 	}})
 	// alerting
 	src := "collector:" + id

@@ -1,17 +1,19 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../lib/api";
-import type { ProjectDetail } from "../lib/types";
+import type { ProjectDetail, ServerInfo } from "../lib/types";
 
 type Pulse = { fresh: number; total: number; lastRun: string };
 const interval = 5000;
 
-export function ProjectLive({ id }: { id: string }) {
+export function LiveIndicator({ id, scope }: { id: string; scope: "project" | "server" }) {
   const qc = useQueryClient();
   const [pulse, setPulse] = useState<Pulse>();
   const [error, setError] = useState("");
   useEffect(() => {
-    const marker = ["live-project", id];
+    const marker = ["live-" + scope, id];
+    const path = scope === "project" ? "/api/projects/" : "/api/servers/";
+    const query = [scope === "project" ? "project" : "servers", id];
     let timer: number | undefined;
     let pending: AbortController | undefined;
     let retryAt = 0;
@@ -27,14 +29,14 @@ export function ProjectLive({ id }: { id: string }) {
       pending = request;
       const timeout = window.setTimeout(() => request.abort(), 9000);
       try {
-        const data = await api<ProjectDetail & { live: Pulse }>("POST", "/api/projects/" + id + "/live", {}, request.signal);
+        const data = await api<(ProjectDetail | { server: ServerInfo }) & { live: Pulse }>("POST", path + encodeURIComponent(id) + "/live", {}, request.signal);
         if (pending !== request || document.hidden) return;
-        if (!data?.live || data.summary?.project.id !== id) throw new ApiError("不支持实时采集", 404);
+        if (!data?.live || ("server" in data ? data.server?.id : data.summary?.project.id) !== id) throw new ApiError("不支持实时采集", 404);
         setPulse(data.live);
         setError("");
         qc.setQueryData(marker, true);
-        qc.setQueryData(["project", id], data);
-        qc.invalidateQueries({queryKey:["project", id, "traffic"]});
+        qc.setQueryData(query, data);
+        if (scope === "project") qc.invalidateQueries({queryKey:["project", id, "traffic"]});
         qc.invalidateQueries({queryKey:["monitor-history"]});
       } catch (e) {
         if (pending !== request) return;
@@ -66,7 +68,7 @@ export function ProjectLive({ id }: { id: string }) {
       window.removeEventListener("pageshow", resume);
       pause();
     };
-  }, [id,qc]);
+  }, [id,scope,qc]);
   const live = !error && pulse && pulse.total > 0 && pulse.fresh === pulse.total;
   const label = error || (!pulse ? "采集中" : !pulse.total ? "无主动采集" : live ? "LIVE" : "采样延迟");
   const at = pulse?.fresh ? new Date(pulse.lastRun).toLocaleTimeString("zh-CN",{hour12:false}) : "";

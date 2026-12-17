@@ -52,14 +52,14 @@ func TestProjectPulseIsScopedAndDeduplicated(t *testing.T) {
 		}
 		return nil
 	})
-	first := a.Scheduler.schedule("target", "p")
+	first := a.Scheduler.schedule("target", liveScope{projectID: "p"})
 	select {
 	case <-started:
 	case <-time.After(3 * time.Second):
 		close(resume)
 		t.Fatal("probe did not start")
 	}
-	second := a.Scheduler.schedule("target", "p")
+	second := a.Scheduler.schedule("target", liveScope{projectID: "p"})
 	a.Scheduler.tick()
 	close(resume)
 	if first != second || first == nil {
@@ -87,7 +87,7 @@ func TestProjectPulseIsScopedAndDeduplicated(t *testing.T) {
 		s.Collectors[0].LastRun = &before
 		return nil
 	})
-	if a.Scheduler.schedule("target", "") != nil {
+	if a.Scheduler.schedule("target", liveScope{}) != nil {
 		t.Fatal("background period changed")
 	}
 	pulse()
@@ -100,4 +100,66 @@ func TestProjectPulseIsScopedAndDeduplicated(t *testing.T) {
 		}
 	})
 	topologyRequest(t, a, "POST", "/api/projects/missing/live", "{}", 404)
+}
+
+func TestServerPulseAcrossProjects(t *testing.T) {
+	a, _ := testAgent(t)
+	now := time.Now()
+	if err := a.Store.Write(func(s *State) error {
+		s.Servers = []*Server{{ID: "host", Name: "test-host"}, {ID: "other"}}
+		s.Projects = append(s.Projects, &Project{ID: "p2", Name: "second"})
+		for _, v := range []struct{ id, project, server, kind string }{
+			{"health", "p", "host", "server"},
+			{"one", "p", "host", "docker"},
+			{"two", "p2", "host", "docker"},
+			{"disabled", "p2", "host", "docker"},
+			{"elsewhere", "p", "other", "docker"},
+			{"external", "p", "host", "http"},
+			{"custom", "p", "host", "ssh_command"},
+			{"pushed", "p", "host", "push"},
+		} {
+			c := &Collector{ID: v.id, ProjectID: v.project, Type: v.kind, Config: map[string]string{"serverId": v.server}, Interval: 300, Enabled: v.id != "disabled"}
+			// Reuse a fresh host sample. Missing container names exercise
+			// actual probe completion and logging without invoking Docker.
+			if v.id == "health" {
+				c.LastRun = &now
+			}
+			s.Collectors = append(s.Collectors, c)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		raw := topologyRequest(t, a, "POST", "/api/servers/host/live", "{}", 200)
+		var out struct {
+			Server struct{ ID string }
+			Live   struct {
+				Fresh, Total int
+				LastRun      time.Time
+			}
+			Samples []Collector
+		}
+		if err := json.Unmarshal([]byte(raw), &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.Server.ID != "host" || out.Live.Fresh != 3 || out.Live.Total != 3 || out.Live.LastRun.IsZero() || len(out.Samples) != 2 {
+			t.Fatal("unexpected server pulse")
+		}
+	}
+	a.Store.Read(func(s *State) {
+		for _, c := range s.Collectors {
+			want := 0
+			if c.ID == "one" || c.ID == "two" {
+				want = 1
+			}
+			if len(s.ProbeLogs[c.ID]) != want || c.Interval != 300 {
+				t.Errorf("unexpected sampling for %s", c.ID)
+			}
+			if c.ID != "health" && want == 0 && c.LastRun != nil {
+				t.Errorf("unrelated collector ran: %s", c.ID)
+			}
+		}
+	})
+	topologyRequest(t, a, "POST", "/api/servers/not-found/live", "{}", 404)
 }

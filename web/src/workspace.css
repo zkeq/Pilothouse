@@ -182,17 +182,16 @@
 .history-list span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .history-list small { grid-column: 2; color: var(--muted); font-size: 11px; }
 .history-list svg { color: var(--muted); }
-.conversation .chat { min-width: 0; flex: 1; }
+.conversation .chat { min-width: 0; flex: 1; background-color: var(--bg); }
 .conversation .chat-head { padding: 9px 20px; }
-:is(.agent-page,.agent-embed) .conversation .chat { background-color: var(--bg); }
-[data-theme="dark"] :is(.agent-page,.agent-embed) .conversation {
+[data-theme="dark"] .conversation {
   --panel: var(--card-node);
   --panel-2: #1d1d1e;
   --panel-3: #202022;
   --face: var(--card-face);
 }
-[data-theme="dark"] :is(.agent-page,.agent-embed) .history-pane { background: var(--bg-2); }
-[data-theme="dark"] :is(.agent-page,.agent-embed) .chat .composer-box { border-color: var(--line-2); }
+[data-theme="dark"] .conversation .history-pane { background: var(--bg-2); }
+[data-theme="dark"] .conversation .chat .composer-box { border-color: var(--line-2); }
 .agent-mark { display: grid; place-items: center; color: var(--s2); border-radius: 9px; width: 34px; height: 34px; background: color-mix(in srgb,currentColor 11%,transparent); }
 .chat-scroll, .composer { padding-inline: max(20px, (100% - 820px)/2); }
 .chat-scroll { padding-top: 14px; gap: 8px; }
@@ -300,9 +299,10 @@
   .period button { padding-inline: 5px; min-width: 32px; }
 }
 
-/* Project architecture and live project summary */
+/* Project architecture and shared live indicator */
 .project-head { position:relative; }
-.project-head > .project-live { position:absolute; top:0; right:0; display:flex; align-items:center; gap:6px; font:11px/16px var(--font-mono); color:var(--muted); }
+.project-head > .project-live { position:absolute; top:0; right:0; }
+.project-live { display:flex; align-items:center; gap:6px; font:11px/16px var(--font-mono); color:var(--muted); }
 .project-live[data-live=true] { color:var(--ok); }
 .project-live span { width:6px; height:6px; background:currentColor; border-radius:50%; }
 .project-live time { color:var(--muted); }
@@ -363,9 +363,11 @@
   background-image: radial-gradient(circle at 30% 40%,color-mix(in srgb, var(--s1) 9%,transparent),transparent 53%),
     radial-gradient(circle at 75% 65%,color-mix(in srgb, var(--s2) 9%,transparent),transparent 52%),
     radial-gradient(var(--dot) .8px,transparent 1px);
-  background-size: auto,auto,19px 19px;
+  /* Only the dot layer tiles. Keep both glows at panel size. */
+  background-repeat: no-repeat, no-repeat, repeat;
+  background-size: 100% 100%, 100% 100%, var(--hero-grid, 19px) var(--hero-grid, 19px);
 }
-[data-theme="dark"] .connect-hero { background-size: auto,auto,21px 21px; }
+[data-theme="dark"] .connect-hero { --hero-grid: 21px; }
 .connect-intro { width: min(100%,610px); min-width: 0; }
 .connect-logo { display: flex; gap: 10px; align-items: center; font-size: 21px; font-weight: 600; letter-spacing: -.6px; }
 .connect-hero h1 { margin: 30px 0 10px; font-size: clamp(26px,3.2vw,47px); line-height: 1.18; letter-spacing: -.035em; }

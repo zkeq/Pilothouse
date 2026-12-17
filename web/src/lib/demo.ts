@@ -491,6 +491,18 @@ export async function demoRequest(method: string, path: string, body: any): Prom
     return { token: "demo_only_" + seg[3] };
   }
 
+  if (seg[1]==="servers" && seg[3]==="live" && method==="POST") {
+    const page=await demoRequest("GET","/api/servers/"+seg[2],null);
+    const monitor=page.server.monitor;
+    const samples=monitor ? [...page.samples,monitor] : page.samples;
+    const lastRun=iso(0);
+    for (const item of samples) {
+      item.lastRun=lastRun;
+      const source=collectors.find(c=>c.id===item.id);
+      if(source) source.lastRun=lastRun;
+    }
+    return {...page,live:{total:samples.length,fresh:samples.length,lastRun}};
+  }
   if (seg[1]==="servers" && seg.length===3 && !mutation) {
     const server=servers.find(s=>s.id===seg[2]);
     if(!server) throw new Error("服务器不存在");

@@ -277,6 +277,7 @@ func (a *App) Handler() http.Handler {
 
 	// servers
 	api("GET /api/servers/{id}", a.serverDashboard)
+	api("POST /api/servers/{id}/live", a.liveServer)
 	api("GET /api/servers", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		out := []map[string]any{}
 		a.Store.Read(func(st *State) {

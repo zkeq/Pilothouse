@@ -1,4 +1,5 @@
-.host-back { display:flex; align-items:center; gap:5px; font-size:13px; color:var(--muted); margin-bottom:10px; width:fit-content; }
+.host-nav { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
+.host-back { display:flex; align-items:center; gap:5px; font-size:13px; color:var(--muted); width:fit-content; }
 .host-page .page-head .muted { margin-top:8px; font-size:13px; overflow-wrap:anywhere; }
 .host-page h1 { overflow-wrap:anywhere; }
 .host-page .panel { min-width:0; background:var(--card-face); }

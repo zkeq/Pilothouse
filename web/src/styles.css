@@ -106,11 +106,11 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-.workspace-main, .connect-hero, :is(.agent-embed, .agent-page) .conversation .chat {
+.workspace-main, .conversation .chat {
   background-image: radial-gradient(circle, var(--dot) .8px, transparent .9px);
   background-size: 18px 18px;
 }
-[data-theme="dark"] :is(.workspace-main, .connect-hero, .agent-embed .chat, .agent-page .chat) {
+[data-theme="dark"] :is(.workspace-main, .conversation .chat) {
   background-size: 21px 21px;
 }
 .connect-theme { position: absolute; top: 16px; right: 16px; z-index: 3; }

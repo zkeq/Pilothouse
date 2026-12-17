@@ -12,7 +12,7 @@ import { WidgetBody, WidgetCard } from "../components/Widget";
 import { TopologyView, KindIcon } from "../components/Topology";
 import { AgentChat } from "../components/AgentChat";
 import { Markdown } from "../components/Markdown";
-import { ProjectLive } from "../components/ProjectLive";
+import { LiveIndicator } from "../components/LiveIndicator";
 
 type Tab = "board" | "resources" | "collectors" | "tasks" | "alerts" | "memory" | "agent";
 
@@ -627,7 +627,7 @@ export default function ProjectPage() {
   return (
     <div>
       <div className="page-head project-head">
-        <ProjectLive key={p.id} id={p.id}/>
+        <LiveIndicator key={p.id} id={p.id} scope="project"/>
         <div style={{ minWidth: 0 }}>
           <Link to="/" className="eyebrow" style={{ textDecoration: "none" }}>
             <ArrowLeft size={12} /> 总控台

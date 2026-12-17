@@ -6,20 +6,36 @@ import (
 	"time"
 )
 
+// A zero scope is the ordinary scheduler. A host view only needs probes
+// powering its own health, history and container diagram.
+type liveScope struct {
+	projectID, serverID string
+}
+
+func (scope liveScope) includes(c *Collector) bool {
+	if !c.Enabled || c.Type == "push" {
+		return false
+	}
+	if scope.serverID != "" {
+		return c.Config["serverId"] == scope.serverID && (c.Type == "server" || c.Type == "docker")
+	}
+	return scope.projectID == "" || c.ProjectID == scope.projectID
+}
+
 // A visible page requests one pulse. No timer or interval override survives
 // a disconnected client. Join the same job across tabs and scheduled ticks.
-func (s *Scheduler) schedule(id, liveProject string) <-chan struct{} {
+func (s *Scheduler) schedule(id string, scope liveScope) <-chan struct{} {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if done := s.running[id]; done != nil {
 		return done
 	}
 	c, ok := s.snapshot(id)
-	if !ok || !c.Enabled || c.Type == "push" || (liveProject != "" && c.ProjectID != liveProject) {
+	if !ok || !scope.includes(&c) {
 		return nil
 	}
 	if c.LastRun != nil {
-		if liveProject == "" {
+		if scope == (liveScope{}) {
 			if time.Since(*c.LastRun) < time.Duration(max(c.Interval, 15))*time.Second {
 				return nil
 			}
@@ -43,7 +59,7 @@ func (s *Scheduler) schedule(id, liveProject string) <-chan struct{} {
 		timer := time.NewTimer(4 * time.Second)
 		defer timer.Stop()
 		var stale <-chan time.Time
-		if liveProject != "" {
+		if scope != (liveScope{}) {
 			stale = timer.C
 		}
 		select {
@@ -55,7 +71,7 @@ func (s *Scheduler) schedule(id, liveProject string) <-chan struct{} {
 			return
 		}
 		// Do not turn closing the page into a failed probe or a false alert.
-		if latest, ok := s.snapshot(id); ok && latest.Enabled && latest.Type != "push" && latest.ProjectID == c.ProjectID {
+		if latest, ok := s.snapshot(id); ok && scope.includes(&latest) && latest.ProjectID == c.ProjectID {
 			s.runSnapshot(context.Background(), latest)
 		}
 	}()
@@ -63,30 +79,48 @@ func (s *Scheduler) schedule(id, liveProject string) <-chan struct{} {
 }
 
 func (a *App) liveProject(w http.ResponseWriter, r *http.Request) (any, error) {
-	id := r.PathValue("id")
-	var ids []string
-	var pid string
+	var scope liveScope
 	a.Store.Read(func(st *State) {
-		p := findProject(st, id)
-		if p == nil {
-			return
+		if p := findProject(st, r.PathValue("id")); p != nil {
+			scope.projectID = p.ID
 		}
-		pid = p.ID
+	})
+	if scope.projectID == "" {
+		return nil, notFound("项目不存在")
+	}
+	r.SetPathValue("id", scope.projectID)
+	return a.livePage(w, r, scope)
+}
+
+func (a *App) liveServer(w http.ResponseWriter, r *http.Request) (any, error) {
+	var scope liveScope
+	a.Store.Read(func(st *State) {
+		if sv := findServer(st, r.PathValue("id")); sv != nil {
+			scope.serverID = sv.ID
+		}
+	})
+	if scope.serverID == "" {
+		return nil, notFound("服务器不存在")
+	}
+	r.SetPathValue("id", scope.serverID)
+	return a.livePage(w, r, scope)
+}
+
+func (a *App) livePage(w http.ResponseWriter, r *http.Request, scope liveScope) (any, error) {
+	var ids []string
+	a.Store.Read(func(st *State) {
 		for _, c := range st.Collectors {
-			if c.ProjectID == pid && c.Enabled && c.Type != "push" {
+			if scope.includes(c) {
 				ids = append(ids, c.ID)
 			}
 		}
 	})
-	if pid == "" {
-		return nil, notFound("项目不存在")
-	}
 	w.Header().Set("Cache-Control", "no-store")
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
 	var jobs []<-chan struct{}
 	for _, id := range ids {
-		if ch := a.Scheduler.schedule(id, pid); ch != nil {
+		if ch := a.Scheduler.schedule(id, scope); ch != nil {
 			jobs = append(jobs, ch)
 		}
 	}
@@ -101,30 +135,37 @@ wait:
 	if r.Context().Err() != nil {
 		return nil, nil
 	}
-	r.SetPathValue("id", pid)
-	data, err := a.handleProject(w, r)
+	var data any
+	var err error
+	if scope.serverID != "" {
+		data, err = a.serverDashboard(w, r)
+	} else {
+		data, err = a.handleProject(w, r)
+	}
 	if err != nil {
 		return nil, err
 	}
-	project := data.(map[string]any)
 	now := time.Now()
 	var latest time.Time
 	total, fresh := 0, 0
-	for _, c := range project["collectors"].([]*Collector) {
-		if !c.Enabled || c.Type == "push" {
-			continue
+	a.Store.Read(func(st *State) {
+		for _, c := range st.Collectors {
+			if !scope.includes(c) {
+				continue
+			}
+			total++
+			if c.LastRun == nil {
+				continue
+			}
+			if c.LastRun.After(latest) {
+				latest = *c.LastRun
+			}
+			if now.Sub(*c.LastRun) < 12*time.Second {
+				fresh++
+			}
 		}
-		total++
-		if c.LastRun == nil {
-			continue
-		}
-		if c.LastRun.After(latest) {
-			latest = *c.LastRun
-		}
-		if now.Sub(*c.LastRun) < 12*time.Second {
-			fresh++
-		}
-	}
-	project["live"] = map[string]any{"total": total, "fresh": fresh, "lastRun": latest}
-	return project, nil
+	})
+	page := data.(map[string]any)
+	page["live"] = map[string]any{"total": total, "fresh": fresh, "lastRun": latest}
+	return page, nil
 }
