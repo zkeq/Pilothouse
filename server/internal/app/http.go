@@ -139,6 +139,8 @@ func (a *App) Handler() http.Handler {
 		return p, nil
 	})
 	api("GET /api/projects/{id}", a.handleProject)
+	api("GET /api/projects/{id}/topology", a.handleTopology)
+	api("PUT /api/projects/{id}/topology", a.handleTopology)
 	api("PATCH /api/projects/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in map[string]any
 		if err := decode(r, &in); err != nil {
@@ -223,6 +225,49 @@ func (a *App) Handler() http.Handler {
 	})
 
 	// resources
+	api("POST /api/projects/{id}/resources/{resource}/monitor", a.monitorContainer)
+	api("PATCH /api/resources/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct {
+			Endpoint *string `json:"endpoint"`
+			ServerID *string `json:"serverId"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		if in.Endpoint == nil && in.ServerID == nil {
+			return nil, badRequest("请指定资源地址或所属服务器")
+		}
+		var projects []string
+		err := a.Store.Write(func(st *State) error {
+			res := findResource(st, r.PathValue("id"))
+			if res == nil {
+				return notFound("资源不存在")
+			}
+			if in.ServerID != nil {
+				sid := strings.TrimSpace(*in.ServerID)
+				if sid != "" {
+					sv := findServer(st, sid)
+					if sv == nil {
+						return badRequest("服务器不存在")
+					}
+					sid = sv.ID
+				}
+				res.ServerID = sid
+			}
+			if in.Endpoint != nil {
+				res.Endpoint = strings.TrimSpace(*in.Endpoint)
+			}
+			projects = append(projects, res.ProjectIDs...)
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, pid := range projects {
+			a.Store.Changed("resources", pid)
+		}
+		return map[string]bool{"ok": true}, nil
+	})
 	api("DELETE /api/resources/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		_, err := a.DeleteEntity("resource", r.PathValue("id"))
 		return map[string]bool{"ok": err == nil}, err
@@ -367,22 +412,11 @@ func (a *App) Handler() http.Handler {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		sv, ok := a.serverCopy(r.PathValue("id"))
-		if !ok {
-			return nil, notFound("服务器不存在")
-		}
-		args := map[string]any{"project_id": in.ProjectID, "name": sv.Name + " 健康", "type": "server", "metric_prefix": "srv." + slug(sv.Name) + ".", "config": map[string]any{"serverId": sv.ID}}
-		if in.Interval > 0 {
-			args["interval_sec"] = float64(in.Interval)
-		}
-		out, err := a.Agents.upsertCollector(r.Context(), nil, args)
-		if err != nil {
-			return nil, badRequest(err.Error())
-		}
-		return json.RawMessage(out), nil
+		return a.monitorResource(r.Context(), in.ProjectID, "", r.PathValue("id"), in.Interval)
 	})
 
 	// collectors
+	api("GET /api/collectors/{id}/history", a.monitorHistory)
 	api("PATCH /api/collectors/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in map[string]any
 		if err := decode(r, &in); err != nil {
@@ -393,6 +427,14 @@ func (a *App) Handler() http.Handler {
 			c := findCollector(st, r.PathValue("id"))
 			if c == nil {
 				return notFound("采集器不存在")
+			}
+			if aHas(in, "resourceId") {
+				rid, ok := in["resourceId"].(string)
+				res := findResource(st, rid)
+				if !ok || (rid != "" && (res == nil || !contains(res.ProjectIDs, c.ProjectID))) {
+					return badRequest("关联资源不属于当前项目")
+				}
+				c.ResourceID = rid
 			}
 			if aHas(in, "enabled") {
 				c.Enabled = aBool(in, "enabled", true)
@@ -762,20 +804,7 @@ func (a *App) Handler() http.Handler {
 		}
 		return map[string]bool{"ok": true}, nil
 	})
-	api("GET /api/agent/sessions", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		pid := r.URL.Query().Get("project")
-		all := r.URL.Query().Get("all") == "1"
-		out := []map[string]any{}
-		a.Store.Read(func(st *State) {
-			for i := len(st.Sessions) - 1; i >= 0; i-- {
-				s := st.Sessions[i]
-				if all || s.ProjectID == pid {
-					out = append(out, map[string]any{"id": s.ID, "projectId": s.ProjectID, "title": s.Title, "createdAt": s.CreatedAt, "updatedAt": s.UpdatedAt, "items": len(s.Items)})
-				}
-			}
-		})
-		return out, nil
-	})
+	api("GET /api/agent/sessions", a.listSessions)
 	api("POST /api/agent/sessions", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct {
 			ProjectID string `json:"projectId"`
@@ -790,23 +819,7 @@ func (a *App) Handler() http.Handler {
 		}
 		return s, nil
 	})
-	api("GET /api/agent/sessions/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		var out *AgentSession
-		a.Store.Read(func(st *State) {
-			if s := findSession(st, r.PathValue("id")); s != nil {
-				c := *s
-				c.Items = append([]ChatItem(nil), s.Items...)
-				out = &c
-			}
-		})
-		if out == nil {
-			return nil, notFound("会话不存在")
-		}
-		if out.Items == nil {
-			out.Items = []ChatItem{}
-		}
-		return map[string]any{"session": out, "busy": a.Agents.liveSnapshot(out)}, nil
-	})
+	api("GET /api/agent/sessions/{id}", a.sessionPage)
 	api("DELETE /api/agent/sessions/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		id := r.PathValue("id")
 		a.Agents.Abort(id)
@@ -996,16 +1009,28 @@ func publicServer(st *State, sv *Server) map[string]any {
 		}
 	}
 	var cols []CollectorBrief
+	var monitor *Collector
 	for _, c := range st.Collectors {
 		if c.Config["serverId"] == sv.ID {
-			cols = append(cols, CollectorBrief{ID: c.ID, Name: c.Name, Type: c.Type, Status: c.LastStatus, Message: c.LastMessage, LastRun: c.LastRun})
+			if !c.Enabled {
+				continue
+			}
+			if c.Type == "server" && (monitor == nil || monitor.LastRun == nil || (c.LastRun != nil && c.LastRun.After(*monitor.LastRun))) {
+				monitor = c
+			}
+			cols = append(cols, CollectorBrief{ID: c.ID, Name: c.Name, ResourceID: c.ResourceID, Type: c.Type, Status: c.LastStatus, Message: c.LastMessage, LastRun: c.LastRun})
 			if !contains(projects, c.ProjectID) {
 				projects = append(projects, c.ProjectID)
 			}
 		}
 	}
+	var usage map[string]any
+	if monitor != nil {
+		usage = map[string]any{"id": monitor.ID, "projectId": monitor.ProjectID, "metricPrefix": monitor.MetricPrefix, "lastRun": monitor.LastRun, "lastValues": monitor.LastValues, "lastData": monitor.LastData, "interval": monitor.Interval}
+	}
 	return map[string]any{
-		"id": sv.ID, "name": sv.Name, "host": sv.Host, "port": sv.Port, "user": sv.User, "authType": sv.AuthType,
+		"monitor": usage,
+		"id":      sv.ID, "name": sv.Name, "host": sv.Host, "port": sv.Port, "user": sv.User, "authType": sv.AuthType,
 		"hasPassword": sv.Password != "", "hasKey": sv.PrivateKey != "", "tags": sv.Tags, "facts": sv.Facts,
 		"status": sv.Status, "lastSeen": sv.LastSeen, "lastError": sv.LastError, "createdAt": sv.CreatedAt,
 		"projectIds": nonNil(projects), "collectors": cols,

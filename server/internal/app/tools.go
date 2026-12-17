@@ -44,17 +44,19 @@ func pFreeObj(desc string) map[string]any {
 	return map[string]any{"type": "object", "description": desc, "additionalProperties": true}
 }
 
+func init() { hostTools = append(hostTools, topologyTools...) }
+
 var hostTools = []ToolDef{
 	{Name: "ph_overview", Label: "查看面板状态", Description: "读取 Pilothouse 当前状态。不传 project_id 返回全部项目概览、服务器与通知渠道；传 project_id 返回该项目的资源链路、采集器、面板组件、告警规则、运维动作、已有指标名与项目记忆。开始任何工作前先调用。",
 		Parameters: obj(map[string]any{"project_id": pStr("项目 ID（可选）")})},
 	{Name: "ph_upsert_project", Label: "创建/更新项目", Description: "创建或更新一个项目。项目是把分散在不同厂商的前端、后端、服务器、CDN、业务任务归到一起的容器。",
 		Parameters: obj(map[string]any{"id": pStr("已有项目 ID，更新时传"), "name": pStr("项目名"), "description": pStr("一句话说明"), "tags": pStrList("标签")}, "name")},
-	{Name: "ph_upsert_resource", Label: "关联资源", Description: "创建或更新项目资源（前端、后端、CDN、服务器、容器、域名、数据库等），描述部署位置与请求链路。一个资源可以属于多个项目（例如共享服务器）。upstream 填下一跳资源 ID，用于画出 用户→CDN→前端→后端→容器 的链路。",
+	{Name: "ph_upsert_resource", Label: "关联资源", Description: "创建或更新项目资源（前端、后端、CDN、服务器、容器、域名、数据库等），描述部署位置与请求链路。一个资源可以属于多个项目（例如共享服务器）。复杂架构应另用 ph_set_topology 保存多条边和分组。upstream 填下一跳资源 ID，用于画出 用户→CDN→前端→后端→容器 的链路。",
 		Parameters: obj(map[string]any{
 			"id": pStr("更新时传"), "project_ids": pStrList("所属项目 ID 列表"),
 			"kind":     pEnum("资源角色", "frontend", "backend", "cdn", "server", "container", "database", "domain", "queue", "storage", "other"),
 			"provider": pStr("厂商/平台，如 edgeone, cloudflare, tencentcloud, aliyun, docker, vercel, self"),
-			"name":     pStr("显示名"), "endpoint": pStr("访问地址/域名/区域 ID"), "server_id": pStr("所在服务器 ID（容器/后端）"),
+			"name":     pStr("显示名"), "endpoint": pStr("访问地址/域名/区域 ID"), "server_id": pStr("实际部署的服务器 ID，用于架构图同机分组，可用 ph_get_topology 查询。留空解除关联。"),
 			"container": pStr("容器名"), "upstream": pStr("请求的下一跳资源 ID"), "meta": pFreeObj("其他键值，如 zone_id、site_id、region"), "notes": pStr("备注"),
 		}, "project_ids", "kind", "name")},
 	{Name: "ph_request_server", Label: "请求服务器凭据", Description: "在对话中弹出服务器登录表单，让用户填写 IP、端口、账号、密码或私钥。凭据不会经过模型。会阻塞直到用户提交，随后自动测试 SSH 连接并返回 server_id 与系统信息。需要接入新服务器时必须用它，不要让用户把密码发在聊天里。",
@@ -80,7 +82,7 @@ var hostTools = []ToolDef{
 		}, "project_id", "name", "type")},
 	{Name: "ph_run_collector", Label: "立即采集", Description: "立即运行一次采集器并返回结果，用于验证配置。",
 		Parameters: obj(map[string]any{"id": pStr("采集器 ID")}, "id")},
-	{Name: "ph_upsert_widget", Label: "配置面板组件", Description: "在项目面板（或 project_id=\"overview\" 的首页总控台）上创建/更新组件。pinned=true 时组件会出现在首页该项目那一行（建议每个项目置顶 2~4 个最关键的数字）。\n类型与 config：\n- stat: {metric, unit?, decimals?, agg?: last|sum|avg|max|min|delta, range?: \"24h\", sparkline?: true, warnAbove?, critAbove?, warnBelow?, critBelow?, hint?}\n- chart: {series:[{metric, label?, project?}], range?: 1h|6h|24h|7d|30d, kind?: area|line|bar, unit?, decimals?}\n- gauge: {metric, max?: 100, unit?: \"%\", warn?: 80, crit?: 90}\n- status: {collectors?: [采集器ID...]}（省略则列出项目全部采集器）\n- progress: {source: \"tasks\", group?, range?: \"24h\"} 业务任务完成度；或 {metric, max}\n- tasks: {group?, limit?: 20, onlyFailed?}\n- table: {collector_id, columns?: [{key, label}]}，展示 command 采集器输出的 data 数组\n- alerts: {limit?}\n- resources: {} 资源链路图\n- markdown: {text}\n- custom: {code}，code 是一个 React 函数组件源码（JSX），必须命名为 Widget，签名 function Widget({ ctx })。ctx 提供 ctx.metric(name) 最新值、ctx.series(name) 点数组[{t,v}]、ctx.data 采集器 data、ctx.fmt(n, decimals)、ctx.Sparkline 组件({points,height})、ctx.tasks 最近任务、ctx.theme 颜色。只用内联样式。\n首页总控台组件引用指标时在 config 中加 project 字段指明项目 ID。size: sm(1/4) md(1/3) lg(1/2) xl(整行)。",
+	{Name: "ph_upsert_widget", Label: "配置面板组件", Description: "在项目面板（或 project_id=\"overview\" 的首页总控台）上创建/更新组件。pinned=true 时组件会出现在首页该项目那一行（建议每个项目置顶 2~4 个最关键的数字）。\n类型与 config：\n- stat: {metric, unit?, decimals?, agg?: last|sum|avg|max|min|delta, range?: \"24h\", sparkline?: true, warnAbove?, critAbove?, warnBelow?, critBelow?, hint?}\n- chart: {series:[{metric, label?, project?}], range?: 1h|6h|24h|7d|30d, kind?: area|line|bar, unit?, decimals?, featured?: true}。featured=true 在项目架构图下方优先展示该图和当前值、峰值。每项目一张，优先复用原图。\n- gauge: {metric, max?: 100, unit?: \"%\", warn?: 80, crit?: 90}\n- status: {collectors?: [采集器ID...]}（省略则列出项目全部采集器）\n- progress: {source: \"tasks\", group?, range?: \"24h\"} 业务任务完成度；或 {metric, max}\n- tasks: {group?, limit?: 20, onlyFailed?}\n- table: {collector_id, columns?: [{key, label}]}，展示 command 采集器输出的 data 数组\n- alerts: {limit?}\n- resources: 用 ph_get_topology 和 ph_set_topology 保存架构关系，避免用空 config 覆盖已有图\n- markdown: {text}\n- custom: {code}，code 是一个 React 函数组件源码（JSX），必须命名为 Widget，签名 function Widget({ ctx })。ctx 提供 ctx.metric(name) 最新值、ctx.series(name) 点数组[{t,v}]、ctx.data 采集器 data、ctx.fmt(n, decimals)、ctx.Sparkline 组件({points,height})、ctx.tasks 最近任务、ctx.theme 颜色。只用内联样式。\n首页总控台组件引用指标时在 config 中加 project 字段指明项目 ID。size: sm(1/4) md(1/3) lg(1/2) xl(整行)。",
 		Parameters: obj(map[string]any{
 			"id": pStr("更新时传"), "project_id": pStr("项目 ID，或 overview"), "title": pStr("标题"),
 			"type": pEnum("组件类型", "stat", "chart", "gauge", "status", "progress", "tasks", "table", "alerts", "resources", "markdown", "custom"),
@@ -250,6 +252,34 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 		}
 	}
 	switch name {
+	case "ph_monitor_resource", "ph_get_monitor_history":
+		var result any
+		var err error
+		if name == "ph_monitor_resource" {
+			result, err = a.monitorResource(ctx, aStr(args, "project_id"), aStr(args, "resource_id"), aStr(args, "server_id"), int(aNum(args, "interval_sec", 0)))
+		} else {
+			result, err = a.readMonitorHistory(aStr(args, "collector_id"), aStr(args, "range"), 24, 12)
+		}
+		if err != nil {
+			return "", err
+		}
+		return toJSON(result), nil
+	case "ph_get_topology", "ph_set_topology":
+		id := aStr(args, "project_id")
+		if id == "" {
+			id = ls.projectID
+		}
+		var value any
+		var err error
+		if name == "ph_get_topology" {
+			value, err = a.readTopology(id)
+		} else {
+			value, err = a.writeTopology(id, args)
+		}
+		if err != nil {
+			return "", err
+		}
+		return toJSON(value), nil
 	case "ph_overview":
 		pid := aStr(args, "project_id")
 		if pid == "" {
@@ -300,6 +330,14 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 	case "ph_upsert_resource":
 		var r Resource
 		err := st.Write(func(s *State) error {
+			if sid := aStr(args, "server_id"); sid != "" {
+				sv := findServer(s, sid)
+				if sv == nil {
+					return badRequest("服务器不存在，请用 ph_get_topology 查询服务器 ID")
+				}
+				args = maps.Clone(args)
+				args["server_id"] = sv.ID
+			}
 			var x *Resource
 			if id := aStr(args, "id"); id != "" {
 				x = findResource(s, id)
@@ -454,7 +492,19 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 				x.Order = int(aNum(args, "order", 0))
 			}
 			if aHas(args, "config") {
-				x.Config = aMap(args, "config")
+				cfg := aMap(args, "config")
+				if x.Type == "resources" && x.Config["topology"] != nil && cfg["topology"] == nil {
+					cfg["topology"] = x.Config["topology"]
+				}
+				if x.Type == "chart" && cfgBool(cfg, "featured", false) {
+					for _, old := range s.Widgets {
+						if old.ProjectID == pid && old.Type == "chart" && old.ID != x.ID && cfgBool(old.Config, "featured", false) {
+							old.Config = maps.Clone(old.Config)
+							delete(old.Config, "featured")
+						}
+					}
+				}
+				x.Config = cfg
 			}
 			x.UpdatedAt = time.Now()
 			w = *x
@@ -668,6 +718,12 @@ func proposeCollector(s *State, args map[string]any) (proposed Collector, previo
 	for k, ptr := range map[string]*string{"resource_id": &x.ResourceID, "name": &x.Name, "type": &x.Type, "metric_prefix": &x.MetricPrefix} {
 		if aHas(args, k) {
 			*ptr = aStr(args, k)
+		}
+	}
+	if aHas(args, "resource_id") && x.ResourceID != "" {
+		r := findResource(s, x.ResourceID)
+		if r == nil || !contains(r.ProjectIDs, pid) {
+			return Collector{}, "", errors.New("关联资源无效，请先用 ph_get_topology 查询当前项目的资源 ID")
 		}
 	}
 	if aHas(args, "interval_sec") {
@@ -926,6 +982,8 @@ func (a *App) DeleteEntity(entity, id string) (string, error) {
 				for _, c := range s.Collectors {
 					if c.ProjectID != id {
 						cs = append(cs, c)
+					} else {
+						delete(s.ProbeLogs, c.ID)
 					}
 				}
 				s.Collectors = cs
@@ -965,6 +1023,7 @@ func (a *App) DeleteEntity(entity, id string) (string, error) {
 			}
 			s.Servers = out
 		case "collector":
+			delete(s.ProbeLogs, id)
 			out := s.Collectors[:0]
 			for _, x := range s.Collectors {
 				if x.ID == id {

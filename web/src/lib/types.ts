@@ -46,6 +46,7 @@ export interface Collector extends CollectorBrief {
   config: Record<string, string>;
   lastStatus: Status;
   lastMessage: string;
+  lastData?: ServerMonitor["lastData"];
   lastDurationMs: number;
   lastValues: Record<string, number> | null;
   failCount: number;
@@ -162,7 +163,18 @@ export interface Action {
   lastResult: string;
 }
 
+export interface ServerMonitor {
+  id: string;
+  projectId: string;
+  metricPrefix: string;
+  interval: number;
+  lastRun?: string;
+  lastValues: Record<string, number> | null;
+  lastData?: {disks?: {device?:string;volumes?:string[];directories?:string[];roles?:string[];resources?:string[];mount:string;usedGb:number;totalGb:number;pct:number}[]} | null;
+}
+
 export interface ServerInfo {
+  monitor?: ServerMonitor | null;
   id: string;
   name: string;
   host: string;

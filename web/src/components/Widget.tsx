@@ -65,8 +65,22 @@ export function WidgetBody({ w, compact }: { w: Widget; compact?: boolean }) {
     }
     case "gauge":
       return <Gauge value={d.value} max={c.max ?? 100} unit={c.unit ?? "%"} warn={c.warn ?? 80} crit={c.crit ?? 90} label={c.label} />;
-    case "chart":
-      return <TimeChart series={d.series ?? []} kind={c.kind ?? "area"} unit={c.unit} decimals={c.decimals} from={d.from} to={d.to} height={compact ? 120 : (c.height ?? 190)} />;
+    case "chart": {
+      const series=(d.series??[]).map((line:{metric?:string;label:string;points:{v:number;t:number}[]},index:number)=>{
+        const name=line.metric || "";
+        const colors=/mem_|memory/.test(name) ? ["var(--s2)","var(--s7)"] : /cpu_/.test(name) ? ["var(--s1)","var(--s6)"] : /disk_/.test(name) ? ["var(--s3)","var(--s6)"] : [];
+        return {...line,color:colors[index%2]};
+      });
+      const first=d.series?.[0];
+      const featured=c.featured && !compact;
+      return <>
+        {featured && first?.latest!=null && <div className="arch-series">
+          <span>当前</span><strong>{fmtNum(first.latest,c.decimals)} {c.unit}</strong>
+          <span>{c.range || "24h"} 峰值 {fmtNum(first.peak,c.decimals)} {c.unit}</span>
+        </div>}
+        <TimeChart series={series} kind={c.kind ?? "area"} unit={c.unit} decimals={c.decimals} from={featured?undefined:d.from} to={featured?undefined:d.to} height={compact ? 120 : (c.height ?? 190)} />
+      </>;
+    }
     case "status": {
       const items: any[] = d.items ?? [];
       if (!items.length) return <div className="muted" style={{ fontSize: 12.5 }}>还没有采集器</div>;

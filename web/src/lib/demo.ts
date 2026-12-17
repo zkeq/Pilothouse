@@ -1,3 +1,4 @@
+import type { ChatItem } from "./types";
 // In-browser mock of the Pilothouse API. Used by "演示数据" mode so the UI can
 // be explored without a server. Data is generated deterministically per load.
 import type { StreamEvent } from "./api";
@@ -161,7 +162,7 @@ const collectors: any[] = [
   col("col_c2", "prj_chaoxi", "跳转在线", "http", "ok", "HTTP 301 · 58ms", 120, { resourceId: "res_c2", metricPrefix: "web." }),
   col("col_b1", "prj_beidou", "网关指标", "ssh_command", "ok", "QPS 151 · 错误率 0.3%", 40, { resourceId: "res_b1", metricPrefix: "gw." }),
   col("col_b2", "prj_beidou", "beidou-gateway 容器", "docker", "ok", "容器 running · CPU 22.1% · 内存 640MB", 40, { resourceId: "res_b2" }),
-  col("col_b3", "prj_beidou", "sh-core-2 健康", "server", "warn", "CPU 55% · 内存 84% · 磁盘 87% · 磁盘 87%，建议扩容；按当前增速约 9 天写满", 40, { resourceId: "res_b3", metricPrefix: "srv.sh2." }),
+  col("col_b3", "prj_beidou", "sh-core-2 健康", "server", "warn", "CPU 55% · 内存 84% · 磁盘 87% · 系统盘 / 使用率 87%", 40, { resourceId: "res_b3", metricPrefix: "srv.sh2." }),
   col("col_m1", "prj_mira", "EdgeOne 访问统计", "command", "ok", "近 5 分钟 71 次访问", 210, { resourceId: "res_m1", metricPrefix: "eo." }),
   col("col_m2", "prj_mira", "官网在线", "http", "ok", "HTTP 200 · 143ms", 210, { resourceId: "res_m1", metricPrefix: "web." }),
 ];
@@ -201,7 +202,9 @@ const activity: any[] = [
 
 const servers: any[] = [
   { id: "local", name: "本机 (pilothouse-hk)", host: "127.0.0.1", port: 0, user: "-", authType: "local", hasPassword: false, hasKey: false, tags: ["pilothouse"], facts: { os: "Ubuntu 24.04.1 LTS", cpus: "2", memMb: "3911" }, status: "ok", lastSeen: iso(60), lastError: "", projectIds: [], collectors: [] },
-  { id: "srv_hk1", name: "hk-api-1", host: "43.154.x.x", port: 22, user: "root", authType: "password", hasPassword: true, hasKey: false, tags: ["腾讯云", "香港"], facts: { os: "Debian GNU/Linux 12", cpus: "4", memMb: "7940", containers: "6", arch: "x86_64" }, status: "ok", lastSeen: iso(64), lastError: "", projectIds: ["prj_lingxi", "prj_beidou"], collectors: [collectors[5]] },
+  { id: "srv_hk1", monitor: { id:"col_l6",projectId:"prj_lingxi",metricPrefix:"srv.hk1.",interval:300,lastRun:iso(64),
+    lastValues:{cpu_pct:41,mem_pct:72,mem_used_mb:5717,mem_total_mb:7940,disk_pct:42,disk_total_gb:200,disk_used_gb:84},
+    lastData:{disks:[{device:"/dev/vda1",mount:"/",totalGb:80,usedGb:48,pct:60},{device:"/dev/vdb1",mount:"/data",totalGb:120,usedGb:36,pct:30,roles:["volume"]}]}}, name: "hk-api-1", host: "43.154.x.x", port: 22, user: "root", authType: "password", hasPassword: true, hasKey: false, tags: ["腾讯云", "香港"], facts: { os: "Debian GNU/Linux 12", cpus: "4", memMb: "7940", containers: "6", arch: "x86_64" }, status: "ok", lastSeen: iso(64), lastError: "", projectIds: ["prj_lingxi", "prj_beidou"], collectors: [collectors[5]] },
   { id: "srv_sh2", name: "sh-core-2", host: "47.101.x.x", port: 22, user: "ops", authType: "key", hasPassword: false, hasKey: true, tags: ["阿里云", "上海"], facts: { os: "Ubuntu 22.04.4 LTS", cpus: "8", memMb: "15988", containers: "11", arch: "x86_64" }, status: "warn", lastSeen: iso(40), lastError: "", projectIds: ["prj_beidou"], collectors: [collectors[10]] },
 ];
 
@@ -242,6 +245,10 @@ function chart(pid: string, metrics: [string, string][], hours = 24) {
 function boards(): Record<string, any[]> {
   return {
     prj_lingxi: [
+      w("w-graph", "prj_lingxi", "项目架构", "resources", "xl", false, 12, {topology:{
+        groups:[{name:"网站",resource_ids:["res_l1","res_l2","res_l3"],traffic_metric:"cdn.traffic_mb_5m",requests_metric:"cdn.visits_5m"},{name:"应用",resource_ids:["res_l4","res_l5"]}],
+        links:[[1,2],[2,3],[3,4],[3,5],[4,6],[5,6]].map(([a,b])=>({from:"res_l"+a,to:"res_l"+b}))
+      }},{}),
       w("w1", "prj_lingxi", "24h 访问次数", "stat", "sm", true, 0, { metric: "cdn.visits_5m", agg: "sum", unit: "次" }, statData("prj_lingxi", "cdn.visits_5m", "sum")),
       w("w2", "prj_lingxi", "24h 流量", "stat", "sm", true, 1, { metric: "cdn.traffic_mb_5m", agg: "sum", unit: "MB" }, statData("prj_lingxi", "cdn.traffic_mb_5m", "sum")),
       w("w3", "prj_lingxi", "Skill 任务 · 今日", "progress", "sm", true, 2, { source: "tasks", group: "skill" }, taskCounts("prj_lingxi")),
@@ -534,6 +541,21 @@ export async function demoRequest(method: string, path: string, body: any): Prom
     };
   }
   if (p.startsWith("/api/boards/")) return seg[2] === "overview" ? overviewBoard() : boards()[seg[2]] ?? [];
+  if (seg[1]==="resources" && method==="PATCH") {
+    const item=resources.find(r=>r.id===seg[2]);
+    if(!item) throw new Error("资源不存在");
+    if(body.serverId!==undefined) item.serverId=body.serverId;
+    if(body.endpoint!==undefined) item.endpoint=body.endpoint;
+    return {ok:true};
+  }
+  if (seg[1]==="collectors" && seg[3]==="history" && !mutation) {
+    const c=collectors.find(x=>x.id===seg[2]);
+    const sv=servers.find(x=>x.monitor?.id===seg[2]);
+    if(!c)throw new Error("采集器不存在");
+    const history=Object.fromEntries(["cpu_pct","mem_pct","mem_used_mb","disk_pct","net_rx_kbps","net_tx_kbps"].map(k=>[k,range(c.projectId,c.metricPrefix+k,q.get("range")==="1h"?1:q.get("range")==="7d"?168:24)]));
+    history.mem_used_mb=history.mem_pct.map(p=>({...p,v:p.v*79.4}));
+    return {...c,...sv?.monitor,host:sv?.name,project:projects.find(x=>x.id===c.projectId)?.name,series:history,logs:[{at:c.lastRun,status:c.status,durationMs:380,message:c.message}]};
+  }
   if (p === "/api/servers" && !mutation) return servers;
   if (p === "/api/alerts") {
     const st = q.get("status");
@@ -550,10 +572,16 @@ export async function demoRequest(method: string, path: string, body: any): Prom
     return { engine: "auto", modelBaseUrl: "https://api.deepseek.com/v1", hasApiKey: true, model: "deepseek-chat", models: ["deepseek-chat", "deepseek-reasoner"], thinkingLevel: "medium", ompPath: "/root/.bun/bin/omp", defaultInterval: 300, instanceName: "pilothouse-hk", publicUrl: "https://43-154-x-x.sslip.io", approvalMode: "always-ask", updateAPI:1, version: "demo", detectedUrl: "https://43-154-x-x.sslip.io" };
   if (p === "/api/settings/models/discover") return { models: ["deepseek-chat", "deepseek-reasoner"], baseUrl: "" };
   if (p === "/api/agent/status") return { engine: "omp", ompPath: "/root/.bun/bin/omp", ompVersion: "omp 19.7.1", installing: false, log: "", exitErr: "" };
-  if (p === "/api/metrics") return range(q.get("project") ?? "", q.get("metric") ?? "", 24);
+  if (p === "/api/metrics") return range(q.get("project") ?? "", q.get("metric") ?? "", q.get("range")==="1h"?1:q.get("range")==="7d"?168:24);
 
   // agent sessions
-  if (p === "/api/agent/sessions" && method === "GET") return sessions.filter((s) => q.get("all") === "1" || s.projectId === (q.get("project") ?? "")).map((s) => ({ id: s.id, projectId: s.projectId, title: s.title, createdAt: s.createdAt, updatedAt: s.updatedAt || s.createdAt, items: s.items.length }));
+  if (p === "/api/agent/sessions" && method === "GET") {
+    const needle=(q.get("q")||"").toLowerCase();
+    const list=sessions.filter(s=>(q.get("all")==="1" || s.projectId===(q.get("project")||"")) && s.title.toLowerCase().includes(needle))
+      .sort((a,b)=>Date.parse(b.updatedAt||b.createdAt)-Date.parse(a.updatedAt||a.createdAt));
+    const start=q.get("before")? list.findIndex(s=>s.id===q.get("before"))+1:0;
+    return list.slice(start,start+(Number(q.get("limit"))||12)).map(s=>({id:s.id,projectId:s.projectId,title:s.title,createdAt:s.createdAt,updatedAt:s.updatedAt||s.createdAt,items:s.items.length}));
+  }
   if (p === "/api/agent/sessions" && method === "POST") {
     const s = { id: "ses_demo_" + (sessions.length + 1), projectId: body?.projectId ?? "", title: "", items: [] as any[], createdAt: new Date().toISOString(), busy: false, stage: undefined as any };
     sessions.push(s);
@@ -562,7 +590,11 @@ export async function demoRequest(method: string, path: string, body: any): Prom
   if (seg[1] === "agent" && seg[2] === "sessions" && seg[3]) {
     const s = sessions.find((x) => x.id === seg[3]);
     if (!s) throw new Error("会话不存在");
-    if (seg.length === 4 && method === "GET") return { session: { ...s, items: [...s.items] }, busy: s.busy };
+    if (seg.length === 4 && method === "GET") {
+      const end=q.get("before") ? s.items.findIndex((i:ChatItem)=>i.id===q.get("before")) : s.items.length;
+      const start=Math.max(0,end-(Number(q.get("limit"))||12));
+      return {session:{...s,items:s.items.slice(start,end)},busy:s.busy,hasMore:start>0};
+    }
     if (seg[4] === "prompt") {
       pushItem(s.id, { id: nid(), role: "user", text: body.text, at: new Date().toISOString() });
       if (!s.title) s.title = String(body.text).slice(0, 40);

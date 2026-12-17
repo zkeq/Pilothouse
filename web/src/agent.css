@@ -114,3 +114,5 @@
   .chat .msg-assistant .turn-actions {position:static;flex-direction:row;opacity:1;}
   .chat .inventory summary {padding-block:8px;}
 }
+
+.chat button.history-before {align-self:center;color:var(--muted);font-size:12px;min-height:26px;}

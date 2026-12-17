@@ -27,7 +27,7 @@ func needsApproval(mode, name string, args map[string]any) bool {
 		return false
 	}
 	switch name {
-	case "ph_overview", "ph_tasks", "ph_query_metrics", "ph_ask", "ph_request_server", "ph_auth_link":
+	case "ph_get_monitor_history", "ph_get_topology", "ph_overview", "ph_tasks", "ph_query_metrics", "ph_ask", "ph_request_server", "ph_auth_link":
 		return false
 	case "ph_memory":
 		return aStr(args, "op") != "get"

@@ -1,3 +1,5 @@
+import { MonitorDialog } from "../components/MonitorHistory";
+import { ServerUsage } from "../components/Usage";
 import { useEffect, useState, type ChangeEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Plus, Bot, Radar, Trash2, Loader2, Activity, Container as ContainerIcon, Cpu, MemoryStick, HardDrive, KeyRound } from "lucide-react";
@@ -197,7 +199,7 @@ function Monitor({ s, onClose }: { s: ServerInfo; onClose: () => void }) {
             ))}
           </select>
         </Field>
-        <Field label="采集周期" hint="CPU、内存、磁盘、网络、容器数量；磁盘会按增长趋势估算写满时间">
+        <Field label="采集周期" hint="采集 CPU、内存、各分区存储、网络与容器数量">
           <select className="select" value={iv} onChange={(e) => setIv(Number(e.target.value))}>
             {[60, 300, 600, 1800, 3600].map((x) => (
               <option key={x} value={x}>
@@ -213,27 +215,34 @@ function Monitor({ s, onClose }: { s: ServerInfo; onClose: () => void }) {
 
 function ServerCard({ s, projectNames }: { s: ServerInfo; projectNames: Record<string, string> }) {
   const inv = useInvalidate();
+  const [target,setTarget]=useState<{id:string;name:string}|null>(null);
+  const related=(s.collectors||[]).filter(c=>c.type!=="server");
+  const openServer=()=>s.monitor && setTarget({id:s.monitor.id,name:s.name});
   const [disc, setDisc] = useState(false);
   const [mon, setMon] = useState(false);
   const f = s.facts ?? {};
   const isLocal = s.authType === "local";
   return (
-    <div className={cx("panel")} style={{ display: "flex", flexDirection: "column" }}>
+    <div className="panel server-tile">
       <div className="panel-head" style={{ paddingBottom: 4 }}>
         <div className="row" style={{ gap: 10, minWidth: 0 }}>
           <Lamp status={s.status} lg />
           <div style={{ minWidth: 0 }}>
             <div className="display" style={{ fontWeight: 600, fontSize: 16, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-              {s.name}
+              {s.monitor ? <button className="host-title" onClick={openServer}>{s.name}</button> : s.name}
             </div>
             <div className="muted mono" style={{ fontSize: 11.5 }}>
               {isLocal ? "Pilothouse 所在主机" : `${s.user}@${s.host}:${s.port}`}
             </div>
           </div>
         </div>
-        <span className={cx("pill", s.status)}>{statusLabel[s.status] ?? s.status}</span>
+        <div className="row">
+          <span className={cx("pill", s.status)}>{statusLabel[s.status] ?? s.status}</span>
+          {s.monitor && <button className="btn sm" onClick={openServer}>详情</button>}
+        </div>
       </div>
       <div className="panel-body stack" style={{ gap: 10, flex: 1 }}>
+        {s.monitor && <ServerUsage monitor={s.monitor} projectNames={projectNames}/>}
         <div className="row wrap" style={{ gap: 6 }}>
           {f.os && <span className="chip">{f.os}</span>}
           {f.cpus && (
@@ -258,17 +267,20 @@ function ServerCard({ s, projectNames }: { s: ServerInfo; projectNames: Record<s
           )}
         </div>
         {s.lastError && <div className="notice error" style={{ fontSize: 12 }}>{s.lastError}</div>}
-        {(s.collectors ?? []).map((c) => (
+        {related.length>0 && <details className="server-related">
+        <summary>关联采集器 · {related.length}{related.some(c=>c.status==="down" || c.status==="warn") && " · 有异常"}</summary>
+        {related.map((c) => (
           <div key={c.id} className="row" style={{ gap: 8, fontSize: 12.5 }}>
             <StatusIcon status={c.status} />
             <span className="grow" style={{ minWidth: 0 }}>
-              <span>{c.name}</span>
+              {c.type==="docker" ? <button className="host-title" onClick={()=>setTarget({id:c.id,name:c.name})}>{c.name}</button> : <span>{c.name}</span>}
               <span className="muted" style={{ display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                 {c.message}
               </span>
             </span>
+            {c.type==="docker" && <button className="btn sm ghost" onClick={()=>setTarget({id:c.id,name:c.name})}>详情</button>}
           </div>
-        ))}
+        ))}</details>}
         {s.projectIds.length > 0 && (
           <div className="row wrap" style={{ gap: 6 }}>
             <span className="muted" style={{ fontSize: 12 }}>
@@ -317,6 +329,7 @@ function ServerCard({ s, projectNames }: { s: ServerInfo; projectNames: Record<s
           )}
         </div>
       </div>
+      {target && <MonitorDialog target={target} close={()=>setTarget(null)}/>}
       {disc && <Discover s={s} onClose={() => setDisc(false)} />}
       {mon && <Monitor s={s} onClose={() => setMon(false)} />}
     </div>
@@ -358,15 +371,9 @@ export default function Servers() {
       ) : !data?.length ? (
         <Empty title="还没有服务器">添加服务器后，Agent 可以 SSH 上去查看容器、日志，配置健康采集。</Empty>
       ) : (
-        <div className="grid">
+        <div className="server-tiles">
           {data.map((s) => (
-            <div key={s.id} className="w-md" style={{ display: "flex" }}>
-              <div style={{ flex: 1, display: "flex" }}>
-                <div style={{ flex: 1 }}>
-                  <ServerCard s={s} projectNames={names} />
-                </div>
-              </div>
-            </div>
+            <ServerCard key={s.id} s={s} projectNames={names} />
           ))}
         </div>
       )}

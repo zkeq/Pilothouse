@@ -59,6 +59,7 @@ export function statusOf(s?: string): Status {
 }
 
 export const providerLabel: Record<string, string> = {
+  dogecloud: "多吉云",
   edgeone: "EdgeOne",
   cloudflare: "Cloudflare",
   tencentcloud: "腾讯云",

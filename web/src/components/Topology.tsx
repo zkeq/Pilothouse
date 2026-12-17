@@ -1,7 +1,11 @@
-import { Fragment } from "react";
+import { MonitorDialog } from "./MonitorHistory";
+import { HostUsage, NodeUsage } from "./Usage";
+import { ResourceInfo } from "./Architecture";
+import { buildGraph, layoutGraph, projectGraph, type TopologyConfig } from "../lib/architecture";
+import { Fragment, useId, useLayoutEffect, useRef, useState } from "react";
 import { Box, Cloud, Container, Database, Globe, HardDrive, Layers, Monitor, Server, Workflow } from "lucide-react";
-import type { CollectorBrief, Resource } from "../lib/types";
-import { kindLabel, providerLabel } from "../lib/format";
+import type { Collector, ServerInfo, CollectorBrief, Resource } from "../lib/types";
+import { kindLabel, providerLabel, statusLabel } from "../lib/format";
 import { useProject } from "../lib/queries";
 import { Lamp } from "./ui";
 
@@ -89,7 +93,86 @@ export function ChainLine({ resources, collectors, max = 5 }: { resources: Resou
   );
 }
 
-export function TopologyView({ resources, collectors }: { resources: Resource[]; collectors: CollectorBrief[] }) {
+type DiagramProps={resources:Resource[]; collectors:CollectorBrief[]; servers?:ServerInfo[]; samples?:Collector[]; projectId?:string};
+function Architecture({resources, collectors, config,servers=[],samples=[],projectId}: DiagramProps & {config:TopologyConfig}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width,setWidth] = useState(0);
+  const [id,setId] = useState("");
+  const [target,setTarget]=useState<{id:string;name:string}|null>(null);
+  const marker = useId().replace(/:/g,"");
+  const graph = buildGraph(resources,config);
+  const selected = graph.nodes.get(id);
+  useLayoutEffect(()=>{
+    const el=ref.current!;
+    const measure=()=>setWidth(Math.max(0,el.clientWidth-6));
+    const ro=new ResizeObserver(measure);
+    measure();
+    ro.observe(el);
+    return ()=>ro.disconnect();
+  },[]);
+  const hosts=servers.map(server=>{
+    const usage=samples.find(c=>c.enabled&&c.type==="server"&&c.config?.serverId===server.id) || server.monitor;
+    return {server,usage};
+  });
+  const diskCount=Math.max(0,...hosts.map(h=>h.usage?.lastData?.disks?.length||0));
+  const {canvas,height,nodeWidth,nodeHeight,positions,arrows,frames}=layoutGraph(graph,width,diskCount);
+  return <div className="topo-scroll" ref={ref}>
+    {!positions.size ? <span className="muted">架构中的资源已移除</span> :
+    <div className="topo-graph" style={{width:canvas,height}}>
+      {frames.map(f=>{
+        const {server,usage}=hosts.find(h=>h.server.id===f.serverId) || {};
+        const show=()=>{if(usage) setTarget({name:server?.name || "服务器详情",id:usage.id})};
+        return <div className="host-frame" role={usage?"button":undefined} tabIndex={usage?0:undefined} onClick={show}
+          onKeyDown={e=>{if(usage && (e.key==="Enter"||e.key===" ")){e.preventDefault();show()}}} key={f.serverId+"-"+f.x+"-"+f.y} style={{left:f.x,top:f.y,width:f.width,height:f.height}}>
+          <HostUsage server={server} usage={usage}/>
+        </div>;
+      })}
+      <svg className="topo-wires" width={canvas} height={height} aria-hidden="true">
+        <defs><marker id={marker} markerWidth="6" markerHeight="8" refX="6" refY="4" markerUnits="userSpaceOnUse" orient="auto">
+          <path d="M0 0L6 4L0 8Z" fill="currentColor"/>
+        </marker></defs>
+        {arrows.map(e=><path key={e.from+"-"+e.to} fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="5 4" d={e.d} markerEnd={"url(#"+marker+")"}>
+          <title>{e.label}</title>
+        </path>)}
+      </svg>
+      {[...positions.values()].map(({r,x,y})=>{
+        const kind=r.container && r.kind!=="database" ? "container" : r.kind;
+        const sample=samples.find(c=>c.enabled&&c.type==="docker"&&c.resourceId===r.id&&c.config?.serverId===r.serverId);
+        const st=nodeStatus(r,collectors);
+        const withUsage=!!r.container||kind==="database";
+        const cardHeight=withUsage ? nodeHeight : Math.min(nodeHeight,nodeWidth<140?98:86);
+        const endpoint=r.endpoint?.replace(/^https?:\/\//,"").replace(/\/$/,"");
+        const name=r.kind==="cdn" && endpoint || r.name;
+        const port=endpoint?.match(/:(\d+)$/)?.[1];
+        const location = nodeWidth<145 && port ? ":"+port : endpoint;
+        const detail=[providerLabel[r.provider] ?? r.provider,r.kind!=="cdn" && location].filter(Boolean).join(" · ");
+        return <div key={r.id} className="topo-node" style={{left:x,top:y+(nodeHeight-cardHeight)/2,width:nodeWidth,height:cardHeight}} data-compact={nodeWidth<140}
+          title={[r.name,r.endpoint].filter(Boolean).join(" · ")} role="button" tabIndex={0}
+          onClick={()=>setId(r.id)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setId(r.id)}}}>
+          <div className="row" style={{justifyContent:"space-between"}}>
+            <span className="topo-kind row" style={{gap:5}}>
+              <KindIcon kind={kind} size={11}/>{kind==="origin"?"回源":kindLabel[kind]??kind}
+            </span>
+            {st && <span className="row" aria-label={statusLabel[st]} title={statusLabel[st]}><Lamp status={st}/></span>}
+          </div>
+          <div className="topo-name">{kind==="cdn"?name.split(".").map((part,i)=><Fragment key={i}>{i>0 && <>.<wbr/></>}{part}</Fragment>):name}</div>
+          {detail && <div className="muted topo-caption">{detail}</div>}
+          {withUsage && <NodeUsage values={sample?.lastValues}/>}
+        </div>;
+      })}
+    </div>}
+    {target && <MonitorDialog target={target} close={()=>setTarget(null)}/>}
+    {selected && <ResourceInfo projectId={projectId} r={selected} graph={graph} collectors={collectors} close={()=>setId("")}/>}
+  </div>;
+}
+
+export function TopologyView({ resources, collectors, config, ...extra }: DiagramProps & {config?:TopologyConfig}) {
+  if (config) return <Architecture {...extra} resources={resources} collectors={collectors} config={config} />;
+  const links = resources.flatMap(r=>r.upstream ? [{from:r.id,to:r.upstream}] : []);
+  if (resources.some(r=>r.serverId) || new Set(links.map(e=>e.to)).size < links.length) {
+    const groups=[{name:"项目",resource_ids:resources.map(r=>r.id)}];
+    return <Architecture {...extra} resources={resources} collectors={collectors} config={{groups,links}}/>;
+  }
   const chains = buildChains(resources);
   if (!resources.length) return <div className="muted" style={{ fontSize: 12.5 }}>还没有关联资源。在 Agent 中描述你的部署方式，例如“前端在 EdgeOne，后端是 hk-api-1 上的 api 容器”。</div>;
   return (
@@ -127,5 +210,5 @@ export function TopologyView({ resources, collectors }: { resources: Resource[];
 export function Topology({ projectId }: { projectId: string }) {
   const { data } = useProject(projectId);
   if (!data) return <div className="skel" style={{ height: 70 }} />;
-  return <TopologyView resources={data.summary.resources} collectors={data.summary.collectors} />;
+  return <TopologyView servers={data.servers} samples={data.collectors} projectId={projectId} config={projectGraph(data.board)} resources={data.summary.resources} collectors={data.summary.collectors} />;
 }

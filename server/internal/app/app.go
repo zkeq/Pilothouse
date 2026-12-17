@@ -260,11 +260,7 @@ func worstStatus(a, b string) string {
 // summarize must be called with the read lock held.
 func summarize(st *State, p *Project) ProjectSummary {
 	sum := ProjectSummary{Project: p, Status: StatusUnknown, Tasks24h: map[string]int{}}
-	for _, r := range st.Resources {
-		if contains(r.ProjectIDs, p.ID) {
-			sum.Resources = append(sum.Resources, r)
-		}
-	}
+	sum.Resources = projectResources(st, p.ID)
 	anyOK := false
 	for _, c := range st.Collectors {
 		if c.ProjectID != p.ID || !c.Enabled {

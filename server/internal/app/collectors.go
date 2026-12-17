@@ -141,6 +141,7 @@ func (s *Scheduler) runSnapshot(ctx context.Context, c Collector) (CollectResult
 		x.LastDuration = dur
 		x.LastValues = res.Values
 		x.LastData = res.Data
+		recordProbe(st, x)
 		if res.Status == StatusDown {
 			x.FailCount++
 		} else {
@@ -347,7 +348,8 @@ func (s *Scheduler) collectServer(ctx context.Context, c Collector, timeout time
 	if !ok {
 		return CollectResult{Status: StatusDown, Message: "未找到服务器 " + c.Config["serverId"]}
 	}
-	res, err := s.app.SSH.Run(ctx, sv, serverProbeScript, timeout)
+	extra, ids, labels := s.storageProbe(c)
+	res, err := s.app.SSH.Run(ctx, sv, serverProbeScript+extra, timeout)
 	if err != nil {
 		return CollectResult{Status: StatusDown, Message: "连接失败: " + err.Error(), Values: map[string]float64{"up": 0}}
 	}
@@ -387,47 +389,7 @@ func (s *Scheduler) collectServer(ctx context.Context, c Collector, timeout time
 	if mem["SwapTotal"] > 0 {
 		vals["swap_pct"] = round1(100 * (mem["SwapTotal"] - mem["SwapFree"]) / mem["SwapTotal"])
 	}
-	// disks: root plus the fullest mount
-	type disk struct {
-		mount       string
-		total, used float64
-	}
-	var disks []disk
-	for _, l := range sec["disk"] {
-		f := strings.Fields(l)
-		if len(f) < 6 {
-			continue
-		}
-		total, _ := strconv.ParseFloat(f[1], 64)
-		used, _ := strconv.ParseFloat(f[2], 64)
-		if total < 512*1024 { // ignore tiny mounts (< 512MB)
-			continue
-		}
-		disks = append(disks, disk{mount: f[5], total: total, used: used})
-	}
-	diskRows := []map[string]any{}
-	var worst float64
-	for _, d := range disks {
-		pct := 100 * d.used / d.total
-		diskRows = append(diskRows, map[string]any{"mount": d.mount, "totalGb": round1(d.total / 1048576), "usedGb": round1(d.used / 1048576), "pct": round1(pct)})
-		if d.mount == "/" {
-			vals["disk_pct"] = round1(pct)
-			vals["disk_total_gb"] = round1(d.total / 1048576)
-			vals["disk_free_gb"] = round1((d.total - d.used) / 1048576)
-		}
-		if pct > worst {
-			worst = pct
-		}
-	}
-	if len(disks) > 0 {
-		vals["disk_max_pct"] = round1(worst)
-		if _, ok := vals["disk_pct"]; !ok {
-			d := disks[0]
-			vals["disk_pct"] = round1(100 * d.used / d.total)
-			vals["disk_total_gb"] = round1(d.total / 1048576)
-			vals["disk_free_gb"] = round1((d.total - d.used) / 1048576)
-		}
-	}
+	diskRows := diskStats(sec, ids, labels, vals)
 	// network: sum of non-loopback interfaces, rate from previous sample
 	var rx, tx float64
 	for _, l := range sec["net"] {
@@ -473,32 +435,14 @@ func (s *Scheduler) collectServer(ctx context.Context, c Collector, timeout time
 			vals["containers_running"] = n
 		}
 	}
-	// days until the root disk is full, from the last 3 days of free space
+	// Keep forecasts separate from historical root-only samples.
 	if free, ok := vals["disk_free_gb"]; ok {
-		if days, ok := s.daysUntilFull(c.ProjectID, c.MetricPrefix+"disk_free_gb", free); ok {
+		vals["disk_all_free_gb"] = free
+		if days, ok := s.daysUntilFull(c.ProjectID, c.MetricPrefix+"disk_all_free_gb", free); ok {
 			vals["disk_days_left"] = days
 		}
 	}
-	status := StatusOK
-	var notes []string
-	if vals["disk_max_pct"] >= 90 || vals["mem_pct"] >= 95 {
-		status = StatusWarn
-	}
-	if vals["disk_max_pct"] >= 85 {
-		notes = append(notes, fmt.Sprintf("磁盘 %.0f%%，建议扩容", vals["disk_max_pct"]))
-		status = StatusWarn
-	}
-	if d, ok := vals["disk_days_left"]; ok && d < 14 {
-		notes = append(notes, fmt.Sprintf("按当前增速约 %.0f 天写满", d))
-		status = StatusWarn
-	}
-	if vals["mem_pct"] >= 90 {
-		notes = append(notes, fmt.Sprintf("内存 %.0f%%", vals["mem_pct"]))
-	}
-	msg := fmt.Sprintf("CPU %.0f%% · 内存 %.0f%% · 磁盘 %.0f%%", vals["cpu_pct"], vals["mem_pct"], vals["disk_pct"])
-	if len(notes) > 0 {
-		msg += " · " + strings.Join(notes, "；")
-	}
+	status, msg := storageSummary(vals)
 	return CollectResult{Status: status, Message: msg, Values: vals, Data: map[string]any{"disks": diskRows}}
 }
 

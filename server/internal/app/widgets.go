@@ -134,7 +134,19 @@ func (a *App) ResolveWidget(w *Widget) map[string]any {
 				if cfgStr(sm, "project") == "" {
 					pid, metric = metricRef(w.ProjectID, cfg, cfgStr(sm, "metric"))
 				}
-				series = append(series, map[string]any{"metric": metric, "label": orDefault(cfgStr(sm, "label"), metric), "points": nonNilPts(a.Store.Metrics.Query(pid, metric, since, 160))})
+				line := map[string]any{"metric": metric, "label": orDefault(cfgStr(sm, "label"), metric), "points": nonNilPts(a.Store.Metrics.Query(pid, metric, since, 160))}
+				if cfgBool(cfg, "featured", false) {
+					raw := a.Store.Metrics.Query(pid, metric, since, 0)
+					if len(raw) > 0 {
+						peak := raw[0].V
+						for _, pt := range raw {
+							peak = max(peak, pt.V)
+						}
+						line["latest"] = raw[len(raw)-1].V
+						line["peak"] = peak
+					}
+				}
+				series = append(series, line)
 			}
 		} else if m := cfgStr(cfg, "metric"); m != "" {
 			pid, metric := metricRef(w.ProjectID, cfg, m)

@@ -64,6 +64,7 @@ function niceTicks(min: number, max: number, count = 4) {
 
 export interface ChartSeries {
   label: string;
+  color?: string;
   points: Point[];
 }
 
@@ -154,7 +155,7 @@ export function TimeChart({
         <div className="legend">
           {live.map((s, i) => (
             <span key={s.label}>
-              <i style={{ background: SERIES[i % SERIES.length] }} />
+              <i style={{ background: s.color ?? SERIES[i % SERIES.length] }} />
               {s.label}
             </span>
           ))}
@@ -167,10 +168,10 @@ export function TimeChart({
       ) : (
         <svg width={width} height={height} onPointerDown={onMove} onPointerMove={onMove} onPointerCancel={() => setHover(null)} onPointerLeave={e => { if (e.pointerType === "mouse") setHover(null); }} style={{ display: "block", touchAction: "pan-y" }}>
           <defs>
-            {live.map((_, i) => (
+            {live.map((s, i) => (
               <linearGradient key={i} id={`${gid}-${i}`} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={SERIES[i]} stopOpacity={live.length > 1 ? 0.2 : 0.26} />
-                <stop offset="100%" stopColor={SERIES[i]} stopOpacity="0" />
+                <stop offset="0%" stopColor={s.color ?? SERIES[i % SERIES.length]} stopOpacity={live.length > 1 ? 0.2 : 0.26} />
+                <stop offset="100%" stopColor={s.color ?? SERIES[i % SERIES.length]} stopOpacity="0" />
               </linearGradient>
             ))}
           </defs>
@@ -196,7 +197,7 @@ export function TimeChart({
                 const bw = Math.max(1.5, geo.iw / pts.length - 2);
                 return pts.map((p, i) => {
                   const h = Math.max(0, geo.y(geo.yMin) - geo.y(p.v));
-                  return <rect key={i} x={geo.x(p.t) - bw / 2} y={geo.y(p.v)} width={bw} height={h} rx={Math.min(2, bw / 2)} fill={SERIES[0]} opacity={hover === null || hover === i ? 0.9 : 0.45} />;
+                  return <rect key={i} x={geo.x(p.t) - bw / 2} y={geo.y(p.v)} width={bw} height={h} rx={Math.min(2, bw / 2)} fill={live[0].color ?? SERIES[0]} opacity={hover === null || hover === i ? 0.9 : 0.45} />;
                 });
               })()
             : live.map((s, i) => {
@@ -211,8 +212,8 @@ export function TimeChart({
                 return (
                   <g key={s.label}>
                     {effectiveKind === "area" && <path d={`${d}L${geo.x(last.t)},${geo.y(geo.yMin)}L${geo.x(s.points[0].t)},${geo.y(geo.yMin)}Z`} fill={`url(#${gid}-${i})`} />}
-                    <path d={d} fill="none" stroke={SERIES[i % SERIES.length]} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-                    {hoverT === undefined && <circle cx={geo.x(last.t)} cy={geo.y(last.v)} r={3.7} fill={SERIES[i % SERIES.length]} stroke="var(--panel)" strokeWidth={1.5} />}
+                    <path d={d} fill="none" stroke={s.color ?? SERIES[i % SERIES.length]} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+                    {hoverT === undefined && <circle cx={geo.x(last.t)} cy={geo.y(last.v)} r={3.7} fill={s.color ?? SERIES[i % SERIES.length]} stroke="var(--panel)" strokeWidth={1.5} />}
                   </g>
                 );
               })}
@@ -222,7 +223,7 @@ export function TimeChart({
               {effectiveKind !== "bar" &&
                 live.map((s, i) => {
                   const p = nearest(s.points, hoverT);
-                  return <circle key={i} cx={geo.x(p.t)} cy={geo.y(p.v)} r={4} fill={SERIES[i]} stroke="var(--panel)" strokeWidth="2" />;
+                  return <circle key={i} cx={geo.x(p.t)} cy={geo.y(p.v)} r={4} fill={s.color ?? SERIES[i % SERIES.length]} stroke="var(--panel)" strokeWidth="2" />;
                 })}
             </g>
           )}
@@ -238,7 +239,7 @@ export function TimeChart({
             return (
               <div className="tip-row" key={s.label}>
                 <span className="row" style={{ gap: 6 }}>
-                  <span className="swatch" style={{ background: SERIES[i] }} />
+                  <span className="swatch" style={{ background: s.color ?? SERIES[i % SERIES.length] }} />
                   <span className="text2">{s.label}</span>
                 </span>
                 <span className="mono tnum">

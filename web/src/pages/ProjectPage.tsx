@@ -1,3 +1,5 @@
+import { ProjectTraffic } from "../components/Architecture";
+import { projectGraph } from "../lib/architecture";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Bot, Copy, Play, Trash2, RefreshCw, ShieldCheck, ShieldAlert, Pencil, Check, Activity, Network, ChevronRight, LayoutGrid, Loader2, FileText, MoreHorizontal } from "lucide-react";
@@ -32,7 +34,7 @@ function ProjectOverview({ d, onTab }: { d: ProjectDetail; onTab: (tab: Tab) => 
           <button onClick={() => onTab("resources")}>链路与资源 <ChevronRight size={14} /></button>
         </div>
         <div className="architecture-body">
-          <TopologyView resources={resources} collectors={collectors} />
+          <TopologyView projectId={d.summary.project.id} servers={d.servers} samples={d.collectors} config={projectGraph(d.board)} resources={resources} collectors={collectors} />
         </div>
       </section>
       <section className="panel project-summary">
@@ -56,6 +58,8 @@ function ProjectOverview({ d, onTab }: { d: ProjectDetail; onTab: (tab: Tab) => 
 
 function Board({ d, onTab }: { d: ProjectDetail; onTab: (tab: Tab) => void }) {
   const inv = useInvalidate();
+  const graph = projectGraph(d.board);
+  const feature = d.board.find(w=>w.type==="chart" && w.config?.featured);
   const act = async (fn: () => Promise<unknown>) => {
     try {
       await fn();
@@ -67,6 +71,10 @@ function Board({ d, onTab }: { d: ProjectDetail; onTab: (tab: Tab) => void }) {
   return (
     <div className="stack" style={{ gap: 16 }}>
       <ProjectOverview d={d} onTab={onTab} />
+      {(feature || graph?.groups.some(g=>g.traffic_metric || g.requests_metric)) && <div className="project-trends">
+        {feature && <WidgetCard w={feature} onPin={()=>act(()=>patch("/api/widgets/"+feature.id,{pinned:!feature.pinned}))}/>}
+        {graph && <ProjectTraffic config={graph} project={d.summary.project.id} />}
+      </div>}
       {d.board.length === 0 ? (
         <Empty
           icon={<LayoutGrid size={28} />}
@@ -81,7 +89,7 @@ function Board({ d, onTab }: { d: ProjectDetail; onTab: (tab: Tab) => void }) {
         </Empty>
       ) : (
         <div className="grid">
-          {d.board.map((w) => (
+          {d.board.filter(w => w!==feature && !(graph && w.type === 'resources' && w.config?.topology)).map((w) => (
             <WidgetCard
               key={w.id}
               w={w}
@@ -103,7 +111,7 @@ function Resources({ d }: { d: ProjectDetail }) {
     <div className="stack" style={{ gap: 16 }}>
       <div className="panel">
         <div className="panel-body" style={{ paddingTop: 14 }}>
-          <TopologyView resources={rs} collectors={d.summary.collectors} />
+          <TopologyView projectId={d.summary.project.id} servers={d.servers} samples={d.collectors} config={projectGraph(d.board)} resources={rs} collectors={d.summary.collectors} />
         </div>
       </div>
       {rs.length > 0 && (

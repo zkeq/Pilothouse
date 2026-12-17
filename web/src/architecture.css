@@ -1,0 +1,121 @@
+.topo-scroll { min-width:0; max-height:630px; overflow:auto; padding-block:5px; scrollbar-width:thin; }
+.topo-graph { position:relative; margin-inline:auto; }
+.topo-wires { position:absolute; inset:0; color:color-mix(in srgb,var(--faint) 62%,var(--line-2)); pointer-events:none; }
+.topo-graph .topo-node { position:absolute; justify-content:center; cursor:pointer; overflow:hidden; }
+.topo-graph .topo-node:is(:hover,:focus-visible) { border-color:var(--s1); }
+.topo-name { font-weight:500; line-height:1.35; overflow-wrap:anywhere; }
+.topo-caption { font-size:11.5px; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+.topo-graph .topo-node[data-compact="true"] { font-size:clamp(10px,3vw,12px); padding:7px 5px; gap:4px; }
+.topo-graph [data-compact="true"] .topo-caption { font-size:10px; }
+.topo-graph [data-compact="true"] .topo-kind { font-size:10px; letter-spacing:0; }
+.arch-info small { font-size:11.5px; font-weight:400; color:var(--muted); display:block; }
+.arch-info { display:grid; gap:15px; overflow-wrap:anywhere; font-size:13px; }
+.arch-info small { margin-bottom:3px; }
+.arch-traffic { padding-bottom:14px; min-width:0; }
+.arch-traffic>.dash-title { padding-bottom:6px; }
+.arch-traffic>div:not(.dash-title) { margin-inline:16px; }
+.arch-series { display:flex; align-items:center; flex-wrap:wrap; gap:6px 14px; margin-bottom:10px; font-size:12px; color:var(--muted); }
+.arch-series strong { font-size:16px; font-weight:550; color:var(--text); font-variant-numeric:tabular-nums; }
+.arch-switch { display:flex; padding:3px; border-radius:8px; background:var(--panel-2); }
+.arch-switch button { background:none; cursor:pointer; color:var(--muted); padding:5px 11px; border-radius:6px; font-size:12px; border:none; }
+.arch-switch button[aria-pressed=true] { background:var(--panel); box-shadow:var(--shadow); color:var(--text); }
+
+/* Shared host boundaries sit behind the existing resource cards. */
+.host-frame { position:absolute; border:1px dashed color-mix(in srgb,var(--muted) 42%,transparent); border-radius:14px; background:color-mix(in srgb,var(--muted) 3%,transparent); container-type:inline-size; }
+.host-info { display:grid; align-items:center; grid-template-columns:minmax(0,1fr) minmax(205px,1.6fr); gap:3px 12px; padding:8px 11px; font-size:11px; color:var(--muted); }
+.host-name { display:flex; align-items:center; gap:5px; min-width:0; color:var(--text-2); font-weight:500; }
+.host-name svg { flex-shrink:0; }
+.host-name span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tiny-stats { display:flex; gap:11px; min-width:0; font-size:11px; color:var(--muted); }
+.tiny-meter { flex:1; display:flex; flex-direction:column; min-width:0; gap:4px; }
+.tiny-meter>span:first-child { display:flex; justify-content:space-between; gap:2px; line-height:1.25; white-space:nowrap; }
+.tiny-meter b { color:var(--text-2); font-weight:500; font-variant-numeric:tabular-nums; }
+.usage-track { display:block; height:3px; width:100%; background:var(--panel-3); border-radius:6px; overflow:hidden; }
+.usage-track>span { display:block; height:100%; background:color-mix(in srgb,var(--s1) 72%,var(--muted)); border-radius:inherit; }
+.topo-node .tiny-stats { margin-top:4px; }
+.topo-graph .topo-node { container-type:inline-size; }
+@container (max-width:190px) {
+  .topo-node .tiny-stats { flex-direction:column; gap:4px; font-size:10px; margin-top:0; }
+  .topo-node .tiny-meter { gap:2px; }
+  .topo-node .topo-name { font-size:12px; }
+}
+@container (max-width:110px) {
+  .topo-node .topo-name { font-size:11px; text-wrap:balance; }
+  .topo-node .topo-caption { font-size:10px; }
+}
+.host-info .tiny-stats { align-items:flex-start; }
+.disk-bars { display:grid; gap:3px; }
+.server-usage .disk-bars { margin-top:6px; gap:4px; }
+.server-usage .disk-bars .usage-track { margin-top:0; height:4px; }
+@container (max-width:410px) {
+  .host-info { grid-template-columns:minmax(0,1fr) minmax(0,2.4fr); padding:6px; gap:7px; }
+  .host-info .tiny-stats { gap:7px; font-size:10px; }
+  .host-info .tiny-meter>span:first-child { flex-direction:column; gap:0; }
+  .host-name { font-size:10px; }
+}
+@container (max-width:240px) {
+  .host-info { padding-inline:4px; gap:5px; }
+  .host-name svg { display:none; }
+  .host-info .tiny-stats { gap:5px; font-size:9.5px; }
+  .host-info .usage-track { height:2px; }
+  .host-info .disk-bars { gap:2px; }
+}
+.server-usage { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); font-size:12px; color:var(--text-2); font-variant-numeric:tabular-nums; }
+.usage-caption,.usage-caption>span,.disk-label { display:flex; align-items:center; gap:7px; }
+.usage-caption,.disk-label { justify-content:space-between; flex-wrap:wrap; }
+.usage-caption strong { font-size:14px; font-weight:550; color:var(--text); }
+.server-usage .usage-track { margin-top:6px; height:5px; }
+.server-usage .memory-usage strong { font-size:20px; letter-spacing:-.4px; }
+.server-usage .memory-usage .usage-track { height:7px; }
+.disk-row { margin-top:12px; }
+.disk-row .usage-track { height:3px; }
+.disk-row .usage-track>span { background:var(--faint); }
+.disk-row .usage-caption strong { font-size:12px; }
+.disk-row .mono { overflow-wrap:anywhere; font-size:12px; }
+.disk-label { margin-top:4px; color:var(--muted); font-size:11px; overflow-wrap:anywhere; }
+.cpu-history { padding-block:12px; border-block:1px solid var(--line); min-width:0; }
+.cpu-history .usage-caption { margin-bottom:8px; }
+.cpu-history .arch-switch button { padding:4px 7px; }
+.cpu-history small { display:block; font-size:11px; margin-top:5px; }
+.project-trends { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.project-trends>.panel { min-width:0; grid-column:auto; }
+.project-trends>.panel:only-child { grid-column:1/-1; }
+@media(max-width:900px){.project-trends{grid-template-columns:minmax(0,1fr);gap:12px;}}
+
+.memory-usage .usage-track>span,.tiny-meter[data-metric="内存"] .usage-track>span { background:var(--s2); }
+.disk-usage .usage-track>span,.disk-bars .usage-track>span { background:var(--s3); }
+.tiny-meter[data-metric="CPU"] .usage-track>span { background:var(--s1); }
+
+.host-frame[role="button"] { cursor:pointer; }
+.host-frame[role="button"]:is(:hover,:focus-visible) { border-color:var(--faint); }
+.monitor-detail { display:grid; grid-template-columns:minmax(0,1fr); gap:18px; font-size:13px; }
+.monitor-meta,.monitor-controls,.monitor-quick,.monitor-caption { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.monitor-meta>span:not(.pill) { overflow-wrap:anywhere; flex:1; }
+.monitor-controls { justify-content:space-between; }
+.monitor-quick { margin-top:9px; gap:6px 18px; font-size:12px; color:var(--text-2); font-variant-numeric:tabular-nums; }
+.monitor-caption { margin-bottom:7px; font-weight:550; }
+.monitor-caption small,.probe-log time,.probe-log small { font-size:11.5px; color:var(--muted); font-weight:400; }
+.probe-log { border-top:1px solid var(--line); display:grid; align-items:center; grid-template-columns:auto auto 62px 1fr; gap:5px 10px; font-size:12px; padding-block:8px; font-variant-numeric:tabular-nums; }
+.probe-log>span:last-child { overflow-wrap:anywhere; }
+@media (max-width:640px){
+  .probe-log { grid-template-columns:1fr auto auto; }
+  .probe-log>span:last-child { grid-column:1/-1; }
+  .monitor-controls .arch-switch button { padding:5px 7px; }
+}
+
+.server-tiles { display:flex; flex-wrap:wrap; align-items:flex-start; gap:14px; }
+.server-tile { display:flex; flex:1 1 326px; flex-direction:column; min-width:0; width:100%; max-width:400px; }
+.server-tile .panel-head { padding:14px 14px 4px; }
+.server-tile .panel-body { padding:10px 14px 14px; }
+.server-tile .server-usage { gap:12px; }
+.server-tile .cpu-history { padding-block:9px; }
+.server-tile .cpu-history .usage-caption { margin-bottom:4px; }
+.server-tile .cpu-history .arch-switch button { padding:3px 6px; }
+.server-tile .memory-usage strong { font-size:18px; }
+.server-tile .chip { font-size:11px; padding:2px 6px; }
+.host-title { max-width:100%; text-align:left; font:inherit; color:inherit; background:none; border:none; padding:0; cursor:pointer; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.host-title:hover { color:var(--s1); }
+.server-related { font-size:12px; color:var(--text-2); }
+.server-related summary { cursor:pointer; }
+.server-related>.row { margin-top:9px; }
+@media(max-width:680px){.server-tile{max-width:none;}}

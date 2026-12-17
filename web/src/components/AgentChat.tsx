@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUp,
@@ -311,6 +311,8 @@ const Item = memo(function Item({ item, sessionId, reuse, busy }: { item: ChatIt
   return null;
 });
 
+type ChatPage = {session:{items?: ChatItem[]}; busy:boolean; hasMore?:boolean};
+const PAGE_SIZE = 12;
 const GLOBAL_SUGGEST = ["扫描本机 Docker", "哪些项目有异常？", "查看服务器负载"];
 const PROJECT_SUGGEST = ["查看当前项目的健康状况", "分析近 24 小时流量", "检查最近失败的任务"];
 
@@ -336,12 +338,69 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
   const {scrollRef,scrolled,jump} = useChatScroll(sessionId,loading);
   const taRef = useRef<HTMLTextAreaElement>(null);
 
+  const [more,setMore]=useState(false);
+  const [paging,setPaging]=useState(false);
+  const [moreSessions,setMoreSessions]=useState(false);
+  const [matches,setMatches]=useState<SessionBrief[] | null>(null);
+  const activeId=useRef(sessionId);
+  const anchor=useRef<{id:string; height:number; top:number} | null>(null);
+  const pageLock=useRef(false);
+  const listLock=useRef(false);
+  const listUrl="/api/agent/sessions?project="+encodeURIComponent(projectId)+"&limit="+PAGE_SIZE;
   const loadSessions = useCallback(async () => {
-    const list = await get<SessionBrief[]>(`/api/agent/sessions?project=${projectId}`).catch(() => {setFailure("无法载入会话列表，点此重试");return []});
-    list.sort((a,b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
-    setSessions(list);
+    const list=await get<SessionBrief[]>(listUrl).catch(()=>{setFailure("无法载入会话列表，点此重试");return []});
+    list.sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt));
+    setSessions(prev=>[...list,...prev.filter(s=>!list.some(t=>t.id===s.id))]);
+    setMoreSessions(list.length===PAGE_SIZE);
     return list;
-  }, [projectId]);
+  },[listUrl]);
+
+  useEffect(()=>{
+    setMatches(null);
+    if(!filter.trim())return;
+    let alive=true;
+    const timer=setTimeout(()=>get<SessionBrief[]>(listUrl+"&q="+encodeURIComponent(filter.trim()))
+      .then(rows=>{if(alive)setMatches(rows)}).catch(()=>{}),220);
+    return ()=>{alive=false;clearTimeout(timer)};
+  },[filter,listUrl]);
+  const loadMoreSessions=async()=>{
+    const list=matches??sessions;
+    if(!list.length || listLock.current || (!matches&&!moreSessions))return;
+    listLock.current=true;
+    const term=filter.trim();
+    try{
+      const next=await get<SessionBrief[]>(listUrl+"&before="+encodeURIComponent(list[list.length-1].id)+"&q="+encodeURIComponent(term));
+      const add=(prev:SessionBrief[])=>[...prev,...next.filter(s=>!prev.some(t=>s.id===t.id))];
+      if(matches)setMatches(prev=>prev===matches?add(prev):prev);
+      else {setSessions(add);setMoreSessions(next.length===PAGE_SIZE)}
+    }catch{toast("历史会话加载失败","error")}finally{listLock.current=false}
+  };
+
+  useLayoutEffect(()=>{
+    const a=anchor.current, el=scrollRef.current;
+    if(!a || !el || a.id!==sessionId)return;
+    el.scrollTop=a.top+el.scrollHeight-a.height;
+    anchor.current=null;
+  },[items,sessionId,scrollRef]);
+
+  const older=async()=>{
+    const el=scrollRef.current;
+    if(!sessionId || !el || !items.length || !more || pageLock.current || loading)return;
+    pageLock.current=true;
+    setPaging(true);
+    try {
+      const page=await get<ChatPage>("/api/agent/sessions/"+sessionId+"?limit="+PAGE_SIZE+"&before="+encodeURIComponent(items[0].id));
+      if(activeId.current!==sessionId)return;
+      const batch=page.session.items||[];
+      anchor.current={id:sessionId,height:el.scrollHeight,top:el.scrollTop};
+      setItems(list=>[...batch.filter(x=>!list.some(i=>i.id===x.id)),...list]);
+      setMore(!!page.hasMore && batch.length>0);
+    }catch(e){
+      if(activeId.current===sessionId)toast((e as Error).message,"error");
+    }finally{
+      if(activeId.current===sessionId){pageLock.current=false;setPaging(false)}
+    }
+  };
 
   // pick the latest session for this scope
   useEffect(() => {
@@ -350,6 +409,7 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
     setFailure("");
     setItems([]);
     setSessionId(null);
+    setSessions([]);
     loadSessions().then((list) => {
       if (!alive) return;
       if (list.length) setSessionId(list.find(s=>s.id===sessionStorage.getItem(scope))?.id ?? list[0].id);
@@ -362,8 +422,15 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
 
   // load + stream the active session
   useEffect(() => {
+    activeId.current=sessionId;
+    anchor.current=null;
+    pageLock.current=false;
+    setMore(false);
+    setPaging(false);
     if (!sessionId) return;
     let alive = true;
+    let initial=true;
+    let connected=false;
     setLoading(true);
     setOffline(false);
 
@@ -385,21 +452,27 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
       flush();
       const request=++serial, at=revision;
       try {
-        const r=await get<{session:{items:ChatItem[]};busy:boolean}>(`/api/agent/sessions/${sessionId}`);
+        const r=await get<ChatPage>("/api/agent/sessions/"+sessionId+"?limit="+PAGE_SIZE);
         if(!alive || request!==serial) return;
         flush();
         setFailure("");
-        if(at===revision){setItems(r.session.items ?? []);setBusy(r.busy)}
-        else setItems(list=>{
-          const byID=new Map(list.map(i=>[i.id,i]));
-          const merged=(r.session.items??[]).map(i=>{
-            const current=byID.get(i.id);
-            byID.delete(i.id);
-            if(!current) return i;
+        const fresh=r.session.items??[];
+        if(initial){setMore(!!r.hasMore);initial=false}
+        if(at===revision)setBusy(r.busy);
+        const concurrent=at!==revision;
+        setItems(list=>{
+          if(!list.length)return fresh;
+          const existing=new Map(list.map(i=>[i.id,i]));
+          const next=fresh.map(i=>{
+            const current=existing.get(i.id);
+            if(!current || !concurrent) return i;
             if(current.streaming && i.text && i.text.length>(current.text?.length??0))return {...current,text:i.text};
             return current;
           });
-          return [...merged,...byID.values()];
+          const ids=new Set(next.map(i=>i.id));
+          const first=list.findIndex(i=>ids.has(i.id));
+          if(first<0)return concurrent?[...next,...list]:[...list,...next];
+          return [...list.slice(0,first),...next,...list.slice(first).filter(i=>!ids.has(i.id))];
         });
       } catch { if(alive) setFailure("读取对话失败，点此重试"); }
       finally { if(alive) setLoading(false); }
@@ -415,7 +488,6 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
         flush();
         setBusy(!!ev.data.busy);
         if (!ev.data.busy) {
-          sync();
           loadSessions();
           if (changed) {
             changed=false;
@@ -424,13 +496,13 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
         }
         return;
       }
-      if (ev.type === "item" && ev.data.tool?.status === "done" && ev.data.tool?.name?.startsWith("ph_upsert_")) changed=true;
+      if (ev.type === "item" && ev.data.tool?.status === "done" && (ev.data.tool?.name?.startsWith("ph_upsert_")||ev.data.tool?.name==="ph_set_topology"||ev.data.tool?.name==="ph_monitor_resource")) changed=true;
       if (ev.type === "delta" || (ev.type==="item" && ev.data.tool?.status==="running")) setBusy(true);
       if (ev.type==="item" || ev.type==="tool_progress" || ev.type==="delta") {
         queue.push(ev);
         if(!frame) frame=requestAnimationFrame(flush);
       }
-    }, live=>{ if(alive){setOffline(!live); if(live) sync()} });
+    }, live=>{ if(alive){setOffline(!live); if(live){if(connected)sync();connected=true}} });
     return () => {
       alive = false;
       cancelAnimationFrame(frame);
@@ -501,7 +573,7 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
   const reuse=useCallback((value:string)=>{setText(value);taRef.current?.focus()},[]);
   const title=projectName || sessions.find(s=>s.id===sessionId)?.title || "新会话";
 
-  const filtered = sessions.filter(s => (s.title || "新会话").toLowerCase().includes(filter.trim().toLowerCase()));
+  const filtered = (matches??sessions).filter(s => (s.title || "新会话").toLowerCase().includes(filter.trim().toLowerCase()));
   return (
     <div className={cx("conversation", showHistory && "show-history")}>
       {showHistory && <button className="history-shade" aria-label="关闭历史会话" onClick={() => setShowHistory(false)} />}
@@ -514,7 +586,7 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
         <label className="project-search"><Search size={14}/>
           <input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="搜索历史会话" aria-label="搜索历史会话"/>
         </label>
-        <div className="history-list">
+        <div className="history-list" onScroll={e=>{const el=e.currentTarget;if(el.scrollTop+el.clientHeight>=el.scrollHeight-24)loadMoreSessions()}}>
           {filtered.length === 0 && <small className="muted">{filter ? "没有匹配的会话" : "还没有历史会话"}</small>}
           {filtered.map(s => (
             <button key={s.id} title={s.title || "新会话"} aria-current={s.id === sessionId} onClick={() => {
@@ -526,6 +598,7 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
               <small>{relTime(s.updatedAt)} · {s.items} 条消息</small>
             </button>
           ))}
+          {(matches ? matches.length>=PAGE_SIZE : moreSessions) && <button onClick={loadMoreSessions}><small>更多会话</small></button>}
         </div>
       </aside>
       <div className="chat">
@@ -546,7 +619,8 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
       {failure && <button className="notice error" onClick={()=>setReload(n=>n+1)}>{failure}</button>}
 
       {settings && !settings.model && <Link className="notice" to="/settings">配置模型以开始对话 →</Link>}
-      <div className="chat-scroll" ref={scrollRef}><div className="chat-transcript">
+      <div className="chat-scroll" ref={scrollRef} onScroll={e=>{if(e.currentTarget.scrollTop<=12)older()}} onWheel={e=>{if(e.deltaY<0 && e.currentTarget.scrollTop<=12)older()}}><div className="chat-transcript">
+        {more && !loading && <button className="history-before" onClick={older} disabled={paging}>{paging?"加载中…":"加载更早的记录"}</button>}
         {loading ? (
           <div className="stack">
             <div className="skel" style={{ height: 18, width: "60%" }} />
