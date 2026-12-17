@@ -12,8 +12,9 @@ const (
 
 // Settings holds server-wide configuration. Secrets are never serialized to clients.
 type Settings struct {
-	Engine          string   `json:"engine"`        // auto | omp | builtin
-	ModelProtocol   string   `json:"modelProtocol"` // openai | responses | anthropic | gemini
+	UsageCurve      string   `json:"usageCurve,omitempty"` // interval | cumulative
+	Engine          string   `json:"engine"`               // auto | omp | builtin
+	ModelProtocol   string   `json:"modelProtocol"`        // openai | responses | anthropic | gemini
 	ModelBaseURL    string   `json:"modelBaseUrl"`
 	ModelAPIKey     string   `json:"modelApiKey,omitempty"`
 	Model           string   `json:"model"`
@@ -110,7 +111,7 @@ type Widget struct {
 	ID        string         `json:"id"`
 	ProjectID string         `json:"projectId"`
 	Title     string         `json:"title"`
-	Type      string         `json:"type"` // stat | chart | status | progress | tasks | gauge | table | markdown | custom | alerts
+	Type      string         `json:"type"` // stat | chart | status | progress | tasks | gauge | ranking | table | markdown | custom | alerts
 	Size      string         `json:"size"` // sm | md | lg | xl
 	Pinned    bool           `json:"pinned"`
 	Order     int            `json:"order"`

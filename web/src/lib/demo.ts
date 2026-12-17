@@ -242,11 +242,44 @@ function chart(pid: string, metrics: [string, string][], hours = 24) {
   return { series: metrics.map(([m, label]) => ({ metric: m, label, points: range(pid, m, hours) })), from: now() - hours * 3600, to: now() };
 }
 
+const demoRankings = [
+  w("demo-paths","prj_lingxi","页面访问排行","ranking","lg",false,13,{
+    collector_id:"col_l1",unit:"次",labelTitle:"页面 · 路径",valueTitle:"访问次数",limit:5,
+  },{}),
+];
+collectors[0].lastData=[
+  {label:"工作台",detail:"/workspace",value:1458}, {label:"产品首页",detail:"/",value:1026},
+  {label:"文档",detail:"/docs",value:855}, {label:"记录",detail:"/activity",value:506},
+  {label:"账户",detail:"/account",value:124}, {label:"定价",detail:"/pricing",value:97},
+];
+
+function demoRanking(pid:string,c:any) {
+  const hours=c.range==="7d"?168:c.range==="30d"?720:parseInt(c.range)||24;
+  const source=collectors.find(item=>item.id===c.collector_id && item.projectId===pid)?.lastData;
+  const rows:{label:string; detail:string; value:number}[]=[];
+  if(c.collector_id && Array.isArray(source)){
+    for (const row of source) {
+      const value=Number(row[c.valueKey||"value"]);
+      if(Number.isFinite(value) && value>=0)rows.push({label:row[c.labelKey||"label"],detail:row[c.detailKey||"detail"],value});
+    }
+  }
+  for (const item of c.series??[]) {
+    const pts=range(pid,item.metric,hours,Infinity).map(p=>p.v);
+    if(!pts.length || (c.agg==="increase" && pts.length<2)) continue;
+    const sum=pts.reduce((x,y)=>x+y,0);
+    const value=c.agg==="sum"?sum:c.agg==="avg"?sum/pts.length:c.agg==="max"?Math.max(...pts):
+      c.agg==="increase"?pts.reduce((x,y,i)=>i?x+(y>=pts[i-1]?y-pts[i-1]:y):0,0):pts[pts.length-1];
+    rows.push({label:item.label||item.metric,detail:item.detail,value});
+  }
+  const total=rows.reduce((x,y)=>x+y.value,0);
+  return {total, count:rows.length,rows:rows.sort((a,b)=>b.value-a.value).map(r=>({...r,share:total?r.value/total*100:0}))};
+}
+
 function boards(): Record<string, any[]> {
-  return {
+  const result:Record<string,any[]> = {
     prj_lingxi: [
       w("w-graph", "prj_lingxi", "项目架构", "resources", "xl", false, 12, {topology:{
-        groups:[{name:"网站",resource_ids:["res_l1","res_l2","res_l3"],traffic_metric:"cdn.traffic_mb_5m",requests_metric:"cdn.visits_5m"},{name:"应用",resource_ids:["res_l4","res_l5"]}],
+        daily_totals:true,groups:[{name:"网站",resource_ids:["res_l1","res_l2","res_l3"],traffic_metric:"cdn.traffic_mb_5m",requests_metric:"cdn.visits_5m"},{name:"应用",resource_ids:["res_l4","res_l5"]}],
         links:[[1,2],[2,3],[3,4],[3,5],[4,6],[5,6]].map(([a,b])=>({from:"res_l"+a,to:"res_l"+b}))
       }},{}),
       w("w1", "prj_lingxi", "24h 访问次数", "stat", "sm", true, 0, { metric: "cdn.visits_5m", agg: "sum", unit: "次" }, statData("prj_lingxi", "cdn.visits_5m", "sum")),
@@ -294,6 +327,8 @@ function boards(): Record<string, any[]> {
       w("m3", "prj_mira", "访问趋势", "chart", "xl", false, 2, { kind: "area", unit: "次" }, chart("prj_mira", [["eo.visits_5m", "访问"]])),
     ],
   };
+  for(const item of demoRankings) (result[item.projectId]??=[]).push({...item,data:demoRanking(item.projectId,item.config)});
+  return result;
 }
 
 function overviewBoard() {
@@ -470,6 +505,22 @@ async function continueDemo(sid: string, answer: any) {
 // --- router -----------------------------------------------------------------------
 
 const demoKeys: import("./externalAgent").ExternalKey[] = [];
+let demoCurve = "interval";
+
+function demoUsage() {
+  const start=Math.floor((now()+28800)/86400)*86400-28800;
+  const n=Math.floor((now()-start)/300);
+  const samples=Array.from({length:n},(_,i)=>Math.max(0,Math.sin(i*0.13)+0.3*Math.sin(i*0.5)+0.3));
+  const line=(values:number[],value:number)=>({value,points:values.map((v,i)=>({t:start+i*300,v}))});
+  const sum=(values:number[])=>values.reduce((a,v)=>a+v,0);
+  const bytes=samples.map(v=>Math.round(v*12e6)), band=bytes.map(v=>v*8/300);
+  const req=samples.map(v=>Math.round(v*140)),hits=samples.map((v,i)=>v?85+9*Math.sin(i*0.23):0);
+  return {start,area:"china",fetchedAt:now(),series:{
+    traffic:line(bytes,sum(bytes)),bandwidth:line(band,Math.max(0,...band)),request:line(req,sum(req)),
+    flux_hitrate:line(hits,sum(hits.map((v,i)=>v*bytes[i]))/(sum(bytes)||1)),
+  }};
+}
+
 let demoModel = { modelProtocol: "openai", modelBaseUrl: "https://api.example.com/v1", hasApiKey: true, model: "demo-chat", models: ["demo-chat", "demo-reasoner"], thinkingLevel: "medium" };
 
 export async function demoRequest(method: string, path: string, body: any): Promise<any> {
@@ -478,6 +529,19 @@ export async function demoRequest(method: string, path: string, body: any): Prom
   const q = new URLSearchParams(qs ?? "");
   const seg = p.split("/").filter(Boolean); // ["api", ...]
   const mutation = method !== "GET";
+  if (seg[1]==="projects" && seg[3]==="widgets" && method==="POST" && body.type==="ranking") {
+    const item=w("wdg_"+nid(),seg[2],body.title,"ranking",body.size,false,body.order,body.config,{});
+    demoRankings.push(item);
+    return item;
+  }
+  if (seg[1]==="widgets" && mutation) {
+    const index=demoRankings.findIndex(x=>x.id===seg[2]);
+    if(index>=0) {
+      if(method==="DELETE") demoRankings.splice(index,1);
+      else Object.assign(demoRankings[index],body);
+      return {ok:true};
+    }
+  }
   if (seg[1] === "external-agent" && seg[2] === "keys") {
     if (method === "GET") return { keys: [...demoKeys], credentials: projects.map(x => ({ id: x.id, name: x.name + " · 项目上报", kind: "ingest", target: x.id })) };
     if (!seg[3]) {
@@ -560,6 +624,7 @@ export async function demoRequest(method: string, path: string, body: any): Prom
     const total = project.collectors.filter((c: { enabled: boolean; type: string }) => c.enabled && c.type !== "push").length;
     return { ...project, live: { total, fresh: total, lastRun: iso(0) } };
   }
+  if (seg[1] === "projects" && seg[5] === "cdn-usage" && !mutation) return demoUsage();
   if (seg[1] === "projects" && seg[2] && !mutation) {
     const proj = projects.find((x) => x.id === seg[2]);
     if (!proj) throw new Error("项目不存在");
@@ -610,12 +675,13 @@ export async function demoRequest(method: string, path: string, body: any): Prom
       { id: "chn_2", name: "运维飞书群", type: "feishu", config: { webhook: "••••a91c" }, minSeverity: "critical", enabled: true, lastError: "", lastSentAt: iso(31000) },
     ];
   if (p === "/api/settings") {
+    if (mutation && body?.usageCurve) demoCurve=body.usageCurve;
     if (mutation && body?.modelProtocol) {
       const { modelProtocol, modelBaseUrl, model, models, thinkingLevel } = body;
       const hasApiKey = !!body.modelApiKey || (demoModel.hasApiKey && demoModel.modelBaseUrl === modelBaseUrl);
       demoModel = { modelProtocol, modelBaseUrl, model, models, thinkingLevel, hasApiKey };
     }
-    return { engine: "auto", ...demoModel, ompPath: "/root/.bun/bin/omp", defaultInterval: 300, instanceName: "pilothouse-hk", publicUrl: "https://43-154-x-x.sslip.io", approvalMode: "always-ask", updateAPI:1, version: "demo", detectedUrl: "https://43-154-x-x.sslip.io" };
+    return { engine: "auto", usageCurve:demoCurve, ...demoModel, ompPath: "/root/.bun/bin/omp", defaultInterval: 300, instanceName: "pilothouse-hk", publicUrl: "https://43-154-x-x.sslip.io", approvalMode: "always-ask", updateAPI:1, version: "demo", detectedUrl: "https://43-154-x-x.sslip.io" };
   }
   if (p === "/api/settings/models/discover") {
     const byProtocol: Record<string, string[]> = {
@@ -625,6 +691,13 @@ export async function demoRequest(method: string, path: string, body: any): Prom
     return { models: byProtocol[body.modelProtocol] ?? byProtocol.openai, baseUrl: body.baseUrl };
   }
   if (p === "/api/agent/status") return { engine: "omp", ompPath: "/root/.bun/bin/omp", ompVersion: "omp 19.7.1", installing: false, log: "", exitErr: "" };
+  if (p === "/api/metrics" && q.get("display")==="daily") {
+    const start=Math.floor((now()+28800)/86400)*86400-28800;
+    const raw=range(q.get("project")??"", q.get("metric")??"",24,400).filter(p=>p.t>=start);
+    let total=0;
+    const points=raw.map(({t,v})=>{total+=v;return {t,v:demoCurve==="interval"?v:total}});
+    return {mode:demoCurve,total,points};
+  }
   if (p === "/api/metrics") return range(q.get("project") ?? "", q.get("metric") ?? "", q.get("range")==="1h"?1:q.get("range")==="7d"?168:24);
 
   // agent sessions

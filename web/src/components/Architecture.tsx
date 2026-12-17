@@ -1,3 +1,4 @@
+import { CdnUsage } from "./CdnUsage";
 import { MonitorHistory } from "./MonitorHistory";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -6,7 +7,7 @@ import { ExternalLink, Waypoints } from "lucide-react";
 import { trafficPoints, type Graph, type TopologyConfig } from "../lib/architecture";
 import { useInvalidate, useServers } from "../lib/queries";
 import { get, patch, post } from "../lib/api";
-import { fmtNum, relTime, statusLabel } from "../lib/format";
+import { fmtNum, relTime, statusLabel, providerLabel } from "../lib/format";
 import type { CollectorBrief, Point, Resource } from "../lib/types";
 import { Lamp, Modal, toast } from "./ui";
 import { TimeChart } from "./charts";
@@ -30,8 +31,10 @@ export function ResourceInfo({r,graph,collectors,close,projectId}:{projectId?:st
   const domain = r.meta?.domain_id?.replace(/^cdnd_/,"");
   const consoleUrl = r.provider==="dogecloud" && domain && /^\d+$/.test(domain)
     ? "https://console.dogecloud.com/cdn/domain?domainId=cdnd_"+domain : undefined;
-  return createPortal(<Modal wide={!!sampler} title={r.name} onClose={close}>
+  const cdn = r.kind==="cdn" && !!projectId;
+  return createPortal(<Modal wide={!!sampler || cdn} title={r.name} onClose={close}>
     <div className="arch-info">
+      {cdn && <CdnUsage project={projectId!} resource={r.id} provider={providerLabel[r.provider] || r.provider || "CDN"}/>}
       {sampler && <MonitorHistory id={sampler.id}/>}
       {r.kind!=="cdn" && r.kind!=="domain" && r.kind!=="origin" && <div>
         <small>所属服务器{r.projectIds.length>1 && " · 同步到共享此资源的所有项目"}</small>
@@ -66,6 +69,8 @@ export function ResourceInfo({r,graph,collectors,close,projectId}:{projectId?:st
   </Modal>, document.body);
 }
 
+type TrafficCurve = {mode: "interval" | "cumulative"; points: Point[]; total?: number};
+
 export function ProjectTraffic({config,project}:{config:TopologyConfig;project:string}) {
   const hasTraffic=config.groups.some(g=>g.traffic_metric);
   const hasRequests=config.groups.some(g=>g.requests_metric);
@@ -76,12 +81,18 @@ export function ProjectTraffic({config,project}:{config:TopologyConfig;project:s
   const unit=requests?"次":config.traffic_unit||"MB";
   const daily=!!config.daily_totals;
   const queries=useQueries({queries:groups.map(g=>({
-    queryKey:["project",project,"traffic",g[key]],
-    queryFn:()=>get<Point[]>("/api/metrics?"+new URLSearchParams({project,metric:g[key]!,range:"24h",points:"400"})),
+    queryKey:["project",project,"traffic",g[key],daily],
+    queryFn:()=>get<Point[] | TrafficCurve>("/api/metrics?"+new URLSearchParams({project,metric:g[key]!,range:"24h",points:"400",display:daily?"daily":"raw"})),
     refetchInterval:60000, staleTime:30000,
   }))});
   if(!groups.length)return null;
-  const series=groups.map((g,i)=>({label:g.name,points:trafficPoints(queries[i].data||[],daily,Date.now()/1000)}));
+  const series=groups.map((g,i)=>{
+    const data=queries[i].data;
+    if(data && !Array.isArray(data)) return {label:g.name,...data};
+    const points=trafficPoints(data||[],daily,Date.now()/1000);
+    return {label:g.name,points,total:points[points.length-1]?.v,mode:"cumulative"};
+  });
+  const interval=daily && series.some(s=>s.mode==="interval");
   return <section className="panel arch-traffic">
     <div className="dash-title"><h2><Waypoints/>{groups.length===1?groups[0].name:"项目"}{requests?"请求量":"流量"}</h2>
       {hasTraffic && hasRequests && <div className="arch-switch">
@@ -91,8 +102,10 @@ export function ProjectTraffic({config,project}:{config:TopologyConfig;project:s
     </div>
     <div className="arch-series">
       <span>{daily?"今日累计 · UTC+8":"近 24 小时"}</span>
-      {series.map((s,i)=><strong key={s.label}>{series.length>1?s.label+" ":""}{queries[i].isError?"读取失败":s.points.length?fmtNum(s.points[s.points.length-1].v,requests?0:2)+" "+unit:queries[i].isLoading?"加载中…":"暂无采样"}</strong>)}
+      {series.map((s,i)=><strong key={s.label}>{series.length>1?s.label+" ":""}{queries[i].isError?"读取失败":s.total!=null?fmtNum(s.total,requests?0:2)+" "+unit:queries[i].isLoading?"加载中…":"暂无采样"}</strong>)}
+      {daily && <span className="curve-mode">{interval?"分时曲线":"累计曲线"}</span>}
     </div>
+    {interval && series.every(s=>!s.points.length) && <small className="muted">等待下一次采样计算增量</small>}
     {series.some(s=>s.points.length>0) && <TimeChart kind="area" series={series} height={158} unit={unit} decimals={requests?0:2}/>}
   </section>;
 }

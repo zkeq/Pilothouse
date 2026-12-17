@@ -62,6 +62,16 @@ function niceTicks(min: number, max: number, count = 4) {
   return ticks;
 }
 
+// A small increment in a GB counter can be below the configured precision.
+function chartNumber(value: number, decimals?: number) {
+  const abs = Math.abs(value);
+  if (abs > 0 && abs < 0.01) {
+    const digits = Math.min(8, 1 - Math.floor(Math.log10(abs)));
+    return value.toFixed(Math.max(decimals ?? 0, digits));
+  }
+  return fmtNum(value, decimals);
+}
+
 export interface ChartSeries {
   label: string;
   color?: string;
@@ -76,6 +86,9 @@ export function TimeChart({
   height: preferredHeight = 190,
   from,
   to,
+  timeLabel,
+  tooltipTime,
+  showAxisUnit,
 }: {
   series: ChartSeries[];
   kind?: "area" | "line" | "bar";
@@ -84,6 +97,9 @@ export function TimeChart({
   height?: number;
   from?: number;
   to?: number;
+  timeLabel?: (ts: number) => string;
+  tooltipTime?: (ts: number) => string;
+  showAxisUnit?: boolean;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const height = width < 480 ? Math.min(148, preferredHeight) : preferredHeight;
@@ -102,7 +118,8 @@ export function TimeChart({
     const ticks = niceTicks(vmin, vmax * 1.02 || 1, width < 480 ? 3 : 5);
     const yMin = ticks[0];
     const yMax = ticks[ticks.length - 1];
-    const padL = width < 400 ? 38 : 45;
+    const padL = Math.max(width < 400 ? 38 : 45, ...ticks.map(t =>
+      Math.ceil((chartNumber(t).length + (showAxisUnit ? unit.length + 1 : 0)) * 6.5) + 10));
     const padR = 9;
     const padT = 8;
     const padB = 22;
@@ -111,18 +128,22 @@ export function TimeChart({
     const x = (t: number) => padL + ((t - t0) / (t1 - t0 || 1)) * iw;
     const y = (v: number) => padT + ih - ((v - yMin) / (yMax - yMin || 1)) * ih;
     return { t0, t1, ticks, x, y, padL, padT, iw, ih, yMin };
-  }, [live, width, height, from, to]);
+  }, [live, width, height, from, to, showAxisUnit, unit]);
 
-  const fmt = (v: number) => fmtNum(v, decimals);
+  const fmt = (v: number) => chartNumber(v, decimals);
   const span = geo ? geo.t1 - geo.t0 : 0;
-  const tfmt = span > 86400 * 1.5 ? dayClock : clock;
+  const tfmt = timeLabel ?? (span > 86400 * 1.5 ? dayClock : clock);
 
-  const tickFractions = width < 360 || (width < 580 && tfmt === dayClock) ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1];
+  const tickFractions = timeLabel && width > 540 ? Array.from({length:9},(_,i)=>i/8) : width < 360 || (width < 580 && tfmt === dayClock) ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1];
   const onMove = (e: RPointerEvent) => {
     if (!geo || !live.length) return;
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const px = e.clientX - rect.left;
     const base = live[0].points;
+    if (timeLabel && px > geo.x(base[base.length-1].t) + 5) {
+      setHover(null);
+      return;
+    }
     let best = 0;
     let bd = Infinity;
     base.forEach((p, i) => {
@@ -150,7 +171,7 @@ export function TimeChart({
   };
 
   return (
-    <div className="chart-wrap" ref={ref} onBlur={() => setHover(null)} tabIndex={-1} style={{ height: height + (live.length > 1 ? 24 : 0) }}>
+    <div className="chart-wrap" ref={ref} onBlur={() => setHover(null)} tabIndex={-1} style={{ minHeight: height }}>
       {live.length > 1 && (
         <div className="legend">
           {live.map((s, i) => (
@@ -179,7 +200,7 @@ export function TimeChart({
             <g key={t}>
               <line x1={geo.padL} x2={geo.padL + geo.iw} y1={geo.y(t)} y2={geo.y(t)} stroke="var(--line)" strokeDasharray={t === geo.yMin ? undefined : "2 4"} />
               <text x={geo.padL - 8} y={geo.y(t) + 4} textAnchor="end" fontSize="10.5" fill="var(--muted)" fontFamily="var(--font-mono)">
-                {fmtNum(t)}
+                {chartNumber(t)}{showAxisUnit ? " " + unit : ""}
               </text>
             </g>
           ))}
@@ -232,7 +253,7 @@ export function TimeChart({
       {geo && hoverT !== undefined && (
         <div className="chart-tip" style={{ left: Math.min(Math.max(geo.x(hoverT), Math.min(width / 2, 110)), Math.max(width / 2, width - 110)), top: live.length > 1 ? 28 : 4 }}>
           <div className="muted mono" style={{ fontSize: 11, marginBottom: 4 }}>
-            {dayClock(hoverT)}
+            {(tooltipTime ?? dayClock)(hoverT)}
           </div>
           {live.map((s, i) => {
             const p = nearest(s.points, hoverT);

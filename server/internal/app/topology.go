@@ -34,6 +34,7 @@ type topologyConfig struct {
 }
 
 var topologyTools = []ToolDef{
+	{Name: "ph_get_cdn_usage", Label: "查看 CDN 今日用量", Description: "按单个多吉云 CDN 资源实时读取北京时间今日用量，独立于面板本地采样。返回流量字节、峰值带宽 bit/s、请求数、流量命中率 %。指定 metric 可取得对应五分钟分段。没有返回的指标不可当成零。", Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "resource_id": pStr("项目内多吉云 CDN 资源 ID"), "metric": pEnum("可选，指定要读取的五分钟曲线", "traffic", "bandwidth", "request", "flux_hitrate")}, "project_id", "resource_id")},
 	{Name: "ph_monitor_resource", Label: "启用资源监控", Description: "按用户要求为已有容器或服务器启用监控，重复调用复用采集器。resource_id 和 server_id 二选一。服务器采集内存、CPU、全部分区、项目卷及网络，容器采集 CPU、内存、流量等。使用 ph_get_topology 查 ID。", Parameters: obj(map[string]any{
 		"project_id": pStr("项目 ID 或名称"), "resource_id": pStr("要监控的容器资源 ID"), "server_id": pStr("要监控的服务器 ID"), "interval_sec": pNum("采样秒数，新增默认 300")}, "project_id")},
 	{Name: "ph_get_monitor_history", Label: "查询资源历史与采集日志", Description: "查询已有服务器或容器的采集日志、分盘信息、当前用量以及历史折线数据。只读。activeHealth 是当前采集结论，logs 是历史记录。不要把历史 warn 或分盘占用当成当前告警。采样点最多 24 个，日志最近 12 条，完整指标请用 ph_query_metrics。", Parameters: obj(map[string]any{

@@ -223,11 +223,22 @@ func (a *App) Handler() http.Handler {
 		if q.Get("metric") == "" {
 			return a.Store.Metrics.Names(q.Get("project")), nil
 		}
+		if q.Get("display") == "daily" {
+			now := time.Now()
+			raw := a.Store.Metrics.Query(q.Get("project"), q.Get("metric"), time.Unix(beijingDay(now.Unix())*86400-8*3600, 0), 0)
+			mode := a.usageMode()
+			out := map[string]any{"mode": mode, "points": usagePoints(raw, "daily", mode, 400)}
+			if len(raw) > 0 {
+				out["total"] = raw[len(raw)-1].V
+			}
+			return out, nil
+		}
 		return nonNilPts(a.Store.Metrics.Query(q.Get("project"), q.Get("metric"), time.Now().Add(-rangeDur(q.Get("range"))), points)), nil
 	})
 
 	// resources
 	api("POST /api/projects/{id}/resources/{resource}/monitor", a.monitorContainer)
+	api("GET /api/projects/{id}/resources/{resource}/cdn-usage", a.handleCDNUsage)
 	api("PATCH /api/resources/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct {
 			Endpoint *string `json:"endpoint"`
@@ -426,6 +437,7 @@ func (a *App) Handler() http.Handler {
 	})
 
 	// widgets
+	api("POST /api/projects/{id}/widgets", a.createProjectWidget)
 	api("PATCH /api/widgets/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in map[string]any
 		if err := decode(r, &in); err != nil {
@@ -436,6 +448,11 @@ func (a *App) Handler() http.Handler {
 			x := findWidget(st, r.PathValue("id"))
 			if x == nil {
 				return notFound("组件不存在")
+			}
+			if x.Type == "ranking" && aHas(in, "config") {
+				if err := validateRanking(aMap(in, "config")); err != nil {
+					return badRequest(err.Error())
+				}
 			}
 			if v := aStr(in, "title"); v != "" {
 				x.Title = v
@@ -677,6 +694,9 @@ func (a *App) Handler() http.Handler {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		if mode := aStr(in, "usageCurve"); aHas(in, "usageCurve") && mode != "interval" && mode != "cumulative" {
+			return nil, badRequest("请选择分时或累计曲线")
+		}
 		if aHas(in, "approvalMode") && !validApproval(aStr(in, "approvalMode")) {
 			return nil, badRequest("不支持的命令审批模式")
 		}
@@ -711,6 +731,9 @@ func (a *App) Handler() http.Handler {
 			}
 			if s.ModelProtocol == "gemini" && aHas(in, "model") {
 				s.Model = strings.TrimPrefix(s.Model, "models/")
+			}
+			if mode := aStr(in, "usageCurve"); mode != "" {
+				s.UsageCurve = mode
 			}
 			if v := aNum(in, "defaultInterval", 0); v >= 15 {
 				s.DefaultInterval = int(v)
@@ -1005,7 +1028,7 @@ func (a *App) publicSettings() map[string]any {
 	var s Settings
 	a.Store.Read(func(st *State) { s = st.Settings })
 	return map[string]any{
-		"engine": s.Engine, "modelProtocol": s.ModelProtocol, "modelBaseUrl": s.ModelBaseURL, "hasApiKey": s.ModelAPIKey != "", "model": s.Model, "models": nonNil(s.Models),
+		"usageCurve": orDefault(s.UsageCurve, "interval"), "engine": s.Engine, "modelProtocol": s.ModelProtocol, "modelBaseUrl": s.ModelBaseURL, "hasApiKey": s.ModelAPIKey != "", "model": s.Model, "models": nonNil(s.Models),
 		"thinkingLevel": s.ThinkingLevel, "ompPath": s.OmpPath, "defaultInterval": s.DefaultInterval, "instanceName": s.InstanceName,
 		"publicUrl": s.PublicURL, "approvalMode": approvalMode(s.ApprovalMode), "updateAPI": 1, "version": a.Version, "detectedUrl": a.PublicURL(),
 	}

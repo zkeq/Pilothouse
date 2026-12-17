@@ -107,6 +107,8 @@ Agent 的聊天正文按原文保存并发送给配置的模型。SSH 密码和�
 
 服务器详情页只加速该主机已启用的健康采集器和 Docker 采集器。项目详情页会加速该项目已启用的主动采集器，包括命令和 HTTP 检测，可能增加第三方接口调用量。推送型指标仍由业务系统上报。
 
+项目页右上角「更多 → 添加排行列表」支持用项目指标或采集器明细展示访问量、排名和占比。按主机比较时，每台服务器选择一个同单位的请求指标。页面访问明细可以直接读取采集器返回的 `data` 数组。内置和外置 Agent 均可用 `ph_upsert_widget` 的 `ranking` 类型创建或编辑，配置示例见 `/api/protocol.md`。
+
 ## 业务任务上报
 
 ```bash
@@ -143,3 +145,11 @@ npm run dev        # http://localhost:5173，选择「先看看演示数据」�
 - 服务端：Go（标准库 HTTP 路由、`golang.org/x/crypto/ssh`、`acme/autocert`），JSON 文件持久化 + 内存时序（30 天保留）。
 - Agent 使用 oh-my-pi RPC 协议（宿主工具、扩展 UI 请求、增量事件流）。内置引擎支持上述四种协议的流式对话和工具调用。
 - 网页端：React 18、Vite、TanStack Query、React Router、自绘 SVG 图表、sucrase（自定义组件）。
+
+### CDN 今日用量与看板曲线
+
+在项目架构里点击多吉云 CDN 节点，详情会通过 `GET /api/projects/{id}/resources/{resource}/cdn-usage` 按域名查询当天的流量、峰值带宽、请求数及流量命中率。时间按北京时间计算，5 分钟一段。点指标可切换曲线。查询不落入本地指标库。域名取自资源的 `endpoint`，资源需为 `kind=cdn`、`provider=dogecloud`，默认境内，境外用 `meta.area=oversea`。
+
+在 Pilothouse 服务端环境中配置 `DOGECLOUD_ACCESS_KEY` 和 `DOGECLOUD_SECRET_KEY`。已有采集脚本的安装也可复用服务端的 `~/.pilothouse-scripts/doge.py`。两项环境变量均未设置时通过 python3 调用该脚本，参数为 `--get /cdn/stat/traffic.json domains=example.com start_date=YYYY-MM-DD end_date=YYYY-MM-DD area=china granularity=5min`，另三项使用 bandwidth、request、flux_hitrate，标准输出为多吉云 API 原始 JSON。参考[多吉云统计分析](https://docs.dogecloud.com/cdn/manual-stat-data)。
+
+总控台、项目看板的流量和请求数使用本地采样。「设置 → 通用 → 流量与请求数曲线」可选分时（默认）或累计。分时显示相邻采样的增量，长时间范围合并相邻增量。首个累计读数只作为基线，日累计不跨北京时间零点做差。切换不改变统计卡片的合计、原始历史或厂商查询。图表可在 config 或 series 内明确指定 `counter` 为 daily、total 或 gauge，分别代表每日累计、持续计数和普通读数。

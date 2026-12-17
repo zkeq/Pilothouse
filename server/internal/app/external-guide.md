@@ -37,6 +37,9 @@ ph_set_topology {"project_id":"<项目ID>","groups":[{"name":"主客户端","res
 ph_query_metrics {"project_id":"<项目ID>"}
 ph_query_metrics {"project_id":"<项目ID>","metric":"<指标前缀>mem_mb","range":"24h"}
 ph_get_monitor_history {"collector_id":"<采集器ID>","range":"24h"}
+ph_get_cdn_usage {"project_id":"<项目ID>","resource_id":"<CDN资源ID>","metric":"traffic"}
+
+多吉云详情按单个域名实时查询今日数据。资源要设 kind 为 cdn、provider 为 dogecloud、endpoint 为加速域名，境外节点设 meta.area 为 oversea。省略 metric 获取四项汇总。选择 traffic（字节）、bandwidth（bit/s）、request（次数）或 flux_hitrate（百分比）获取该项北京时间五分钟明细。缺项表示尚未取得数据。查询不会写入本地采样。主页和项目看板用本地指标，chart 的 series 项可用 counter 指定 daily（每日累计）、total（连续计数器）或 gauge（瞬时或已经分段）。「设置 → 通用」的分时与累计选项只切换累计数据的曲线。
 
 按 lastRun、enabled 和指标 at 核实新鲜度，缺数不等于零。服务器内存用 mem_used_mb，容器内存用 mem_mb，CPU 用 cpu_pct。容器 net_rx_mb_total、net_tx_mb_total 是累计量，服务器 net_rx_kbps、net_tx_kbps 是速率，分开绘制。历史 series 用于趋势，logs 是采集日志，不能当成当前告警。只请求查询时无需新建采集器。
 
@@ -50,6 +53,18 @@ ph_upsert_widget {"project_id":"<项目ID>","type":"chart","title":"主容器内
 ph_upsert_widget {"project_id":"<项目ID>","type":"stat","title":"API 延迟","size":"sm","pinned":true,"config":{"metric":"<真实前缀>latency_ms","unit":"ms","agg":"last","sparkline":true}}
 ph_upsert_widget {"id":"<已有图表ID>","project_id":"<项目ID>","title":"容器 CPU","type":"chart","size":"lg","config":{"series":[{"metric":"<真实前缀>cpu_pct","label":"CPU"}],"range":"7d","kind":"line","unit":"%"}}
 ph_upsert_widget {"project_id":"overview","type":"stat","title":"项目请求数","size":"sm","config":{"project":"<来源项目ID>","metric":"<请求数指标>","unit":"次"}}
+
+**访问排行与路径明细**
+
+用 ranking 展示每项数值、降序名次、合计与占比。先用 ph_overview 查采集器和服务器归属，再用 ph_query_metrics 确认各项的单位、时间和来源。只有 CDN 汇总时不能推算各台服务器的访问次数。缺少分项指标就告知缺少的数据，得到接入授权后再配置采集器。
+
+ph_upsert_widget {"project_id":"<项目ID>","type":"ranking","title":"服务器访问排行","size":"lg","config":{"labelTitle":"服务器","valueTitle":"访问次数","unit":"次","range":"24h","agg":"increase","limit":8,"series":[{"metric":"<主机A请求计数器>","label":"主机 A"},{"metric":"<主机B请求计数器>","label":"主机 B"}]}}
+
+series 每行对应一个 metric。可指定 label、detail 和来源 project。agg 选 last 读取窗口内最新快照，sum 只累加互不重叠的分段数据，increase 计算首末采样间的累计增量并处理计数器归零，avg 和 max 计算平均值和峰值。不要叠加重复采集的今日累计值。range 可选 1h、6h、12h、24h、7d、30d。
+
+ph_upsert_widget {"project_id":"<项目ID>","type":"ranking","title":"页面访问排行","size":"lg","config":{"collector_id":"<采集器ID>","labelKey":"page","detailKey":"path","valueKey":"pv","labelTitle":"页面 · 路径","valueTitle":"浏览次数","unit":"次","limit":8}}
+
+路径等动态明细可用同项目 command 或 ssh_command 采集器最新的 data 数组，示例为 [{"page":"首页","path":"/","pv":125}]。三个字段默认对应 label、detail、value。采集端负责按统计周期分组，组件不累加多次快照。不要同时传 collector_id 和 series。limit 只控制默认展开条数，最多返回前 200 项，占比以全部有效数值为分母。检查 data.rows、total、missing，缺少采样不会被算作 0。更新时传原组件 id 和完整 config。
 
 size 可用 sm、md、lg、xl。stat 读单值，chart 看趋势，gauge 和 progress 看占比，status 引用采集器 ID，tasks 和 alerts 展示任务与告警，table 展示采集器 data，resources 保存架构，markdown 放说明。custom 仅在原生组件不可用时写沙盒 Widget，详见接口文档。更新后检查 result.id，再 GET 对应面板检查 data.value 或 data.series 的 points、时间范围和是否重复。删除前确认用户已指定这个组件。
 ph_delete {"entity":"widget","id":"<组件ID>"}

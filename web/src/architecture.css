@@ -120,3 +120,8 @@
 .server-related summary { cursor:pointer; }
 .server-related>.row { margin-top:9px; }
 @media(max-width:680px){.server-tile{max-width:none;}}
+.arch-info { grid-template-columns: minmax(0,1fr); }
+.arch-switch.curve-setting button { flex: 1; padding-block: 7px; }
+.curve-mode { color: var(--muted); font-size: 11.5px; font-weight: 400; white-space: nowrap; }
+.widget .curve-mode { display: block; margin-bottom: 7px; }
+.arch-series .curve-mode { margin-left: auto; }

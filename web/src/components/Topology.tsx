@@ -171,7 +171,7 @@ function Architecture({resources, collectors, config,servers=[],samples=[],proje
 export function TopologyView({ resources, collectors, config, ...extra }: DiagramProps & {config?:TopologyConfig}) {
   if (config) return <Architecture {...extra} resources={resources} collectors={collectors} config={config} />;
   const links = resources.flatMap(r=>r.upstream ? [{from:r.id,to:r.upstream}] : []);
-  if (resources.some(r=>r.serverId) || new Set(links.map(e=>e.to)).size < links.length) {
+  if (resources.some(r=>r.serverId || r.kind==="cdn") || new Set(links.map(e=>e.to)).size < links.length) {
     const groups=[{name:"项目",resource_ids:resources.map(r=>r.id)}];
     return <Architecture {...extra} resources={resources} collectors={collectors} config={{groups,links}}/>;
   }

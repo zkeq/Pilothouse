@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { MoreHorizontal, Pin, PinOff, Trash2, Maximize2, ExternalLink } from "lucide-react";
+import { MoreHorizontal, Pin, PinOff, Trash2, Maximize2, ExternalLink, Pencil } from "lucide-react";
+import { Ranking } from "./Ranking";
 import type { Widget, Task, Alert } from "../lib/types";
 import { cx, fmtNum, relTime, statusLabel } from "../lib/format";
 import { Gauge, HourBars, Sparkline, TimeChart, TASK_COLORS } from "./charts";
@@ -65,15 +66,18 @@ export function WidgetBody({ w, compact }: { w: Widget; compact?: boolean }) {
     }
     case "gauge":
       return <Gauge value={d.value} max={c.max ?? 100} unit={c.unit ?? "%"} warn={c.warn ?? 80} crit={c.crit ?? 90} label={c.label} />;
+    case "ranking":
+      return <Ranking w={w} compact={compact}/>;
     case "chart": {
       const series=(d.series??[]).map((line:{metric?:string;label:string;points:{v:number;t:number}[]},index:number)=>{
         const name=line.metric || "";
-        const colors=/mem_|memory/.test(name) ? ["var(--s2)","var(--s7)"] : /cpu_/.test(name) ? ["var(--s1)","var(--s6)"] : /disk_/.test(name) ? ["var(--s3)","var(--s6)"] : [];
-        return {...line,color:colors[index%2]};
+        const colors=/mem_|memory/.test(name) ? [2,7,4,8] : /cpu_/.test(name) ? [1,6,3,5] : /disk_/.test(name) ? [3,6,4,1] : [];
+        return {...line,color:colors.length ? "var(--s"+colors[index%colors.length]+")" : undefined};
       });
       const first=d.series?.[0];
       const featured=c.featured && !compact;
       return <>
+        {d.usageCurve && <small className="curve-mode">{d.usageCurve==="interval"?"分时曲线":"累计曲线"}</small>}
         {featured && first?.latest!=null && <div className="arch-series">
           <span>当前</span><strong>{fmtNum(first.latest,c.decimals)} {c.unit}</strong>
           <span>{c.range || "24h"} 峰值 {fmtNum(first.peak,c.decimals)} {c.unit}</span>
@@ -239,7 +243,7 @@ export function WidgetBody({ w, compact }: { w: Widget; compact?: boolean }) {
   return <div className="muted">未知组件类型 {w.type}</div>;
 }
 
-export function WidgetCard({ w, onPin, onDelete, onResize }: { w: Widget; onPin?: () => void; onDelete?: () => void; onResize?: () => void }) {
+export function WidgetCard({ w, onPin, onDelete, onResize, onEdit }: { w: Widget; onPin?: () => void; onDelete?: () => void; onResize?: () => void; onEdit?: () => void }) {
   const [menu, setMenu] = useState(false);
   return (
     <div className={cx("panel widget", `w-${w.size || "md"}`)}>
@@ -248,7 +252,7 @@ export function WidgetCard({ w, onPin, onDelete, onResize }: { w: Widget; onPin?
           {w.pinned && <Pin size={12} color="var(--accent)" aria-label="已置顶到首页" />}
           <span className="t">{w.title}</span>
         </div>
-        {(onPin || onDelete) && (
+        {(onPin || onDelete || onEdit) && (
           <div className="widget-menu" style={{ position: "relative" }}>
             <button className="btn ghost sm icon" onClick={() => setMenu(!menu)} aria-label="组件菜单">
               <MoreHorizontal size={15} />
@@ -259,6 +263,9 @@ export function WidgetCard({ w, onPin, onDelete, onResize }: { w: Widget; onPin?
                 style={{ position: "absolute", right: 0, top: 30, zIndex: 10, padding: 4, minWidth: 150, boxShadow: "0 12px 30px rgba(0,0,0,.45)" }}
                 onMouseLeave={() => setMenu(false)}
               >
+                {onEdit && <button className="btn ghost sm" style={{width:"100%",justifyContent:"flex-start"}} onClick={()=>{setMenu(false);onEdit()}}>
+                  <Pencil size={13}/> 编辑排行列表
+                </button>}
                 {onPin && (
                   <button className="btn ghost sm" style={{ width: "100%", justifyContent: "flex-start" }} onClick={() => (setMenu(false), onPin())}>
                     {w.pinned ? <PinOff size={13} /> : <Pin size={13} />} {w.pinned ? "取消首页置顶" : "置顶到首页"}
@@ -329,6 +336,10 @@ export function MiniMetric({ w, to, color }: { w: Widget; to: string; color?: st
         {(counts.running ?? 0) > 0 && <span className="muted">· {counts.running} 运行中</span>}
       </span>
     );
+  } else if (w.type === "ranking") {
+    const first=d.rows?.[0];
+    value=<>{fmtNum(d.total,c.decimals)}<small>{c.unit}</small></>;
+    foot=<span className="muted" style={{fontSize:12}}>{first ? "第一名 · "+first.label : "暂无数据"}</span>;
   } else if (w.type === "chart") {
     const s = d.series?.[0];
     const lastPt = s?.points?.[s.points.length - 1];

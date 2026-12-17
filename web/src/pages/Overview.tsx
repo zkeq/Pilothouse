@@ -31,7 +31,7 @@ function Trend({ data }: { data: OverviewData }) {
   return (
     <section className="panel trend">
       <div className="dash-title">
-        <h2><ChartSpline />{chart?.title || "近期动态分布"}</h2>
+        <h2><ChartSpline />{chart?.title || "近期动态分布"}{chart?.data.usageCurve && <small className="curve-mode">{chart.data.usageCurve==="interval"?"分时":"累计"}</small>}</h2>
         <div className="period" aria-label="时间范围">
           {[1,6,24].filter(h => h < duration).concat(duration).map(h =>
             <button key={h} aria-pressed={range === h} onClick={() => setHours(h)}>

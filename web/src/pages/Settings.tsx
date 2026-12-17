@@ -408,9 +408,9 @@ function ChannelsSection() {
 function GeneralSection() {
   const { data: s } = useSettings();
   const inv = useInvalidate();
-  const [v, setV] = useState({ instanceName: "", publicUrl: "", defaultInterval: 300 });
+  const [v, setV] = useState({ instanceName: "", publicUrl: "", defaultInterval: 300, usageCurve: "interval" });
   useEffect(() => {
-    if (s) setV({ instanceName: s.instanceName, publicUrl: s.publicUrl, defaultInterval: s.defaultInterval });
+    if (s) setV({ instanceName: s.instanceName, publicUrl: s.publicUrl, defaultInterval: s.defaultInterval, usageCurve: s.usageCurve ?? "interval" });
   }, [s]);
   if (!s) return <Skel h={100} />;
   return (
@@ -421,6 +421,15 @@ function GeneralSection() {
         </Field>
         <Field label="对外地址" hint={`用于生成任务上报地址。检测到：${s.detectedUrl}`}>
           <input className="input mono" value={v.publicUrl} onChange={(e) => setV({ ...v, publicUrl: e.target.value })} placeholder={s.detectedUrl} />
+        </Field>
+        <Field label="流量与请求数曲线" hint="用于总控台和项目看板的本地采样。CDN 详情始终显示厂商的 5 分钟数据。">
+          <div className="arch-switch curve-setting" role="group" aria-label="流量与请求数曲线">
+            {(["interval","cumulative"] as const).map(mode =>
+              <button key={mode} aria-pressed={v.usageCurve===mode} onClick={()=>setV({...v,usageCurve:mode})}>
+                {mode==="interval"?"分时":"累计"}
+              </button>)}
+          </div>
+          <small className="muted">{v.usageCurve==="interval"?"显示相邻采样之间的新增用量":"显示每次采集到的累计值"}</small>
         </Field>
         <Field label="默认采集周期" hint="新建采集器时使用，可在采集器上单独调整">
           <select className="select" value={v.defaultInterval} onChange={(e) => setV({ ...v, defaultInterval: Number(e.target.value) })}>
@@ -436,9 +445,11 @@ function GeneralSection() {
         <button
           className="btn primary"
           onClick={async () => {
-            await patch("/api/settings", v).catch((e) => toast(e.message, "error"));
-            inv("settings");
-            toast("已保存");
+            try {
+              await patch("/api/settings", v);
+              inv("settings","overview","project");
+              toast("已保存");
+            } catch(e) { toast((e as Error).message,"error") }
           }}
         >
           <Check size={14} /> 保存

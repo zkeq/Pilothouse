@@ -9,6 +9,7 @@ import { cx, fmtNum, kindLabel, providerLabel, relTime, statusLabel } from "../l
 import type { Action, Collector, ProjectDetail, Widget } from "../lib/types";
 import { Empty, Field, Lamp, Modal, Skel, StatusIcon, StatusPill, Tabs, Toggle, toast } from "../components/ui";
 import { WidgetBody, WidgetCard } from "../components/Widget";
+import { RankingEditor } from "../components/Ranking";
 import { TopologyView, KindIcon } from "../components/Topology";
 import { AgentChat } from "../components/AgentChat";
 import { Markdown } from "../components/Markdown";
@@ -57,7 +58,7 @@ function ProjectOverview({ d, onTab }: { d: ProjectDetail; onTab: (tab: Tab) => 
   );
 }
 
-function Board({ d, onTab }: { d: ProjectDetail; onTab: (tab: Tab) => void }) {
+function Board({ d, onTab, editRanking }: { d: ProjectDetail; onTab: (tab: Tab) => void; editRanking:(w:Widget)=>void }) {
   const inv = useInvalidate();
   const graph = projectGraph(d.board);
   const feature = d.board.find(w=>w.type==="chart" && w.config?.featured);
@@ -94,6 +95,7 @@ function Board({ d, onTab }: { d: ProjectDetail; onTab: (tab: Tab) => void }) {
             <WidgetCard
               key={w.id}
               w={w}
+              onEdit={w.type==="ranking" ? ()=>editRanking(w) : undefined}
               onPin={() => act(() => patch(`/api/widgets/${w.id}`, { pinned: !w.pinned }))}
               onResize={() => act(() => patch(`/api/widgets/${w.id}`, { size: SIZES[(SIZES.indexOf(w.size) + 1) % SIZES.length] }))}
               onDelete={() => confirm(`删除组件「${w.title}」？`) && act(() => del(`/api/widgets/${w.id}`))}
@@ -601,6 +603,7 @@ export default function ProjectPage() {
   const inv = useInvalidate();
   const [menu, setMenu] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [ranking,setRanking]=useState<Widget | "new" | null>(null);
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
 
@@ -656,6 +659,9 @@ export default function ProjectPage() {
             </button>
             {menu && (
               <div className="panel" style={{ position: "absolute", right: 0, top: 40, zIndex: 20, padding: 4, minWidth: 160, boxShadow: "0 16px 40px rgba(0,0,0,.5)" }} onMouseLeave={() => setMenu(false)}>
+                <button className="btn ghost sm" style={{ width: "100%", justifyContent: "flex-start" }} onClick={()=>{setMenu(false);setRanking("new")}}>
+                  <LayoutGrid size={13}/> 添加排行列表
+                </button>
                 <button className="btn ghost sm" style={{ width: "100%", justifyContent: "flex-start" }} onClick={() => (setMenu(false), setName(p.name), setDesc(p.description), setRenaming(true))}>
                   <Pencil size={13} /> 编辑名称
                 </button>
@@ -692,7 +698,8 @@ export default function ProjectPage() {
         ]}
       />
 
-      {tab === "board" && <Board d={d} onTab={setTab} />}
+      {tab === "board" && <Board d={d} onTab={setTab} editRanking={setRanking} />}
+      {ranking && <RankingEditor d={d} w={ranking==="new" ? undefined : ranking} close={()=>setRanking(null)}/>}
       {tab === "resources" && <Resources d={d} />}
       {tab === "collectors" &&
         (d.collectors.length === 0 ? (

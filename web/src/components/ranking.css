@@ -1,0 +1,36 @@
+.rank-widget { display: flex; flex-direction: column; gap: 9px; container-type: inline-size; font-size: 13px; font-variant-numeric: tabular-nums; }
+.rank-summary { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px; color: var(--muted); font-size: 12px; }
+.rank-summary strong { font-size: 18px; margin-left: 4px; color: var(--text); }
+.rank-widget table { width: 100%; border-collapse: collapse; }
+.rank-widget th, .rank-widget td { padding: 9px 0; text-align: right; white-space: nowrap; border-top: 1px solid var(--line); }
+.rank-widget th { color: var(--muted); font-weight: 400; font-size: 12px; }
+.rank-widget :is(th, td):first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.rank-widget :is(th, td) + :is(th, td) { padding-left: 14px; }
+.rank-widget small { font-size: 12px; color: var(--muted); }
+.rank-item, .rank-share { display: flex; align-items: center; gap: 9px; }
+.rank-item > span { font-size: 11px; min-width: 1.2em; color: var(--muted); }
+.rank-item strong { font-weight: 550; }
+.rank-item small { margin-left: 7px; }
+.rank-share { justify-content: flex-end; color: var(--text-2); }
+.rank-share i { height: 4px; border-radius: 4px; width: min(14cqw,110px); background: var(--panel-3); margin-right: auto; }
+.rank-share b { background: var(--s1); border-radius: inherit; display: block; height: 100%; }
+.rank-widget tbody tr:hover { background: var(--panel-2); }
+.rank-widget tbody { vertical-align: middle; }
+.rank-empty { font-size: 13px; padding: 16px 0; }
+@container (max-width: 405px) {
+  .rank-share i { display: none; }
+  .rank-item small { display: block; margin-left: 0; }
+  .rank-widget :is(th, td) + :is(th, td) { padding-left: 8px; }
+}
+@container (max-width: 260px) {
+  .rank-item > span { display: none; }
+  .rank-widget td { white-space: normal; overflow-wrap: anywhere; font-size: 12px; }
+}
+.rank-pair, .rank-source { display: grid; gap: 9px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.rank-source { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto; align-items: center; }
+.rank-editor .arch-switch button { flex: 1; padding-block: 7px; }
+.rank-editor small { font-size: 12px; }
+@media(max-width: 520px) {
+  .rank-source { grid-template-columns: minmax(0,1fr) auto; }
+  .rank-source select { grid-column: 1/-1; grid-row: 2; }
+}

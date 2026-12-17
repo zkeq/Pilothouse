@@ -116,7 +116,7 @@ func (a *App) ResolveWidget(w *Widget) map[string]any {
 			data["previous"] = pts[0].V
 		}
 		if w.Type == "stat" && cfgBool(cfg, "sparkline", true) {
-			data["spark"] = a.Store.Metrics.Query(pid, metric, since, 48)
+			data["spark"] = usagePoints(pts, usageCounter(metric, cfgStr(cfg, "counter")), a.usageMode(), 48)
 		}
 	case "chart":
 		var series []map[string]any
@@ -134,23 +134,11 @@ func (a *App) ResolveWidget(w *Widget) map[string]any {
 				if cfgStr(sm, "project") == "" {
 					pid, metric = metricRef(w.ProjectID, cfg, cfgStr(sm, "metric"))
 				}
-				line := map[string]any{"metric": metric, "label": orDefault(cfgStr(sm, "label"), metric), "points": nonNilPts(a.Store.Metrics.Query(pid, metric, since, 160))}
-				if cfgBool(cfg, "featured", false) {
-					raw := a.Store.Metrics.Query(pid, metric, since, 0)
-					if len(raw) > 0 {
-						peak := raw[0].V
-						for _, pt := range raw {
-							peak = max(peak, pt.V)
-						}
-						line["latest"] = raw[len(raw)-1].V
-						line["peak"] = peak
-					}
-				}
-				series = append(series, line)
+				series = append(series, a.plotSeries(pid, metric, since, cfg, sm, data))
 			}
 		} else if m := cfgStr(cfg, "metric"); m != "" {
 			pid, metric := metricRef(w.ProjectID, cfg, m)
-			series = append(series, map[string]any{"metric": metric, "label": metric, "points": nonNilPts(a.Store.Metrics.Query(pid, metric, since, 160))})
+			series = append(series, a.plotSeries(pid, metric, since, cfg, nil, data))
 		}
 		data["series"] = series
 		data["from"] = since.Unix()
@@ -225,6 +213,8 @@ func (a *App) ResolveWidget(w *Widget) map[string]any {
 			list = list[:limit]
 		}
 		data["tasks"] = list
+	case "ranking":
+		return a.resolveRanking(w, since)
 	case "table":
 		cid := cfgStr(cfg, "collector_id")
 		a.Store.Read(func(st *State) {

@@ -418,6 +418,10 @@ func (m *Metrics) Query(projectID, name string, since time.Time, maxPoints int) 
 	idx := sort.Search(len(pts), func(i int) bool { return pts[i].T >= since.Unix() })
 	src := append([]Point(nil), pts[idx:]...)
 	m.mu.RUnlock()
+	return samplePoints(src, maxPoints)
+}
+
+func samplePoints(src []Point, maxPoints int) []Point {
 	if maxPoints <= 0 || len(src) <= maxPoints {
 		return src
 	}
