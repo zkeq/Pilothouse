@@ -279,20 +279,21 @@ type AgentSession struct {
 
 // State is everything persisted in state.json.
 type State struct {
-	ProbeLogs  map[string][]ProbeLog `json:"probeLogs,omitempty"`
-	Version    int                   `json:"version"`
-	Token      string                `json:"token"`
-	Settings   Settings              `json:"settings"`
-	Projects   []*Project            `json:"projects"`
-	Resources  []*Resource           `json:"resources"`
-	Servers    []*Server             `json:"servers"`
-	Collectors []*Collector          `json:"collectors"`
-	Widgets    []*Widget             `json:"widgets"`
-	Tasks      []*Task               `json:"tasks"`
-	Alerts     []*Alert              `json:"alerts"`
-	Rules      []*AlertRule          `json:"rules"`
-	Channels   []*Channel            `json:"channels"`
-	Actions    []*Action             `json:"actions"`
-	Activity   []*Activity           `json:"activity"`
-	Sessions   []*AgentSession       `json:"sessions"`
+	ExternalKeys []externalKey         `json:"externalAgentKeys,omitempty"`
+	ProbeLogs    map[string][]ProbeLog `json:"probeLogs,omitempty"`
+	Version      int                   `json:"version"`
+	Token        string                `json:"token"`
+	Settings     Settings              `json:"settings"`
+	Projects     []*Project            `json:"projects"`
+	Resources    []*Resource           `json:"resources"`
+	Servers      []*Server             `json:"servers"`
+	Collectors   []*Collector          `json:"collectors"`
+	Widgets      []*Widget             `json:"widgets"`
+	Tasks        []*Task               `json:"tasks"`
+	Alerts       []*Alert              `json:"alerts"`
+	Rules        []*AlertRule          `json:"rules"`
+	Channels     []*Channel            `json:"channels"`
+	Actions      []*Action             `json:"actions"`
+	Activity     []*Activity           `json:"activity"`
+	Sessions     []*AgentSession       `json:"sessions"`
 }

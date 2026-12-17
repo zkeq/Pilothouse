@@ -82,7 +82,7 @@
 .lane-title .period { background: var(--panel-3); }
 .lane-title button { padding: 0 11px; }
 .lanes { gap: 13px; }
-.lane { background: var(--face); }
+.lane { background: var(--card-face); }
 .lane-name .lamp { order: -1; margin-inline: 1px 3px; }
 
 .lane .mini { min-width: 135px; }
@@ -146,9 +146,10 @@
   .main { padding-bottom: calc(78px + var(--safe-b)); }
   .tabbar {
     position: fixed; inset: auto 0 0; z-index: 40; background: var(--panel); border-top: 1px solid var(--line);
-    display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); padding: 5px 4px calc(5px + var(--safe-b));
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); padding: 5px 4px calc(5px + var(--safe-b));
   }
   .tabbar .nav-link { flex-direction: column; gap: 3px; padding: 5px 0; font-size: 11px; color: var(--muted); }
+  .tabbar .nav-link[href="/external-agent"] { white-space: nowrap; font-size: clamp(9px,2.68vw,11px); }
   .tabbar .nav-link.active { color: var(--text); background: var(--panel-2); font-weight: 600; }
   .tabbar .badge { position: absolute; top: 0; left: 56%; line-height: 15px; min-width: 15px; background: var(--down); color: white; }
   .page-head { margin-bottom: 15px; gap: 10px; }
@@ -183,6 +184,15 @@
 .history-list svg { color: var(--muted); }
 .conversation .chat { min-width: 0; flex: 1; }
 .conversation .chat-head { padding: 9px 20px; }
+:is(.agent-page,.agent-embed) .conversation .chat { background-color: var(--bg); }
+[data-theme="dark"] :is(.agent-page,.agent-embed) .conversation {
+  --panel: var(--card-node);
+  --panel-2: #1d1d1e;
+  --panel-3: #202022;
+  --face: var(--card-face);
+}
+[data-theme="dark"] :is(.agent-page,.agent-embed) .history-pane { background: var(--bg-2); }
+[data-theme="dark"] :is(.agent-page,.agent-embed) .chat .composer-box { border-color: var(--line-2); }
 .agent-mark { display: grid; place-items: center; color: var(--s2); border-radius: 9px; width: 34px; height: 34px; background: color-mix(in srgb,currentColor 11%,transparent); }
 .chat-scroll, .composer { padding-inline: max(20px, (100% - 820px)/2); }
 .chat-scroll { padding-top: 14px; gap: 8px; }
@@ -198,7 +208,7 @@
 
 @media (max-width: 600px) {
   .new-project { padding-inline: 9px; }
-  .monitor { gap: 0; background: var(--face); box-shadow: var(--shadow); border-radius: 16px; border: 1px solid var(--line); }
+  .monitor { gap: 0; background: var(--card-face); box-shadow: var(--shadow); border-radius: 16px; border: 1px solid var(--line); }
   .monitor > .panel { background: transparent; box-shadow: none; border: 0; }
   .trend { padding: 0 13px 9px; }
   .trend .dash-title { padding-block: 11px; }
@@ -291,6 +301,12 @@
 }
 
 /* Project architecture and live project summary */
+.project-head { position:relative; }
+.project-head > .project-live { position:absolute; top:0; right:0; display:flex; align-items:center; gap:6px; font:11px/16px var(--font-mono); color:var(--muted); }
+.project-live[data-live=true] { color:var(--ok); }
+.project-live span { width:6px; height:6px; background:currentColor; border-radius:50%; }
+.project-live time { color:var(--muted); }
+.project-head > .row { margin-top:21px; }
 .project-overview { display: grid; grid-template-columns: minmax(0,7fr) minmax(265px,3fr); gap: 16px; }
 .architecture { display: flex; flex-direction: column; }
 .architecture button, .project-facts button {
@@ -307,7 +323,7 @@
 .topology { flex: 1 0 100%; min-width: 0; max-width: 100%; padding-block: 4px; scrollbar-width: thin; scroll-snap-type: x proximity; }
 .topology.isolated { flex: 0 1 auto; }
 .topo-link { width: 25px; }
-.topo-node { flex: 1 0 143px; min-width: 0; background: var(--panel); box-shadow: var(--shadow); border-color: var(--line); scroll-snap-align: start; }
+.topo-node { flex: 1 0 143px; min-width: 0; background: var(--card-node); box-shadow: var(--shadow); border-color: var(--line); scroll-snap-align: start; }
 .isolated .topo-node { flex: 0 0 auto; min-width: 145px; }
 .topo-kind svg { color: var(--s1); width: 14px; height: 14px; }
 .project-facts { padding-inline: 18px; }

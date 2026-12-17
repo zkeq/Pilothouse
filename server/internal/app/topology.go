@@ -36,7 +36,7 @@ type topologyConfig struct {
 var topologyTools = []ToolDef{
 	{Name: "ph_monitor_resource", Label: "启用资源监控", Description: "按用户要求为已有容器或服务器启用监控，重复调用复用采集器。resource_id 和 server_id 二选一。服务器采集内存、CPU、全部分区、项目卷及网络，容器采集 CPU、内存、流量等。使用 ph_get_topology 查 ID。", Parameters: obj(map[string]any{
 		"project_id": pStr("项目 ID 或名称"), "resource_id": pStr("要监控的容器资源 ID"), "server_id": pStr("要监控的服务器 ID"), "interval_sec": pNum("采样秒数，新增默认 300")}, "project_id")},
-	{Name: "ph_get_monitor_history", Label: "查询资源历史与采集日志", Description: "查询已有服务器或容器的采集日志、分盘信息、当前用量以及历史折线数据。只读。采样点最多 24 个，日志最近 12 条，完整指标请用 ph_query_metrics。", Parameters: obj(map[string]any{
+	{Name: "ph_get_monitor_history", Label: "查询资源历史与采集日志", Description: "查询已有服务器或容器的采集日志、分盘信息、当前用量以及历史折线数据。只读。activeHealth 是当前采集结论，logs 是历史记录。不要把历史 warn 或分盘占用当成当前告警。采样点最多 24 个，日志最近 12 条，完整指标请用 ph_query_metrics。", Parameters: obj(map[string]any{
 		"collector_id": pStr("从 ph_get_topology 获得的采集器 ID"), "range": pEnum("时间范围", "1h", "6h", "24h", "7d", "30d")}, "collector_id")},
 	{Name: "ph_get_topology", Label: "读取项目架构", Description: "读取已有服务器及项目的真实资源 ID、服务器归属、端点、已有关系图、分组和可用指标。先读取，再按需调用 ph_set_topology 保存完整架构图。", Parameters: obj(map[string]any{"project_id": pStr("项目 ID 或名称")}, "project_id")},
 	{Name: "ph_set_topology", Label: "保存项目架构与流量图", Description: "用现有资源 ID 保存完整项目架构和流量趋势，重复调用更新同一张图。先用 ph_get_topology 查 ID、已有图和指标；保留未要求修改的关系。links 为完整有向边列表，可分叉、汇聚、跨组。仅展示分组或边中引用的资源。并行入口各用一组，两个服务分别指向同一数据库，直连服务不虚构域名。只更新面板，不会修改真实服务。", Parameters: obj(map[string]any{

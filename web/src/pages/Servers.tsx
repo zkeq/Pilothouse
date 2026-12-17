@@ -155,7 +155,7 @@ function Discover({ s, onClose }: { s: ServerInfo; onClose: () => void }) {
   );
 }
 
-function Monitor({ s, onClose }: { s: ServerInfo; onClose: () => void }) {
+export function Monitor({ s, onClose }: { s: ServerInfo; onClose: () => void }) {
   const { data } = useOverview();
   const inv = useInvalidate();
   const [pid, setPid] = useState(s.projectIds[0] ?? data?.projects[0]?.project.id ?? "");
@@ -217,7 +217,7 @@ function ServerCard({ s, projectNames }: { s: ServerInfo; projectNames: Record<s
   const inv = useInvalidate();
   const [target,setTarget]=useState<{id:string;name:string}|null>(null);
   const related=(s.collectors||[]).filter(c=>c.type!=="server");
-  const openServer=()=>s.monitor && setTarget({id:s.monitor.id,name:s.name});
+  const url="/servers/"+s.id;
   const [disc, setDisc] = useState(false);
   const [mon, setMon] = useState(false);
   const f = s.facts ?? {};
@@ -229,7 +229,7 @@ function ServerCard({ s, projectNames }: { s: ServerInfo; projectNames: Record<s
           <Lamp status={s.status} lg />
           <div style={{ minWidth: 0 }}>
             <div className="display" style={{ fontWeight: 600, fontSize: 16, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-              {s.monitor ? <button className="host-title" onClick={openServer}>{s.name}</button> : s.name}
+              <Link className="host-title" to={url}>{s.name}</Link>
             </div>
             <div className="muted mono" style={{ fontSize: 11.5 }}>
               {isLocal ? "Pilothouse 所在主机" : `${s.user}@${s.host}:${s.port}`}
@@ -238,7 +238,7 @@ function ServerCard({ s, projectNames }: { s: ServerInfo; projectNames: Record<s
         </div>
         <div className="row">
           <span className={cx("pill", s.status)}>{statusLabel[s.status] ?? s.status}</span>
-          {s.monitor && <button className="btn sm" onClick={openServer}>详情</button>}
+          <Link className="btn sm" to={url}>详情</Link>
         </div>
       </div>
       <div className="panel-body stack" style={{ gap: 10, flex: 1 }}>

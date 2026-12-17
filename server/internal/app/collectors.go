@@ -29,7 +29,7 @@ type CollectResult struct {
 type Scheduler struct {
 	app     *App
 	mu      sync.Mutex
-	running map[string]bool
+	running map[string]chan struct{}
 	sem     chan struct{}
 	prevNet map[string]netSample
 }
@@ -40,7 +40,7 @@ type netSample struct {
 }
 
 func NewScheduler(a *App) *Scheduler {
-	return &Scheduler{app: a, running: map[string]bool{}, sem: make(chan struct{}, 8), prevNet: map[string]netSample{}}
+	return &Scheduler{app: a, running: map[string]chan struct{}{}, sem: make(chan struct{}, 8), prevNet: map[string]netSample{}}
 }
 
 func (s *Scheduler) Run(stop <-chan struct{}) {
@@ -74,23 +74,7 @@ func (s *Scheduler) tick() {
 		}
 	})
 	for _, id := range due {
-		s.mu.Lock()
-		if s.running[id] {
-			s.mu.Unlock()
-			continue
-		}
-		s.running[id] = true
-		s.mu.Unlock()
-		go func(id string) {
-			s.sem <- struct{}{}
-			defer func() { <-s.sem }()
-			defer func() {
-				s.mu.Lock()
-				delete(s.running, id)
-				s.mu.Unlock()
-			}()
-			s.RunNow(context.Background(), id)
-		}(id)
+		s.schedule(id, "")
 	}
 }
 

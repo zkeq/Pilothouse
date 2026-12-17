@@ -47,7 +47,7 @@ func pFreeObj(desc string) map[string]any {
 func init() { hostTools = append(hostTools, topologyTools...) }
 
 var hostTools = []ToolDef{
-	{Name: "ph_overview", Label: "查看面板状态", Description: "读取 Pilothouse 当前状态。不传 project_id 返回全部项目概览、服务器与通知渠道；传 project_id 返回该项目的资源链路、采集器、面板组件、告警规则、运维动作、已有指标名与项目记忆。开始任何工作前先调用。",
+	{Name: "ph_overview", Label: "查看面板状态", Description: "读取 Pilothouse 当前状态。不传 project_id 返回全部项目概览、服务器与通知渠道；传 project_id 返回该项目的资源链路、采集器、面板组件、告警规则、运维动作、已有指标名与项目记忆。开始任何工作前先调用。健康检查以 activeHealth 为准，其中 servers[].storage.warning 已按所有磁盘总容量判定，firingAlerts 是当前未处理告警。",
 		Parameters: obj(map[string]any{"project_id": pStr("项目 ID（可选）")})},
 	{Name: "ph_upsert_project", Label: "创建/更新项目", Description: "创建或更新一个项目。项目是把分散在不同厂商的前端、后端、服务器、CDN、业务任务归到一起的容器。",
 		Parameters: obj(map[string]any{"id": pStr("已有项目 ID，更新时传"), "name": pStr("项目名"), "description": pStr("一句话说明"), "tags": pStrList("标签")}, "name")},
@@ -73,7 +73,7 @@ var hostTools = []ToolDef{
 		}, "question", "options")},
 	{Name: "ph_auth_link", Label: "展示授权链接", Description: "在对话中醒目地展示一个 CLI 登录/授权链接（OAuth 链接或设备码页面），用户在手机或电脑浏览器打开完成授权。若 CLI 授权完成后会跳转到 http://localhost:PORT/... 回调地址（例如 wrangler login），设置 callback_relay=true：用户可以把浏览器地址栏里失败的 localhost 地址粘贴回来，Pilothouse 会在本机代为请求，从而完成登录。调用后立即返回，然后你应等待 CLI 进程完成（建议后台运行 CLI 并轮询其输出或状态命令）。",
 		Parameters: obj(map[string]any{"url": pStr("授权链接"), "title": pStr("如：登录 Cloudflare"), "provider": pStr("厂商"), "instructions": pStr("给用户的简短说明"), "user_code": pStr("设备码（如有）"), "callback_relay": pBool("回调指向 localhost 时为 true")}, "url", "title")},
-	{Name: "ph_upsert_collector", Label: "配置采集器", Description: "创建或更新一个周期采集器，保存后会立即运行一次并返回结果。类型：\n- http: config{url, method?, expectStatus?(如 \"200,301\"), keyword?, slowMs?, insecure?}；指标 up, latency_ms, status_code, cert_days\n- server: config{serverId}；指标 cpu_pct, load1, mem_pct, mem_used_mb, mem_total_mb, disk_pct, disk_free_gb, disk_total_gb, disk_max_pct, disk_days_left, net_rx_kbps, net_tx_kbps, uptime_h, containers_running\n- docker: config{serverId, container}；指标 up, cpu_pct, mem_mb, mem_pct, restarts, uptime_h, pids\n- command: config{command}，在 Pilothouse 主机执行（可调用已登录的 CLI，如 tccli、wrangler、curl 厂商 API），输出一个数字或 JSON {\"status\":\"ok|warn|down\",\"message\":\"...\",\"metrics\":{\"visits_24h\":123},\"data\":[{...表格行}]}\n- ssh_command: config{serverId, command}，在远程服务器执行，输出格式同 command\n- push: 不主动采集，由外部系统通过 ingest 接口推送\n指标最终名称 = metric_prefix + 指标名，例如 metric_prefix=\"api.\" 得到 api.latency_ms。interval_sec 默认 300（5 分钟），由用户决定。",
+	{Name: "ph_upsert_collector", Label: "配置采集器", Description: "创建或更新一个周期采集器，保存后会立即运行一次并返回结果。类型：\n- http: config{url, method?, expectStatus?(如 \"200,301\"), keyword?, slowMs?, insecure?}；指标 up, latency_ms, status_code, cert_days\n- server: config{serverId}；指标 cpu_pct, load1, mem_pct, mem_used_mb, mem_total_mb, disk_pct（整机汇总）, disk_free_gb, disk_total_gb, disk_max_pct（仅明细）, disk_days_left, net_rx_kbps, net_tx_kbps, uptime_h, containers_running\n- docker: config{serverId, container}；指标 up, cpu_pct, mem_mb, mem_pct, restarts, uptime_h, pids\n- command: config{command}，在 Pilothouse 主机执行（可调用已登录的 CLI，如 tccli、wrangler、curl 厂商 API），输出一个数字或 JSON {\"status\":\"ok|warn|down\",\"message\":\"...\",\"metrics\":{\"visits_24h\":123},\"data\":[{...表格行}]}\n- ssh_command: config{serverId, command}，在远程服务器执行，输出格式同 command\n- push: 不主动采集，由外部系统通过 ingest 接口推送\n指标最终名称 = metric_prefix + 指标名，例如 metric_prefix=\"api.\" 得到 api.latency_ms。interval_sec 默认 300（5 分钟），由用户决定。",
 		Parameters: obj(map[string]any{
 			"id": pStr("更新时传"), "project_id": pStr("项目 ID"), "resource_id": pStr("关联资源 ID"), "name": pStr("名称"),
 			"type":         pEnum("采集类型", "http", "server", "docker", "command", "ssh_command", "push"),
@@ -88,7 +88,7 @@ var hostTools = []ToolDef{
 			"type": pEnum("组件类型", "stat", "chart", "gauge", "status", "progress", "tasks", "table", "alerts", "resources", "markdown", "custom"),
 			"size": pEnum("宽度", "sm", "md", "lg", "xl"), "pinned": pBool("置顶到首页项目行"), "order": pNum("排序"), "config": pFreeObj("类型相关配置"),
 		}, "project_id", "title", "type")},
-	{Name: "ph_query_metrics", Label: "查询指标", Description: "查询项目指标。不传 metric 时列出所有指标名与最新值；传 metric 时返回该时间范围的统计与采样点。",
+	{Name: "ph_query_metrics", Label: "查询指标", Description: "查询项目指标。不传 metric 时列出所有指标名与最新值；传 metric 时返回该时间范围的统计与采样点。指标可能已停采，按 at 区分。当前健康与告警以 ph_overview 的 activeHealth 为准，单盘不参与默认告警。",
 		Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "metric": pStr("指标名"), "range": pStr("1h|6h|24h|7d|30d，默认 24h")}, "project_id")},
 	{Name: "ph_push_metrics", Label: "写入指标", Description: "直接写入一组指标值（时间为当前）。适合一次性补录或你在排障中计算出的值；周期性数据请用采集器。",
 		Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "metrics": pFreeObj("指标名→数值")}, "project_id", "metrics")},
@@ -346,7 +346,6 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 				}
 			} else {
 				x = &Resource{ID: NewID("res"), CreatedAt: time.Now(), Meta: map[string]string{}}
-				s.Resources = append(s.Resources, x)
 			}
 			if aHas(args, "project_ids") {
 				ids := aStrList(args, "project_ids")
@@ -364,6 +363,9 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 			}
 			if aHas(args, "meta") {
 				x.Meta = aStrMap(args, "meta")
+			}
+			if aStr(args, "id") == "" {
+				s.Resources = append(s.Resources, x)
 			}
 			r = *x
 			return nil
@@ -515,23 +517,32 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 		}
 		st.Changed("widgets", w.ProjectID)
 		data := a.ResolveWidget(&w)
+		if ls.externalTool != "" {
+			return toJSON(ResolvedWidget{Widget: &w, Data: data}), nil
+		}
 		preview := toJSON(data)
 		return fmt.Sprintf("组件已保存 id=%s。当前数据预览：\n%s", w.ID, truncate(preview, 3000)), nil
 
 	case "ph_query_metrics":
 		pid := aStr(args, "project_id")
 		metric := aStr(args, "metric")
+		storage := a.agentStorageMetrics(pid)
 		if metric == "" {
 			names := st.Metrics.Names(pid)
 			out := map[string]any{}
 			for _, n := range names {
-				if p, ok := st.Metrics.Last(pid, n); ok {
-					out[n] = map[string]any{"last": p.V, "at": time.Unix(p.T, 0).Format(time.RFC3339)}
+				alias, known := storage[n]
+				if p, ok := st.Metrics.Last(pid, orDefault(alias, n)); ok {
+					row := map[string]any{"last": p.V, "at": time.Unix(p.T, 0).Format(time.RFC3339)}
+					if known && alias == "" {
+						row["usage"] = "单盘明细，不参与默认健康判定"
+					}
+					out[n] = row
 				}
 			}
 			return toJSON(out), nil
 		}
-		pts := st.Metrics.Query(pid, metric, time.Now().Add(-rangeDur(aStr(args, "range"))), 60)
+		pts := st.Metrics.Query(pid, orDefault(storage[metric], metric), time.Now().Add(-rangeDur(aStr(args, "range"))), 60)
 		if len(pts) == 0 {
 			return "该时间段没有数据", nil
 		}
@@ -1175,7 +1186,7 @@ func (a *App) overviewForAgent(projectID string) any {
 			}
 			for _, r := range s.Rules {
 				if r.ProjectID == p.ID {
-					rules = append(rules, map[string]any{"id": r.ID, "name": r.Name, "metric": r.Metric, "op": r.Op, "threshold": r.Threshold})
+					rules = append(rules, map[string]any{"id": r.ID, "name": r.Name, "metric": r.Metric, "op": r.Op, "threshold": r.Threshold, "enabled": r.Enabled, "severity": r.Severity, "for": r.For})
 				}
 			}
 			for _, x := range s.Actions {
@@ -1186,13 +1197,13 @@ func (a *App) overviewForAgent(projectID string) any {
 			var cols []map[string]any
 			for _, c := range s.Collectors {
 				if c.ProjectID == p.ID {
-					cols = append(cols, map[string]any{"id": c.ID, "name": c.Name, "type": c.Type, "interval": c.Interval, "prefix": c.MetricPrefix, "config": c.Config, "status": c.LastStatus, "message": c.LastMessage, "enabled": c.Enabled})
+					cols = append(cols, map[string]any{"id": c.ID, "name": c.Name, "type": c.Type, "interval": c.Interval, "prefix": c.MetricPrefix, "config": c.Config, "status": c.LastStatus, "message": c.LastMessage, "enabled": c.Enabled, "lastRun": c.LastRun})
 				}
 			}
 			mem := p.Memory
 			out = map[string]any{
-				"project": map[string]any{"id": p.ID, "name": p.Name, "description": p.Description, "tags": p.Tags},
-				"status":  sum.Status, "openAlerts": sum.OpenAlerts, "tasks24h": sum.Tasks24h,
+				"project":      map[string]any{"id": p.ID, "name": p.Name, "description": p.Description, "tags": p.Tags},
+				"activeHealth": projectHealth(s, sum), "status": sum.Status, "openAlerts": sum.OpenAlerts, "tasks24h": sum.Tasks24h,
 				"resources": sum.Resources, "collectors": cols, "widgets": widgets, "rules": rules, "actions": actions,
 				"metrics":       a.Store.Metrics.Names(p.ID),
 				"memory":        truncate(mem, 6000),

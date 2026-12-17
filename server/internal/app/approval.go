@@ -50,6 +50,12 @@ func (m *AgentManager) approve(ctx context.Context, ls *liveSession, name string
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if ls != nil && ls.externalTool != "" {
+		if ls.externalTool != name {
+			return errors.New("外置 Agent 授权与操作不符")
+		}
+		return nil
+	}
 	var mode string
 	m.app.Store.Read(func(st *State) { mode = approvalMode(st.Settings.ApprovalMode) })
 	if !needsApproval(mode, name, args) {

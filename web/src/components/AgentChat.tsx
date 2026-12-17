@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUp,
@@ -15,17 +16,17 @@ import {
   Copy,
   Info,
   AlertTriangle,
-  ArrowDown, Container, RotateCw, CornerUpLeft,
+  ArrowDown, RotateCw, CornerUpLeft, MoreHorizontal, Trash2,
   Sparkles,
   History,
   Brain,
   ServerCog,
 } from "lucide-react";
-import { get, post, subscribe } from "../lib/api";
+import { get, post, subscribe, patch, del } from "../lib/api";
 import type { ChatItem, SessionBrief } from "../lib/types";
 import { cx, relTime } from "../lib/format";
 import { Markdown } from "./Markdown";
-import { toast } from "./ui";
+import { Modal, toast } from "./ui";
 
 import { AgentSteps, CopyText, copyText, groupSteps } from "./AgentSteps";
 import { useAgentStatus, useSettings } from "../lib/queries";
@@ -311,8 +312,36 @@ const Item = memo(function Item({ item, sessionId, reuse, busy }: { item: ChatIt
   return null;
 });
 
+function SessionEditor({session, close, saved}: {session:SessionBrief; close:()=>void; saved:(title?:string)=>void}) {
+  const [name,setName]=useState(session.title);
+  const [removing,remove]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const save=async()=>{
+    if(saving || (!removing&&!name.trim()))return;
+    setSaving(true);
+    const url="/api/agent/sessions/"+session.id;
+    try {
+      if(removing) await del(url);
+      else await patch(url,{title:name.trim()});
+      saved(removing?undefined:name.trim());
+      toast(removing?"已删除会话":"已修改会话标题");
+    }catch(e){toast((e as Error).message,"error");setSaving(false)}
+  };
+  return createPortal(<Modal title={removing?"删除会话":"管理会话"} onClose={()=>{if(!saving)close()}} footer={<>
+    {!removing && <button className="btn ghost danger" onClick={()=>remove(true)} style={{marginRight:"auto"}} disabled={saving}><Trash2 size={14}/>删除</button>}
+    <button className="btn ghost" onClick={close} disabled={saving}>取消</button>
+    <button className={removing?"btn danger":"btn primary"} disabled={saving||(!removing&&(!name.trim()||name.trim()===session.title))} onClick={save}>{removing?"确认删除":"保存"}</button>
+  </>}>
+    {removing ? <p style={{overflowWrap:"anywhere"}}>确定要删除「{session.title||"新会话"}」吗？会话中的任务将停止，对话记录无法从面板恢复。已创建的项目和监控会保留。</p>
+      : <label>会话标题<input className="input" style={{marginTop:8}} autoFocus maxLength={100} value={name} placeholder="输入新标题"
+          onFocus={e=>e.currentTarget.select()} onChange={e=>setName(e.target.value)}
+          onKeyDown={e=>{if(e.key==="Enter"&&!e.nativeEvent.isComposing&&name.trim()!==session.title)void save()}}/></label>}
+  </Modal>,document.body);
+}
+
 type ChatPage = {session:{items?: ChatItem[]}; busy:boolean; hasMore?:boolean};
-const PAGE_SIZE = 12;
+const SESSION_PAGE_SIZE = 12;
+const TURNS_PER_PAGE = 6;
 const GLOBAL_SUGGEST = ["扫描本机 Docker", "哪些项目有异常？", "查看服务器负载"];
 const PROJECT_SUGGEST = ["查看当前项目的健康状况", "分析近 24 小时流量", "检查最近失败的任务"];
 
@@ -334,6 +363,7 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(true);
   const [showHistory, setShowHistory] = useState(false);
+  const [editing,setEditing]=useState<SessionBrief|null>(null);
   const [filter, setFilter] = useState("");
   const {scrollRef,scrolled,jump} = useChatScroll(sessionId,loading);
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -346,12 +376,12 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
   const anchor=useRef<{id:string; height:number; top:number} | null>(null);
   const pageLock=useRef(false);
   const listLock=useRef(false);
-  const listUrl="/api/agent/sessions?project="+encodeURIComponent(projectId)+"&limit="+PAGE_SIZE;
+  const listUrl="/api/agent/sessions?project="+encodeURIComponent(projectId)+"&limit="+SESSION_PAGE_SIZE;
   const loadSessions = useCallback(async () => {
     const list=await get<SessionBrief[]>(listUrl).catch(()=>{setFailure("无法载入会话列表，点此重试");return []});
     list.sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt));
     setSessions(prev=>[...list,...prev.filter(s=>!list.some(t=>t.id===s.id))]);
-    setMoreSessions(list.length===PAGE_SIZE);
+    setMoreSessions(list.length===SESSION_PAGE_SIZE);
     return list;
   },[listUrl]);
 
@@ -372,7 +402,7 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
       const next=await get<SessionBrief[]>(listUrl+"&before="+encodeURIComponent(list[list.length-1].id)+"&q="+encodeURIComponent(term));
       const add=(prev:SessionBrief[])=>[...prev,...next.filter(s=>!prev.some(t=>s.id===t.id))];
       if(matches)setMatches(prev=>prev===matches?add(prev):prev);
-      else {setSessions(add);setMoreSessions(next.length===PAGE_SIZE)}
+      else {setSessions(add);setMoreSessions(next.length===SESSION_PAGE_SIZE)}
     }catch{toast("历史会话加载失败","error")}finally{listLock.current=false}
   };
 
@@ -389,7 +419,7 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
     pageLock.current=true;
     setPaging(true);
     try {
-      const page=await get<ChatPage>("/api/agent/sessions/"+sessionId+"?limit="+PAGE_SIZE+"&before="+encodeURIComponent(items[0].id));
+      const page=await get<ChatPage>("/api/agent/sessions/"+sessionId+"?turns="+TURNS_PER_PAGE+"&before="+encodeURIComponent(items[0].id));
       if(activeId.current!==sessionId)return;
       const batch=page.session.items||[];
       anchor.current={id:sessionId,height:el.scrollHeight,top:el.scrollTop};
@@ -452,7 +482,7 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
       flush();
       const request=++serial, at=revision;
       try {
-        const r=await get<ChatPage>("/api/agent/sessions/"+sessionId+"?limit="+PAGE_SIZE);
+        const r=await get<ChatPage>("/api/agent/sessions/"+sessionId+"?turns="+TURNS_PER_PAGE);
         if(!alive || request!==serial) return;
         flush();
         setFailure("");
@@ -542,6 +572,25 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
     setSessionId(id);
   };
 
+  const updateSession=(title?:string)=>{
+    if(!editing)return;
+    const id=editing.id;
+    setEditing(null);
+    const update=(list:SessionBrief[])=>title===undefined ? list.filter(s=>s.id!==id) : list.map(s=>s.id===id?{...s,title}:s);
+    setSessions(update);
+    setMatches(prev=>prev&&update(prev));
+    if(title!==undefined)return;
+    drafts.current.delete(id);
+    if(sessionId===id){
+      const next=sessions.find(s=>s.id!==id);
+      sessionStorage.removeItem(scope);
+      setSessionId(next?.id??null);
+      setText(next?drafts.current.get(next.id)||"":"");
+      setItems([]);setMore(false);setBusy(false);setLoading(!!next);setFailure("");setOffline(false);
+    }
+    void loadSessions();
+  };
+
   const newSession = async () => {
     try {
       const s = await post<{ id: string }>("/api/agent/sessions", { projectId });
@@ -571,11 +620,12 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
   const pending=busy && items.slice(turnStart+1).some(it=>it.ask && !it.ask.answered || it.form && !it.form.submitted);
   const engine=status?.engine==="omp" ? "oh-my-pi" : "内置引擎";
   const reuse=useCallback((value:string)=>{setText(value);taRef.current?.focus()},[]);
-  const title=projectName || sessions.find(s=>s.id===sessionId)?.title || "新会话";
+  const title=sessions.find(s=>s.id===sessionId)?.title || projectName || "新会话";
 
   const filtered = (matches??sessions).filter(s => (s.title || "新会话").toLowerCase().includes(filter.trim().toLowerCase()));
   return (
     <div className={cx("conversation", showHistory && "show-history")}>
+      {editing && <SessionEditor session={editing} close={()=>setEditing(null)} saved={updateSession}/>}
       {showHistory && <button className="history-shade" aria-label="关闭历史会话" onClick={() => setShowHistory(false)} />}
       <aside className="history-pane" aria-label="历史会话">
         <div className="row">
@@ -589,16 +639,19 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
         <div className="history-list" onScroll={e=>{const el=e.currentTarget;if(el.scrollTop+el.clientHeight>=el.scrollHeight-24)loadMoreSessions()}}>
           {filtered.length === 0 && <small className="muted">{filter ? "没有匹配的会话" : "还没有历史会话"}</small>}
           {filtered.map(s => (
-            <button key={s.id} title={s.title || "新会话"} aria-current={s.id === sessionId} onClick={() => {
+            <div key={s.id} className="history-entry">
+            <button title={s.title || "新会话"} aria-current={s.id === sessionId} onClick={() => {
               setShowHistory(false);
               selectSession(s.id);
             }}>
               <MessageSquare size={14} />
               <span>{s.title || "新会话"}</span>
-              <small>{relTime(s.updatedAt)} · {s.items} 条消息</small>
+              <small>{relTime(s.updatedAt)} · {s.turns == null ? s.items+" 条消息" : s.turns+" 轮对话"}</small>
             </button>
+            <button className="history-edit" disabled={posting} aria-label={"管理会话 "+(s.title||"新会话")} title="重命名或删除" onClick={()=>setEditing(s)}><MoreHorizontal size={16}/></button>
+            </div>
           ))}
-          {(matches ? matches.length>=PAGE_SIZE : moreSessions) && <button onClick={loadMoreSessions}><small>更多会话</small></button>}
+          {(matches ? matches.length>=SESSION_PAGE_SIZE : moreSessions) && <button onClick={loadMoreSessions}><small>更多会话</small></button>}
         </div>
       </aside>
       <div className="chat">
@@ -647,7 +700,6 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
             onChange={e=>setText(e.target.value)}
             onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing&&!matchMedia("(pointer: coarse)").matches){e.preventDefault();send()}}}/>
           <div className="composer-tools">
-            <button className="docker-shortcut" disabled={locked||busy||!!text.trim()} title="扫描本机 Docker" aria-label="扫描本机 Docker" onClick={()=>send("扫描本机 Docker")}><Container size={16}/><span>Docker</span></button>
             <span className="grow"/>
             <Link className="engine-link" to="/settings">{engine}</Link>
             {busy && <button className="btn icon stop-agent" onClick={abort} aria-label="停止" title="停止"><Square size={13} fill="currentColor"/></button>}

@@ -428,7 +428,7 @@ function ConnectionSection() {
   };
   const rotate = async () => {
     if (!c || c.kind === "demo") return;
-    if (!confirm("生成新密钥后，其他设备需要重新连接。继续？")) return;
+    if (!confirm("生成新连接密钥后，其他设备需要重新连接，所有外置 Agent 密钥将同时撤销。继续？")) return;
     try {
       const r = await post<{ token: string }>("/api/settings/rotate-token");
       addConnection({ name: c.name, url: c.url, token: r.token });

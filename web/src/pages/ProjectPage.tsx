@@ -12,6 +12,7 @@ import { WidgetBody, WidgetCard } from "../components/Widget";
 import { TopologyView, KindIcon } from "../components/Topology";
 import { AgentChat } from "../components/AgentChat";
 import { Markdown } from "../components/Markdown";
+import { ProjectLive } from "../components/ProjectLive";
 
 type Tab = "board" | "resources" | "collectors" | "tasks" | "alerts" | "memory" | "agent";
 
@@ -621,11 +622,12 @@ export default function ProjectPage() {
 
   const p = d.summary.project;
   const t24 = d.summary.tasks24h;
-  const openAlerts = d.alerts.filter((a) => a.status === "firing").length;
+  const openAlerts = d.summary.openAlerts;
 
   return (
     <div>
       <div className="page-head project-head">
+        <ProjectLive key={p.id} id={p.id}/>
         <div style={{ minWidth: 0 }}>
           <Link to="/" className="eyebrow" style={{ textDecoration: "none" }}>
             <ArrowLeft size={12} /> 总控台

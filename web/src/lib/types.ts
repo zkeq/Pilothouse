@@ -266,6 +266,7 @@ export interface SessionBrief {
   createdAt: string;
   updatedAt: string;
   items: number;
+  turns?: number;
 }
 
 export interface AgentStatus {

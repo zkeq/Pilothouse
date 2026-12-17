@@ -34,6 +34,8 @@
   --s7: #9e68ad;
   --s8: #e54a4a;
   --face: linear-gradient(165deg,#fff,#fdfdff);
+  --card-face: var(--face);
+  --card-node: var(--panel);
   --shadow: 0 1px 2px #22273308, 0 8px 24px #22273309;
   --float: 0 8px 26px #1018281a;
   --font-body: "IBM Plex Sans", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
@@ -48,8 +50,8 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #161616;
-  --bg-2: #121212;
+  --bg: #121212;
+  --bg-2: #0e0e0e;
   --panel: #202020;
   --panel-2: #272727;
   --panel-3: #303030;
@@ -71,6 +73,8 @@
   --s3: #4dd4ac;
   --s4: #f3a15d;
   --face: linear-gradient(158deg, #242424, #1d1d1d 76%);
+  --card-face: linear-gradient(158deg, #171717, #131313 76%);
+  --card-node: #1a1a1a;
   --shadow: inset 0 1px #ffffff04, 0 9px 27px #0002;
   --float: 0 8px 26px #0007;
 }
@@ -102,11 +106,11 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-.workspace-main, .connect-hero {
+.workspace-main, .connect-hero, :is(.agent-embed, .agent-page) .conversation .chat {
   background-image: radial-gradient(circle, var(--dot) .8px, transparent .9px);
   background-size: 18px 18px;
 }
-[data-theme="dark"] :is(.workspace-main, .connect-hero) {
+[data-theme="dark"] :is(.workspace-main, .connect-hero, .agent-embed .chat, .agent-page .chat) {
   background-size: 21px 21px;
 }
 .connect-theme { position: absolute; top: 16px; right: 16px; z-index: 3; }
@@ -355,7 +359,7 @@ select {
 
 /* ---------- panels ---------- */
 .panel {
-  background: var(--face);
+  background: var(--card-face);
   box-shadow: var(--shadow);
   min-width: 0;
   border: 1px solid var(--line);

@@ -8,6 +8,15 @@ import react from "@vitejs/plugin-react";
 // binary and in a Capacitor shell (all serve the app from the root).
 export default defineConfig({
   plugins: [react(), {
+    name: "external-agent-guide",
+    resolveId(id) { return id==="virtual:external-agent-guide" ? "\0"+id : null; },
+    load(id) {
+      if (id!=="\0virtual:external-agent-guide") return;
+      const file=resolve("../server/internal/app/external-guide.md");
+      this.addWatchFile(file);
+      return "export default "+JSON.stringify(readFileSync(file,"utf8").replace(/\r\n/g,"\n"));
+    },
+  }, {
     name: "agent-installer",
     generateBundle() {
       for (const fileName of ["install-agent.sh","upgrade.sh"]) {

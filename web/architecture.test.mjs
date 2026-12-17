@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {buildGraph,layoutGraph,trafficPoints} from "./src/lib/architecture.ts";
+import {buildGraph,layoutGraph,trafficPoints,mergeProjectGraphs} from "./src/lib/architecture.ts";
 
 const resources=["cdn","api","bot","database"].map(id=>({id,kind:id,serverId:id==="cdn"?undefined:"srv"}));
 const groups=[{name:"Web",resource_ids:["cdn","api"]},{name:"Chat",resource_ids:["bot"]}];
@@ -37,4 +37,24 @@ test("traffic snapshots reset at UTC+8 midnight without being added",()=>{
   const samples=[{t:57599,v:99},{t:57600,v:3},{t:57701,v:9}];
   assert.deepEqual(trafficPoints(samples,true,58000),samples.slice(1));
   assert.deepEqual(trafficPoints(samples,false,58000),samples);
+});
+
+test("server page excludes external services, deduplicates shared resources and never frames itself",()=>{
+  const other = [
+    {id:"foreign",kind:"container",serverId:"other"},
+    {id:"domain",kind:"domain",serverId:"srv"},
+    {id:"self",kind:"server",serverId:"srv"},
+    {id:"edge",kind:"cdn",serverId:"srv"}
+  ];
+  const result=mergeProjectGraphs("srv",[
+    {name:"API",resources:[...resources,...other],topology:{groups,links:[...links,{from:"foreign",to:"api"}]}},
+    {name:"Jobs",resources:[{id:"worker",kind:"container",serverId:"srv",upstream:"database"},resources[3],resources[1]],topology:null},
+  ]);
+  const graph=buildGraph(result.resources,result.config);
+  assert.deepEqual([...graph.nodes.keys()].sort(),["api","bot","database","worker"]);
+  assert.equal(graph.edges.length,3);
+  for(const width of [294,900]){
+    assert.equal(layoutGraph(graph,width,2,true).frames.length,0);
+    assert.equal(layoutGraph(graph,width,2).frames.length,1);
+  }
 });

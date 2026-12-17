@@ -22,6 +22,7 @@
 
 /* Shared host boundaries sit behind the existing resource cards. */
 .host-frame { position:absolute; border:1px dashed color-mix(in srgb,var(--muted) 42%,transparent); border-radius:14px; background:color-mix(in srgb,var(--muted) 3%,transparent); container-type:inline-size; }
+[data-theme="dark"] .host-frame { background:rgb(255 255 255 / 0.8%); }
 .host-info { display:grid; align-items:center; grid-template-columns:minmax(0,1fr) minmax(205px,1.6fr); gap:3px 12px; padding:8px 11px; font-size:11px; color:var(--muted); }
 .host-name { display:flex; align-items:center; gap:5px; min-width:0; color:var(--text-2); font-weight:500; }
 .host-name svg { flex-shrink:0; }

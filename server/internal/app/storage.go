@@ -133,10 +133,15 @@ func diskStats(sec map[string][]string, ids []string, names map[string]string, v
 	return rows
 }
 
+const (
+	storageWarnPct = 85
+	memoryWarnPct  = 95
+)
+
 // Per-device metrics describe placement, not the host's storage health.
 func storageSummary(vals map[string]float64) (string, string) {
 	status := StatusOK
-	if vals["mem_pct"] >= 95 || vals["disk_pct"] >= 85 {
+	if vals["mem_pct"] >= memoryWarnPct || vals["disk_pct"] >= storageWarnPct {
 		status = StatusWarn
 	}
 	msg := fmt.Sprintf("CPU %.1f%% · 内存 %.1f%%", vals["cpu_pct"], vals["mem_pct"])

@@ -5,11 +5,10 @@
 .chat-identity strong, .chat-identity small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-identity small { color: var(--muted); font-size: 12px; margin-top: 3px; }
 .chat .composer-box { flex-direction: column; align-items: stretch; }
-.composer-tools,.docker-shortcut,.turn-actions,.mini-action,.chat-progress,.activity-toggle,.step-title,.inventory header,.inventory summary,.step-details>div,.chat-welcome button,.jump-end { display:flex; align-items:center; gap:7px; }
+.composer-tools,.turn-actions,.mini-action,.chat-progress,.activity-toggle,.step-title,.inventory header,.inventory summary,.step-details>div,.chat-welcome button,.jump-end { display:flex; align-items:center; gap:7px; }
 .chat button:not(.btn,.opt) { color:inherit; background:none; font:inherit; border:0; cursor:pointer; }
 .chat button:disabled { cursor:default; opacity:.55; }
 
-.chat button.docker-shortcut { padding:7px 10px; font-size:12.5px; border-radius:8px; color:var(--muted); }
 
 
 .engine-link { font-size:12px; }
@@ -20,7 +19,7 @@
 .chat .user-turn {display:flex; flex-direction:column; align-items:end;}
 .turn-actions,.chat-progress { font-size:12px; color:var(--muted); }
 .chat .mini-action { justify-content:center; min-width:28px; height:28px; border-radius:6px; }
-.chat button.mini-action:hover,.chat .step-title:hover,.chat button.docker-shortcut:hover {background:var(--panel-2);color:var(--text)}
+.chat button.mini-action:hover,.chat .step-title:hover {background:var(--panel-2);color:var(--text)}
 .chat .answer-table { overflow:auto; }
 .chat .answer-table th,.chat .answer-table td { white-space:nowrap; }
 .chat .msg-assistant { overflow-wrap:anywhere; }
@@ -69,11 +68,9 @@
   .chat .inventory {padding:12px 11px 4px;}
   .chat .inventory-filters {gap:4px;}
   .chat .inventory-filters button {padding:6px 7px;}
-  .chat button.docker-shortcut {padding:7px 8px;}
   .engine-link {font-size:11px;}
   .chat-identity strong {font-size:14px;}
 }
-@container chat (max-width:360px) { .docker-shortcut span {display:none;} }
 @media (max-width:760px) {
   .main:has(.agent-page) {padding:0;}
   .agent-page { height:calc(100dvh - 132px - var(--safe-t) - var(--safe-b)); }
@@ -116,3 +113,8 @@
 }
 
 .chat button.history-before {align-self:center;color:var(--muted);font-size:12px;min-height:26px;}
+
+.history-entry { position:relative; flex:none; }
+.history-entry>button:first-child { width:100%; padding-right:36px; }
+.history-entry>button.history-edit { position:absolute; top:50%; transform:translateY(-50%); right:3px; width:32px; height:34px; display:grid; grid-template-columns:1fr; place-items:center; padding:0; }
+.history-entry>button.history-edit:hover svg { color:var(--text); }

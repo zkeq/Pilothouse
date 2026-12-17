@@ -79,6 +79,7 @@ func (a *App) Handler() http.Handler {
 		})
 	}
 	api := func(pattern string, h handlerFunc) { route(pattern, h, true) }
+	a.registerExternalAgent(route)
 
 	route("GET /api/ping", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var name string
@@ -139,6 +140,7 @@ func (a *App) Handler() http.Handler {
 		return p, nil
 	})
 	api("GET /api/projects/{id}", a.handleProject)
+	api("POST /api/projects/{id}/live", a.liveProject)
 	api("GET /api/projects/{id}/topology", a.handleTopology)
 	api("PUT /api/projects/{id}/topology", a.handleTopology)
 	api("PATCH /api/projects/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -274,6 +276,7 @@ func (a *App) Handler() http.Handler {
 	})
 
 	// servers
+	api("GET /api/servers/{id}", a.serverDashboard)
 	api("GET /api/servers", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		out := []map[string]any{}
 		a.Store.Read(func(st *State) {
@@ -288,48 +291,7 @@ func (a *App) Handler() http.Handler {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		if in.Host == "" {
-			return nil, badRequest("请填写 IP / 域名")
-		}
-		in.ID = NewID("srv")
-		in.Name = orDefault(in.Name, in.Host)
-		in.User = orDefault(in.User, "root")
-		if in.Port == 0 {
-			in.Port = 22
-		}
-		in.AuthType = "password"
-		if strings.TrimSpace(in.PrivateKey) != "" {
-			in.AuthType = "key"
-		}
-		in.Facts = map[string]string{}
-		in.Tags = nonNil(in.Tags)
-		in.CreatedAt = time.Now()
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		defer cancel()
-		res, err := a.SSH.Run(ctx, in, "echo pilothouse-ok", 20*time.Second)
-		if err != nil || !strings.Contains(res.Stdout, "pilothouse-ok") {
-			msg := "SSH 连接失败"
-			if err != nil {
-				msg += "：" + err.Error()
-			}
-			a.SSH.Drop(in.ID)
-			return nil, badRequest(msg)
-		}
-		now := time.Now()
-		in.Status, in.LastSeen = StatusOK, &now
-		sv := in
-		_ = a.Store.Write(func(st *State) error {
-			st.Servers = append(st.Servers, &sv)
-			return nil
-		})
-		go func() {
-			_, _ = a.discoverServer(context.Background(), sv)
-		}()
-		a.Store.Changed("servers", "")
-		a.Store.Log("", "server", "接入服务器 "+sv.Name)
-		var out map[string]any
-		a.Store.Read(func(st *State) { out = publicServer(st, &sv) })
-		return out, nil
+		return a.addServer(r.Context(), in)
 	})
 	api("PATCH /api/servers/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in map[string]any
@@ -820,21 +782,8 @@ func (a *App) Handler() http.Handler {
 		return s, nil
 	})
 	api("GET /api/agent/sessions/{id}", a.sessionPage)
-	api("DELETE /api/agent/sessions/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		id := r.PathValue("id")
-		a.Agents.Abort(id)
-		_ = a.Store.Write(func(st *State) error {
-			out := st.Sessions[:0]
-			for _, s := range st.Sessions {
-				if s.ID != id {
-					out = append(out, s)
-				}
-			}
-			st.Sessions = out
-			return nil
-		})
-		return map[string]bool{"ok": true}, nil
-	})
+	api("PATCH /api/agent/sessions/{id}", a.editSession)
+	api("DELETE /api/agent/sessions/{id}", a.editSession)
 	api("GET /api/agent/sessions/{id}/stream", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return a.handleStream("session:"+r.PathValue("id"))(w, r)
 	})
@@ -1257,8 +1206,8 @@ func (a *App) handleProject(w http.ResponseWriter, r *http.Request) (any, error)
 			}
 		}
 		var alerts []Alert
-		for i := len(st.Alerts) - 1; i >= 0 && len(alerts) < 50; i-- {
-			if st.Alerts[i].ProjectID == p.ID {
+		for i := len(st.Alerts) - 1; i >= 0; i-- {
+			if st.Alerts[i].ProjectID == p.ID && (len(alerts) < 50 || st.Alerts[i].Status == "firing") {
 				alerts = append(alerts, *st.Alerts[i])
 			}
 		}
@@ -1330,4 +1279,49 @@ var installer struct {
 	running bool
 	log     limitedBuffer
 	err     string
+}
+
+func (a *App) addServer(ctx context.Context, in Server) (map[string]any, error) {
+	if in.Host == "" {
+		return nil, badRequest("请填写 IP / 域名")
+	}
+	in.ID = NewID("srv")
+	in.Name = orDefault(in.Name, in.Host)
+	in.User = orDefault(in.User, "root")
+	if in.Port == 0 {
+		in.Port = 22
+	}
+	in.AuthType = "password"
+	if strings.TrimSpace(in.PrivateKey) != "" {
+		in.AuthType = "key"
+	}
+	in.Facts = map[string]string{}
+	in.Tags = nonNil(in.Tags)
+	in.CreatedAt = time.Now()
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	res, err := a.SSH.Run(ctx, in, "echo pilothouse-ok", 20*time.Second)
+	if err != nil || !strings.Contains(res.Stdout, "pilothouse-ok") {
+		msg := "SSH 连接失败"
+		if err != nil {
+			msg += "：" + err.Error()
+		}
+		a.SSH.Drop(in.ID)
+		return nil, badRequest(msg)
+	}
+	now := time.Now()
+	in.Status, in.LastSeen = StatusOK, &now
+	sv := in
+	_ = a.Store.Write(func(st *State) error {
+		st.Servers = append(st.Servers, &sv)
+		return nil
+	})
+	go func() {
+		_, _ = a.discoverServer(context.Background(), sv)
+	}()
+	a.Store.Changed("servers", "")
+	a.Store.Log("", "server", "接入服务器 "+sv.Name)
+	var out map[string]any
+	a.Store.Read(func(st *State) { out = publicServer(st, &sv) })
+	return out, nil
 }

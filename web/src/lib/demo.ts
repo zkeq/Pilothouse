@@ -155,13 +155,13 @@ const collectors: any[] = [
   col("col_l1", "prj_lingxi", "EdgeOne 访问统计", "command", "ok", "近 5 分钟 412 次访问", 64, { resourceId: "res_l1", metricPrefix: "cdn.", config: { command: "~/.pilothouse-scripts/edgeone-l7.sh zone-2q8f" } }),
   col("col_l2", "prj_lingxi", "前端在线", "http", "ok", "HTTP 200 · 176ms", 64, { resourceId: "res_l2", metricPrefix: "web.", config: { url: "https://lingxi.app" } }),
   col("col_l3", "prj_lingxi", "API 健康", "http", "ok", "HTTP 200 · 92ms", 64, { resourceId: "res_l3", metricPrefix: "api.", config: { url: "https://api.lingxi.app/healthz" } }),
-  col("col_l4", "prj_lingxi", "lingxi-api 容器", "docker", "ok", "容器 running (healthy) · CPU 12.4% · 内存 812MB", 64, { resourceId: "res_l4" }),
-  col("col_l5", "prj_lingxi", "lingxi-worker 容器", "docker", "ok", "容器 running · CPU 31.0% · 内存 1204MB", 64, { resourceId: "res_l5" }),
+  col("col_l4", "prj_lingxi", "lingxi-api 容器", "docker", "ok", "容器 running (healthy) · CPU 12.4% · 内存 812MB", 64, { resourceId: "res_l4",config:{serverId:"srv_hk1"},lastValues:{cpu_pct:12.4,mem_pct:10,mem_mb:812} }),
+  col("col_l5", "prj_lingxi", "lingxi-worker 容器", "docker", "ok", "容器 running · CPU 31.0% · 内存 1204MB", 64, { resourceId: "res_l5",config:{serverId:"srv_hk1"},lastValues:{cpu_pct:31,mem_pct:15,mem_mb:1204} }),
   col("col_l6", "prj_lingxi", "hk-api-1 健康", "server", "ok", "CPU 41% · 内存 72% · 磁盘 63%", 64, { resourceId: "res_l6", metricPrefix: "srv.hk1." }),
   col("col_c1", "prj_chaoxi", "Cloudflare 请求量", "command", "ok", "近 5 分钟 2,410 请求 · 缓存 92%", 120, { resourceId: "res_c1", metricPrefix: "cf." }),
   col("col_c2", "prj_chaoxi", "跳转在线", "http", "ok", "HTTP 301 · 58ms", 120, { resourceId: "res_c2", metricPrefix: "web." }),
   col("col_b1", "prj_beidou", "网关指标", "ssh_command", "ok", "QPS 151 · 错误率 0.3%", 40, { resourceId: "res_b1", metricPrefix: "gw." }),
-  col("col_b2", "prj_beidou", "beidou-gateway 容器", "docker", "ok", "容器 running · CPU 22.1% · 内存 640MB", 40, { resourceId: "res_b2" }),
+  col("col_b2", "prj_beidou", "beidou-gateway 容器", "docker", "ok", "容器 running · CPU 22.1% · 内存 640MB", 40, { resourceId: "res_b2",config:{serverId:"srv_sh2"},lastValues:{cpu_pct:22.1,mem_pct:4,mem_mb:640} }),
   col("col_b3", "prj_beidou", "sh-core-2 健康", "server", "warn", "CPU 55% · 内存 84% · 磁盘 87% · 系统盘 / 使用率 87%", 40, { resourceId: "res_b3", metricPrefix: "srv.sh2." }),
   col("col_m1", "prj_mira", "EdgeOne 访问统计", "command", "ok", "近 5 分钟 71 次访问", 210, { resourceId: "res_m1", metricPrefix: "eo." }),
   col("col_m2", "prj_mira", "官网在线", "http", "ok", "HTTP 200 · 143ms", 210, { resourceId: "res_m1", metricPrefix: "web." }),
@@ -469,13 +469,36 @@ async function continueDemo(sid: string, answer: any) {
 
 // --- router -----------------------------------------------------------------------
 
+const demoKeys: import("./externalAgent").ExternalKey[] = [];
+
 export async function demoRequest(method: string, path: string, body: any): Promise<any> {
   await wait(120 + Math.random() * 160);
   const [p, qs] = path.split("?");
   const q = new URLSearchParams(qs ?? "");
   const seg = p.split("/").filter(Boolean); // ["api", ...]
   const mutation = method !== "GET";
+  if (seg[1] === "external-agent" && seg[2] === "keys") {
+    if (method === "GET") return { keys: [...demoKeys], credentials: projects.map(x => ({ id: x.id, name: x.name + " · 项目上报", kind: "ingest", target: x.id })) };
+    if (!seg[3]) {
+      const key = { ...body, id: nid(), createdAt: iso(0), expiresAt: new Date(Date.now() + 30 * 86400000).toISOString() };
+      demoKeys.push(key);
+      return key;
+    }
+    const idx = demoKeys.findIndex(k => k.id === seg[3]);
+    if (idx < 0) throw new Error("密钥不存在");
+    if (method === "DELETE") { demoKeys.splice(idx, 1); return { ok: true }; }
+    return { token: "demo_only_" + seg[3] };
+  }
 
+  if (seg[1]==="servers" && seg.length===3 && !mutation) {
+    const server=servers.find(s=>s.id===seg[2]);
+    if(!server) throw new Error("服务器不存在");
+    const rows=projects.filter(p=>server.projectIds.includes(p.id)).map(p=>{
+      const row=summary(p);
+      return {id:p.id,name:p.name,status:row.status,openAlerts:row.openAlerts,resources:row.resources.filter(r=>r.serverId===server.id&&!["server","cdn","domain","origin"].includes(r.kind)),collectors:row.collectors};
+    });
+    return {server,projects:rows,samples:collectors.filter(c=>c.type==="docker" && c.config.serverId===server.id && server.projectIds.includes(c.projectId))};
+  }
   if (p === "/api/update") {
     if (method==="POST") demoUpgrade=Date.now();
     const age=Date.now()-demoUpgrade;
@@ -519,6 +542,11 @@ export async function demoRequest(method: string, path: string, body: any): Prom
     return project;
   }
   if (p === "/api/projects" && !mutation) return projects.map(summary);
+  if (seg[1] === "projects" && seg[3] === "live" && method === "POST") {
+    const project = await demoRequest("GET", "/api/projects/" + seg[2], null);
+    const total = project.collectors.filter((c: { enabled: boolean; type: string }) => c.enabled && c.type !== "push").length;
+    return { ...project, live: { total, fresh: total, lastRun: iso(0) } };
+  }
   if (seg[1] === "projects" && seg[2] && !mutation) {
     const proj = projects.find((x) => x.id === seg[2]);
     if (!proj) throw new Error("项目不存在");
@@ -580,19 +608,33 @@ export async function demoRequest(method: string, path: string, body: any): Prom
     const list=sessions.filter(s=>(q.get("all")==="1" || s.projectId===(q.get("project")||"")) && s.title.toLowerCase().includes(needle))
       .sort((a,b)=>Date.parse(b.updatedAt||b.createdAt)-Date.parse(a.updatedAt||a.createdAt));
     const start=q.get("before")? list.findIndex(s=>s.id===q.get("before"))+1:0;
-    return list.slice(start,start+(Number(q.get("limit"))||12)).map(s=>({id:s.id,projectId:s.projectId,title:s.title,createdAt:s.createdAt,updatedAt:s.updatedAt||s.createdAt,items:s.items.length}));
+    return list.slice(start,start+(Number(q.get("limit"))||12)).map(s=>({id:s.id,projectId:s.projectId,title:s.title,createdAt:s.createdAt,updatedAt:s.updatedAt||s.createdAt,items:s.items.length,turns:s.items.filter((i:ChatItem)=>i.role==='user').length}));
   }
   if (p === "/api/agent/sessions" && method === "POST") {
-    const s = { id: "ses_demo_" + (sessions.length + 1), projectId: body?.projectId ?? "", title: "", items: [] as any[], createdAt: new Date().toISOString(), busy: false, stage: undefined as any };
+    const s = { id: "ses_demo_" + nid(), projectId: body?.projectId ?? "", title: "", items: [] as any[], createdAt: new Date().toISOString(), busy: false, stage: undefined as any };
     sessions.push(s);
     return s;
   }
   if (seg[1] === "agent" && seg[2] === "sessions" && seg[3]) {
     const s = sessions.find((x) => x.id === seg[3]);
     if (!s) throw new Error("会话不存在");
+    if (seg.length === 4 && method === "DELETE") {
+      sessions.splice(sessions.indexOf(s),1);
+      return { ok:true };
+    }
+    if (seg.length === 4 && method === "PATCH") {
+      s.title = body.title.trim();
+      return { ok:true };
+    }
     if (seg.length === 4 && method === "GET") {
       const end=q.get("before") ? s.items.findIndex((i:ChatItem)=>i.id===q.get("before")) : s.items.length;
-      const start=Math.max(0,end-(Number(q.get("limit"))||12));
+      if (end < 0) throw new Error("更早的记录已不在保留范围内");
+      let start=end;
+      if(q.has("limit") && !q.has("turns")) start=Math.max(0,end-(Number(q.get("limit"))||12));
+      else {
+        let turns=(Number(q.get("turns"))||6)+(s.busy&&!q.has("before")?1:0);
+        while(start>0 && turns>0) if(s.items[--start].role==="user") turns--;
+      }
       return {session:{...s,items:s.items.slice(start,end)},busy:s.busy,hasMore:start>0};
     }
     if (seg[4] === "prompt") {

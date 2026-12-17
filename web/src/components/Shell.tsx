@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useMatch } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Gauge, Server, Bell, Settings, Sparkles, FolderKanban, RefreshCw, ChevronDown } from "lucide-react";
+import { Gauge, Server, Bell, Settings, Sparkles, FolderKanban, RefreshCw, ChevronDown, PlugZap } from "lucide-react";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { ProjectActions } from "../pages/Projects";
 import { subscribe } from "../lib/api";
@@ -30,6 +30,11 @@ function useLiveUpdates(setLive: (v: boolean) => void) {
       (ev) => {
         switch (ev.type) {
           case "collector":
+            // A live pulse returns the entire project once for all probes.
+            if (!document.hidden && qc.getQueryData(["live-project", ev.data?.projectId])) break;
+            queue("monitor-history", "cpu-history");
+            queue("overview", "project", "servers");
+            break;
           case "metrics":
             queue("overview", "project", "servers");
             break;
@@ -44,6 +49,10 @@ function useLiveUpdates(setLive: (v: boolean) => void) {
             queue("activity");
             break;
           case "changed":
+            if (ev.data?.kind === "external-keys") {
+              queue("external-keys");
+              break;
+            }
             queue("overview", "project", "servers", "channels", "settings", "alerts");
             break;
         }
@@ -75,6 +84,7 @@ export function Shell() {
     { to: "/servers", label: "服务器", icon: Server },
     { to: "/alerts", label: "告警", icon: Bell, badge: alerts },
     { to: "/agent", label: "Agent", icon: Sparkles },
+    { to: "/external-agent", label: "外置 Agent", icon: PlugZap },
     { to: "/settings", label: "设置", icon: Settings },
   ];
   const home = loc.pathname === "/";

@@ -91,7 +91,7 @@ func TestSessionHistoryPages(t *testing.T) {
 			Session AgentSession
 			HasMore bool
 		}
-		raw := topologyRequest(t, a, "GET", path+before, "", 200)
+		raw := topologyRequest(t, a, "GET", path+"?limit=12"+before, "", 200)
 		if err := json.Unmarshal([]byte(raw), &result); err != nil {
 			t.Fatal(err)
 		}
@@ -103,7 +103,7 @@ func TestSessionHistoryPages(t *testing.T) {
 				t.Fatal("gap in page", page, item.ID)
 			}
 		}
-		before = "?before=" + result.Session.Items[0].ID
+		before = "&before=" + result.Session.Items[0].ID
 		if page == 0 {
 			a.Agents.pushItem(ls, ChatItem{ID: "arrived", Role: "user"})
 		}

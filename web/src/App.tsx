@@ -10,9 +10,11 @@ import Connect from "./pages/Connect";
 import Projects from "./pages/Projects";
 import Overview from "./pages/Overview";
 import ProjectPage from "./pages/ProjectPage";
+import ServerPage from "./pages/ServerPage";
 import Servers from "./pages/Servers";
 import Alerts from "./pages/Alerts";
 import AgentPage from "./pages/AgentPage";
+import ExternalAgent from "./pages/ExternalAgent";
 import SettingsPage from "./pages/Settings";
 
 export default function App() {
@@ -38,8 +40,10 @@ export default function App() {
             <Route path="projects/:id" element={<ProjectPage />} />
             <Route path="projects/:id/:tab" element={<ProjectPage />} />
             <Route path="servers" element={<Servers />} />
+            <Route path="servers/:id" element={<ServerPage />} />
             <Route path="alerts" element={<Alerts />} />
             <Route path="agent" element={<AgentPage />} />
+            <Route path="external-agent" element={<ExternalAgent />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

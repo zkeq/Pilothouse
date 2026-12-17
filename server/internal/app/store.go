@@ -65,6 +65,9 @@ func OpenStore(dir string) (*Store, error) {
 		st.Token = NewSecret("ph_")
 		s.dirty = true
 	}
+	if st.removeExpiredKeys(time.Now()) {
+		s.dirty = true
+	}
 	applyDefaults(st)
 	s.st = st
 	s.Metrics = LoadMetrics(filepath.Join(dir, "metrics.json.gz"))
@@ -141,6 +144,7 @@ func (s *Store) ResetToken() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.st.Token = NewSecret("ph_")
+	s.st.ExternalKeys = nil
 	s.dirty = true
 	return s.st.Token
 }
@@ -165,6 +169,9 @@ func (s *Store) saveNow() error {
 func (s *Store) Flush() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.st.removeExpiredKeys(time.Now()) {
+		s.dirty = true
+	}
 	if !s.dirty {
 		return nil
 	}
@@ -401,7 +408,7 @@ func (m *Metrics) Add(projectID, name string, t time.Time, v float64) {
 	m.dirty = true
 }
 
-// Query returns points since `since`, averaged into at most maxPoints buckets.
+// Query averages older buckets but keeps the latest sample exact for live charts.
 func (m *Metrics) Query(projectID, name string, since time.Time, maxPoints int) []Point {
 	m.mu.RLock()
 	pts := m.Series[metricKey(projectID, name)]
@@ -411,8 +418,13 @@ func (m *Metrics) Query(projectID, name string, since time.Time, maxPoints int) 
 	if maxPoints <= 0 || len(src) <= maxPoints {
 		return src
 	}
+	last := src[len(src)-1]
+	if maxPoints == 1 {
+		return []Point{last}
+	}
+	src = src[:len(src)-1]
 	span := float64(src[len(src)-1].T-src[0].T) + 1
-	bucket := span / float64(maxPoints)
+	bucket := span / float64(maxPoints-1)
 	out := make([]Point, 0, maxPoints)
 	var sum float64
 	var cnt int
@@ -426,10 +438,8 @@ func (m *Metrics) Query(projectID, name string, since time.Time, maxPoints int) 
 		sum += p.V
 		cnt++
 	}
-	if cnt > 0 {
-		out = append(out, Point{T: bStart, V: sum / float64(cnt)})
-	}
-	return out
+	out = append(out, Point{T: bStart, V: sum / float64(cnt)})
+	return append(out, last)
 }
 
 func (m *Metrics) Last(projectID, name string) (Point, bool) {

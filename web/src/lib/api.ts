@@ -15,13 +15,14 @@ function conn(): Connection {
   return c;
 }
 
-export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+export async function api<T = any>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const c = conn();
   if (c.kind === "demo") return demoRequest(method, path, body) as Promise<T>;
   let res: Response;
   try {
     res = await fetch(c.url + path, {
       method,
+      signal,
       headers: { Authorization: "Bearer " + c.token, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });

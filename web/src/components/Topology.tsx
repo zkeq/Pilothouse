@@ -93,8 +93,8 @@ export function ChainLine({ resources, collectors, max = 5 }: { resources: Resou
   );
 }
 
-type DiagramProps={resources:Resource[]; collectors:CollectorBrief[]; servers?:ServerInfo[]; samples?:Collector[]; projectId?:string};
-function Architecture({resources, collectors, config,servers=[],samples=[],projectId}: DiagramProps & {config:TopologyConfig}) {
+type DiagramProps={resources:Resource[]; collectors:CollectorBrief[]; servers?:ServerInfo[]; samples?:Collector[]; projectId?:string; onServer?:boolean};
+function Architecture({resources, collectors, config,servers=[],samples=[],projectId,onServer}: DiagramProps & {config:TopologyConfig}) {
   const ref = useRef<HTMLDivElement>(null);
   const [width,setWidth] = useState(0);
   const [id,setId] = useState("");
@@ -115,7 +115,7 @@ function Architecture({resources, collectors, config,servers=[],samples=[],proje
     return {server,usage};
   });
   const diskCount=Math.max(0,...hosts.map(h=>h.usage?.lastData?.disks?.length||0));
-  const {canvas,height,nodeWidth,nodeHeight,positions,arrows,frames}=layoutGraph(graph,width,diskCount);
+  const {canvas,height,nodeWidth,nodeHeight,positions,arrows,frames}=layoutGraph(graph,width,diskCount,onServer);
   return <div className="topo-scroll" ref={ref}>
     {!positions.size ? <span className="muted">架构中的资源已移除</span> :
     <div className="topo-graph" style={{width:canvas,height}}>
@@ -145,7 +145,8 @@ function Architecture({resources, collectors, config,servers=[],samples=[],proje
         const name=r.kind==="cdn" && endpoint || r.name;
         const port=endpoint?.match(/:(\d+)$/)?.[1];
         const location = nodeWidth<145 && port ? ":"+port : endpoint;
-        const detail=[providerLabel[r.provider] ?? r.provider,r.kind!=="cdn" && location].filter(Boolean).join(" · ");
+        const owner=onServer ? config.groups.filter(g=>g.resource_ids.includes(r.id)).map(g=>g.name).join(" / ") : "";
+        const detail=[owner || providerLabel[r.provider] || r.provider,r.kind!=="cdn" && location].filter(Boolean).join(" · ");
         return <div key={r.id} className="topo-node" style={{left:x,top:y+(nodeHeight-cardHeight)/2,width:nodeWidth,height:cardHeight}} data-compact={nodeWidth<140}
           title={[r.name,r.endpoint].filter(Boolean).join(" · ")} role="button" tabIndex={0}
           onClick={()=>setId(r.id)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setId(r.id)}}}>
@@ -161,6 +162,7 @@ function Architecture({resources, collectors, config,servers=[],samples=[],proje
         </div>;
       })}
     </div>}
+
     {target && <MonitorDialog target={target} close={()=>setTarget(null)}/>}
     {selected && <ResourceInfo projectId={projectId} r={selected} graph={graph} collectors={collectors} close={()=>setId("")}/>}
   </div>;

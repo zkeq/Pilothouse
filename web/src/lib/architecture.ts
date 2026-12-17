@@ -54,7 +54,7 @@ export type Graph = ReturnType<typeof buildGraph>;
 
 // Links are stored caller -> dependency. Lay out dependencies first, then
 // fan out to their consumers, keeping each resource in exactly one column.
-export function layoutGraph({nodes,edges}: Graph, width: number, diskCount=0) {
+export function layoutGraph({nodes,edges}: Graph, width: number, diskCount=0, onServer=false) {
   const pending = new Set(nodes.keys());
   const columns: Resource[][] = [];
   while (pending.size) {
@@ -64,10 +64,15 @@ export function layoutGraph({nodes,edges}: Graph, width: number, diskCount=0) {
     columns.push(ids.map(id=>nodes.get(id)!));
     ids.forEach(id=>pending.delete(id));
   }
+  if(onServer && !edges.length && columns.length) {
+    const grid = Math.max(1, Math.min(nodes.size, Math.floor(width/174)));
+    const resources = columns.pop()!;
+    for (let i=0;i<grid;i++) columns.push(resources.filter((_,j)=>j%grid===i));
+  }
   const count = columns.length || 1;
   const rows = Math.max(1,...columns.map(c=>c.length));
   const gap = Math.max(16,Math.min(100,width / count * .21));
-  const hostOf = (r:Resource) => ["cdn","domain","origin"].includes(r.kind) ? undefined : r.serverId;
+  const hostOf = (r:Resource) => onServer || ["cdn","domain","origin"].includes(r.kind) ? undefined : r.serverId;
   const hostIds = [...new Set([...nodes.values()].map(hostOf).filter((id):id is string=>!!id))];
   const gutter=hostIds.length ? width<550 ? 6 : 11 : 1;
   width-=gutter*2;
@@ -137,4 +142,24 @@ export function trafficPoints(points: {t:number;v:number}[], daily: boolean, now
   const offset = 8 * 3600;
   const midnight = Math.floor((now + offset) / 86400) * 86400 - offset;
   return points.filter(p=>p.t >= midnight && p.t < midnight + 86400);
+}
+
+export function mergeProjectGraphs(serverId:string, projects: {name:string; resources:Resource[]; topology?:TopologyConfig|null}[]) {
+  const all = new Map<string,Resource>();
+  const config:TopologyConfig = {groups:[],links:[]};
+  const links = new Set<string>();
+  for(const p of projects) {
+    const resources = p.resources.filter(r=>r.serverId===serverId && !["cdn","domain","origin","server"].includes(r.kind));
+    const fallback = {groups:[{name:p.name,resource_ids:resources.map(r=>r.id)}],
+      links:resources.flatMap(r=>r.upstream?[{from:r.id,to:r.upstream}]:[])};
+    const graph = buildGraph(resources,{...fallback, links:p.topology?.links ?? fallback.links});
+    for(const [id,r] of graph.nodes) all.set(id,r);
+    config.groups.push({name:p.name,resource_ids:[...graph.nodes.keys()]});
+    for(const edge of graph.edges) {
+      const id=JSON.stringify([edge.from,edge.to]);
+      if(!links.has(id)) config.links.push(edge);
+      links.add(id);
+    }
+  }
+  return {resources:[...all.values()],config};
 }

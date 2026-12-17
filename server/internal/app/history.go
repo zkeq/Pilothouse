@@ -2,6 +2,7 @@ package app
 
 import (
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,7 +38,13 @@ func (a *App) listSessions(_ http.ResponseWriter, r *http.Request) (any, error) 
 				}
 				continue
 			}
-			sessions = append(sessions, map[string]any{"id": s.ID, "projectId": s.ProjectID, "title": s.Title, "createdAt": s.CreatedAt, "updatedAt": s.UpdatedAt, "items": len(s.Items)})
+			turns := 0
+			for i := range s.Items {
+				if s.Items[i].Role == "user" {
+					turns++
+				}
+			}
+			sessions = append(sessions, map[string]any{"turns": turns, "id": s.ID, "projectId": s.ProjectID, "title": s.Title, "createdAt": s.CreatedAt, "updatedAt": s.UpdatedAt, "items": len(s.Items)})
 			if len(sessions) >= historyLimit(r) {
 				break
 			}
@@ -46,8 +53,7 @@ func (a *App) listSessions(_ http.ResponseWriter, r *http.Request) (any, error) 
 	return nonNilAny(sessions), nil
 }
 
-// Read from the end of a stable snapshot. An in-progress assistant block is
-// part of the same page budget as completed items.
+// Page at user messages. Tools, forms and assistant fragments stay with their question.
 func (a *App) sessionPage(_ http.ResponseWriter, r *http.Request) (any, error) {
 	var session AgentSession
 	a.Store.Read(func(st *State) {
@@ -70,7 +76,83 @@ func (a *App) sessionPage(_ http.ResponseWriter, r *http.Request) (any, error) {
 		}
 		end--
 	}
-	start := max(0, end-historyLimit(r))
+	q := r.URL.Query()
+	start := end
+	if q.Has("limit") && !q.Has("turns") {
+		// Older clients explicitly request a count of individual items.
+		start = max(0, end-historyLimit(r))
+	} else {
+		turns, _ := strconv.Atoi(q.Get("turns"))
+		if turns < 1 || turns > 100 {
+			turns = 6
+		}
+		if busy && !q.Has("before") {
+			turns++
+		}
+		for start > 0 && turns > 0 {
+			start--
+			if session.Items[start].Role == "user" {
+				turns--
+			}
+		}
+	}
 	session.Items = nonNilAny(session.Items[start:end])
 	return map[string]any{"session": session, "busy": busy, "hasMore": start > 0}, nil
+}
+
+func (a *App) editSession(_ http.ResponseWriter, r *http.Request) (any, error) {
+	id := r.PathValue("id")
+	var in struct {
+		Title string `json:"title"`
+	}
+	remove := r.Method == http.MethodDelete
+	if !remove {
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		in.Title = strings.TrimSpace(in.Title)
+		if in.Title == "" || len([]rune(in.Title)) > 100 {
+			return nil, badRequest("标题需为 1 至 100 个字")
+		}
+	}
+	err := a.Store.Write(func(st *State) error {
+		i := slices.IndexFunc(st.Sessions, func(s *AgentSession) bool { return s.ID == id })
+		if i < 0 {
+			return notFound("会话不存在")
+		}
+		if remove {
+			st.Sessions = slices.Delete(st.Sessions, i, i+1)
+		} else {
+			st.Sessions[i].Title = in.Title
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if remove {
+		m := a.Agents
+		m.mu.Lock()
+		ls := m.live[id]
+		delete(m.live, id)
+		m.mu.Unlock()
+		if ls != nil {
+			ls.mu.Lock()
+			if ls.cancel != nil {
+				ls.cancel()
+			}
+			if ls.omp != nil {
+				ls.omp.kill()
+			}
+			for k, ch := range ls.waiters {
+				delete(ls.waiters, k)
+				close(ch)
+			}
+			ls.mu.Unlock()
+		}
+	}
+	if err := a.Store.Flush(); err != nil {
+		return nil, err
+	}
+	return map[string]bool{"ok": true}, nil
 }
