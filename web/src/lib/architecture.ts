@@ -106,7 +106,7 @@ export function layoutGraph({nodes,edges}: Graph, width: number, diskCount=0, on
   const nodeHeight = naturalWidth ? (hasUsage ? 108 : 74) : hasUsage ? small ? 146 : 126 : small ? 100 : 86;
   const header=hostIds.length ? (nodeWidth<200 ? 56 : 45) + Math.max(0,diskCount-2)*6 : 0;
   const pitch = nodeHeight + (hostIds.length>1 ? header+gutter+14 : 16);
-  const height = (rows-1)*pitch+nodeHeight+header+gutter;
+  let height = (rows-1)*pitch+nodeHeight+header+gutter;
   const canvas = count*nodeWidth+(count-1)*gap+gutter*2;
   const slots = new Map<string,number>();
   const anchor = columns.findIndex(c=>c.length===rows);
@@ -153,7 +153,10 @@ export function layoutGraph({nodes,edges}: Graph, width: number, diskCount=0, on
     const x2=target.x+(forward?-1:nodeWidth+1);
     const y1=source.y+nodeHeight/2, y2=target.y+nodeHeight/2;
     const mid=(x1+x2)/2;
-    const d=Math.abs(source.x-target.x)>nodeWidth+gap+1
+    const routed=Math.abs(source.x-target.x)>nodeWidth+gap+1;
+    // Leave room for the last row's horizontal wire and its stroke in the SVG.
+    if (routed) height=Math.max(height,source.y+nodeHeight+9);
+    const d=routed
       ? ["M",x1,y1,"H",x1+(forward?gap/2:-gap/2),"V",source.y+nodeHeight+7,"H",x2+(forward?-gap/2:gap/2),"V",y2,"H",x2]
       : ["M",x1,y1,"C",mid,y1,mid,y2,x2,y2];
     return {...edge,d:d.join(" ")};

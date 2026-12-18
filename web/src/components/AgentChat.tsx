@@ -680,7 +680,9 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead, i
   const nativeFull=useRef(false);
   const toggleFull=()=>{
     setFull(!full);
-    setShowHistory(!full);
+    // Wide layouts already show the permanent sidebar. Never open the
+    // narrow history drawer as a side effect of entering fullscreen.
+    setShowHistory(false);
     if(!full && document.fullscreenEnabled && !document.fullscreenElement){
       nativeFull.current=true;
       document.documentElement.requestFullscreen().catch(()=>{nativeFull.current=false});

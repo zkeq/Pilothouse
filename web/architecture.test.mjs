@@ -19,6 +19,14 @@ test("small project diagrams keep natural widths without stretching on desktop",
   assert.equal(layoutGraph(buildGraph(resources,{groups,links}),1100).naturalWidth,false);
 });
 
+test("the last dependency's cross-column wire fits the mobile SVG",()=>{
+  const nodes=new Map(["gateway","api","cdn"].map(id=>[id,{id,kind:id}]));
+  const edges=[{from:"cdn",to:"api"},{from:"api",to:"gateway"},{from:"cdn",to:"gateway"}];
+  const {arrows,height}=layoutGraph({nodes,edges},320);
+  const bottom=Number(arrows[2].d.match(/V ([\d.]+)/)[1]);
+  assert.ok(bottom+1<=height);
+});
+
 test("one shared dependency, two independent services, only one CDN",()=>{
   for(const width of [300,340,624,1050]){
     const {positions,arrows,frames,canvas,nodeWidth}=layoutGraph(buildGraph(resources,{groups,links}),width);

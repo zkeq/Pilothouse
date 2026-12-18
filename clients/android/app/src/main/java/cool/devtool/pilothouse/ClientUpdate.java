@@ -22,7 +22,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
@@ -39,6 +38,7 @@ public class ClientUpdate extends Plugin {
     // the download URL, hashes and installation files.
     private String phase = "idle", version = "", notes = "", hash;
     private int code;
+    private String[] sources;
     private long size;
     private volatile long received, total;
     private volatile boolean cancelled, destroyed;
@@ -109,23 +109,34 @@ public class ClientUpdate extends Plugin {
         version = notes = "";
         worker.execute(() -> {
             try {
-                ByteArrayOutputStream data = new ByteArrayOutputStream();
-                download("update-android.json", data, 16384, false);
-                JSONObject manifest = new JSONObject(data.toString(StandardCharsets.UTF_8.name()));
+                String[] bases = ReleaseSources.ordered();
+                JSONObject manifest = null;
+                for (int i=0; i<bases.length; i++) {
+                    if (cancelled) throw new IOException("Cancelled");
+                    try {
+                        manifest = readManifest(bases[i]);
+                        if (manifest.getInt("versionCode") > BuildConfig.VERSION_CODE) {
+                            sources = Arrays.copyOfRange(bases, i, bases.length);
+                            break;
+                        }
+                    } catch (IOException | org.json.JSONException unavailable) {
+                        // Private repositories can return an HTML sign-in page.
+                    }
+                }
+                if (manifest == null) throw new IOException("No update manifest");
                 String next = manifest.getString("version");
                 int nextCode = manifest.getInt("versionCode");
                 String sha = manifest.getString("sha256");
-                if (!next.matches("[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}") || !sha.matches("[a-f0-9]{64}")) {
-                    throw new IOException("Invalid manifest");
-                }
+                String details = manifest.optString("notes");
+                long length = manifest.getLong("size");
                 main.post(() -> {
                     if (cancelled) { phase = "cancelled"; return; }
                     if (nextCode <= BuildConfig.VERSION_CODE) { phase = "current"; return; }
                     version = next;
                     code = nextCode;
                     hash = sha;
-                    notes = manifest.optString("notes");
-                    total = size = manifest.optLong("size", 0);
+                    notes = details;
+                    total = size = length;
                     phase = "available";
                 });
             } catch (Exception error) {
@@ -134,19 +145,28 @@ public class ClientUpdate extends Plugin {
         });
     }
 
-    // Only the compiled HTTPS feed can provide bytes. No URL or local path
-    // comes from the WebView, a project widget or a connected server.
-    private byte[] download(String filename, OutputStream out, int limit, boolean apk) throws Exception {
-        HttpsURLConnection conn = (HttpsURLConnection) new URL(BuildConfig.UPDATES + filename).openConnection();
-        conn.setInstanceFollowRedirects(false);
-        conn.setConnectTimeout(10000);
-        conn.setReadTimeout(20000);
-        conn.setUseCaches(false);
-        conn.setRequestProperty("Accept-Encoding", "identity");
+    private JSONObject readManifest(String base) throws Exception {
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        download(ReleaseSources.url(base, null), data, 16384, false);
+        JSONObject manifest = new JSONObject(data.toString(StandardCharsets.UTF_8.name()));
+        String next = manifest.getString("version");
+        long bytes = manifest.getLong("size");
+        if (!next.matches("[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}") ||
+            !manifest.getString("sha256").matches("[a-f0-9]{64}") || bytes <= 0 || bytes > 128 * 1024 * 1024)
+            throw new IOException("Invalid manifest");
+        String[] parts = next.split("\\.");
+        int expected = Integer.parseInt(parts[0])*1000000 + Integer.parseInt(parts[1])*1000 + Integer.parseInt(parts[2]);
+        if (manifest.getInt("versionCode") != expected || expected < BuildConfig.VERSION_CODE)
+            throw new IOException("Stale manifest");
+        return manifest;
+    }
+
+    private byte[] download(String url, OutputStream out, int limit, boolean apk) throws Exception {
+        HttpsURLConnection conn = ReleaseSources.connect(url, apk);
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         try {
             if (conn.getResponseCode() != 200) throw new IOException("Unexpected response");
-            if (apk && size == 0) total = Math.max(0, conn.getContentLength());
+            if (apk && conn.getContentLength() >= 0 && conn.getContentLength() != total) throw new IOException("Unexpected size");
             try (InputStream in = conn.getInputStream()) {
                 byte[] buffer = new byte[16384];
                 int n;
@@ -176,15 +196,36 @@ public class ClientUpdate extends Plugin {
                 File[] stale = directory.listFiles((dir, name) -> name.startsWith("Pilothouse") && name.endsWith(".apk"));
                 if (stale != null) for (File file : stale) file.delete();
                 apk = File.createTempFile("Pilothouse-", ".apk", directory);
-                byte[] digest;
-                try (FileOutputStream stream = new FileOutputStream(apk)) {
-                    digest = download("pilothouse-" + version + ".apk", stream, 128 * 1024 * 1024, true);
+                boolean complete = false;
+                for (String base : sources) {
+                    if (cancelled) throw new IOException("Cancelled");
+                    byte[] digest;
+                    String expectedHash = hash;
+                    received = 0;
+                    total = size;
+                    try {
+                        // Independent builds of the same version have different hashes.
+                        if (!base.equals(sources[0])) {
+                            JSONObject other = readManifest(base);
+                            if (!version.equals(other.getString("version"))) continue;
+                            expectedHash = other.getString("sha256");
+                            total = other.getLong("size");
+                        }
+                        if (cancelled) throw new IOException("Cancelled");
+                        try (FileOutputStream stream = new FileOutputStream(apk)) {
+                            digest = download(ReleaseSources.url(base, version), stream, (int) total, true);
+                        }
+                    } catch (IOException | org.json.JSONException unavailable) {
+                        continue;
+                    }
+                    if (received != total) continue;
+                    if (!new java.math.BigInteger(expectedHash, 16).equals(new java.math.BigInteger(1, digest)))
+                        throw new IOException("Digest mismatch");
+                    complete = true;
+                    break;
                 }
+                if (!complete || cancelled) throw new IOException("No signed package");
                 main.post(() -> { if (!cancelled) phase = "verifying"; });
-                if (total > 0 && received != total) throw new IOException("Incomplete package");
-                if (!new java.math.BigInteger(hash, 16).equals(new java.math.BigInteger(1, digest))) {
-                    throw new IOException("Digest mismatch");
-                }
                 PackageInfo current = pm.getPackageInfo(BuildConfig.APPLICATION_ID, PackageManager.GET_SIGNATURES);
                 PackageInfo update = pm.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_SIGNATURES);
                 if (update == null || !current.packageName.equals(update.packageName) ||

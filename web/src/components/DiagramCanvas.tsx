@@ -119,6 +119,7 @@ export function DiagramCanvas({width,height,wall,alignWidth,onWidth,children}: P
       </div>
     </div>
     <div ref={ref} className="topo-scroll" tabIndex={0} role="group" aria-label={"架构画布，"+hint} title={hint}
+      data-fit={camera==="fit"} data-contained={view.scale*height<=frame.height && view.scale*width<=frame.width}
       style={{"--sheet-height":Math.ceil(height*home.scale)+2*padding+"px"} as CSSProperties}
       onPointerDown={start} onPointerMove={drag} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
       onDragStart={e=>e.preventDefault()}
@@ -140,7 +141,7 @@ export function DiagramCanvas({width,height,wall,alignWidth,onWidth,children}: P
         const dy=Math.max(0,outer.top-node.top+4)-Math.max(0,node.bottom-outer.bottom+4);
         if (dx||dy) move({x:0,y:0},{x:dx,y:dy});
       }}>
-      <div className="topo-graph" style={{width,height,transform:"translate("+view.x+"px,"+view.y+"px) scale("+view.scale+")"}}>
+      <div className="topo-graph" style={{width,height,transform:"translate3d("+view.x+"px,"+view.y+"px,0) scale("+view.scale+")"}}>
         {children}
       </div>
     </div>

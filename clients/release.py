@@ -8,6 +8,8 @@ import os
 import plistlib
 import re
 import shutil
+import subprocess
+import tempfile
 import tarfile
 import zipfile
 from datetime import datetime, timezone
@@ -25,8 +27,10 @@ if not re.fullmatch(r"\d{1,3}\.\d{1,3}\.\d{1,3}", version):
     raise ValueError("Invalid version")
 updates = config["updates"]
 date = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+secret = os.environ.pop("PH_CLIENT_SIGNING", "")
+credentials = json.loads(base64.b64decode(secret, validate=True)) if secret else None
 key_path = Path(os.getenv("PH_UPDATE_KEY", Path.home() / ".pilothouse-signing/mygo-update.key"))
-key = base64.b64decode(key_path.read_bytes().strip(), validate=True)
+key = base64.b64decode(credentials["update"] if credentials else key_path.read_bytes().strip(), validate=True)
 public = base64.b64decode(updates["publicKey"], validate=True)
 if len(key) != 64 or key[32:] != public:
     raise ValueError("Wrong updater signing key")
@@ -72,8 +76,9 @@ apk = f"pilothouse-{version}.apk"
 android = root / "android/app/build/outputs/apk/release"
 meta = json.loads((android / "output-metadata.json").read_text(encoding="utf-8"))
 package, = meta["elements"]
+expected_apk = "app-release-unsigned.apk" if credentials else "app-release.apk"
 if (meta["applicationId"] != config["identifier"] or package["versionName"] != version
-        or package["outputFile"] != "app-release.apk" or meta["variantName"] != "release"):
+        or package["outputFile"] != expected_apk or meta["variantName"] != "release"):
     raise ValueError("Rebuild the Android release")
 with (app / "Contents/Info.plist").open("rb") as info:
     if plistlib.load(info)["CFBundleShortVersionString"] != version:
@@ -85,7 +90,19 @@ for binary, target in [(exe, "windows-amd64"), (app / "Contents/MacOS/Pilothouse
     for marker in (updates["url"], updates["publicKey"], f"update-{target}.json", version):
         if marker.encode() not in data:
             raise ValueError(f"Missing update configuration for {target}")
-shutil.copyfile(android / package["outputFile"], out / apk)
+if credentials:
+    # The signing job only sees artifacts from this build. Never pass passwords as arguments.
+    tool = os.getenv("PH_APKSIGNER", "apksigner")
+    with tempfile.TemporaryDirectory() as tmp:
+        store = Path(tmp) / "android.p12"
+        store.write_bytes(base64.b64decode(credentials["keystore"], validate=True))
+        subprocess.run([tool, "sign", "--ks", str(store), "--ks-type", "PKCS12",
+                        "--ks-key-alias", "pilothouse", "--ks-pass", "env:PH_KEY_PASSWORD",
+                        "--v4-signing-enabled", "false", "--out", str(out / apk), str(android / expected_apk)],
+                       env={**os.environ, "PH_KEY_PASSWORD": credentials["password"]}, check=True)
+    subprocess.run([tool, "verify", str(out / apk)], check=True)
+else:
+    shutil.copyfile(android / expected_apk, out / apk)
 manifest("android", dict(versionCode=package["versionCode"], sha256=digest(out / apk).hex(),
                          size=(out / apk).stat().st_size, notes=os.getenv("PH_RELEASE_NOTES", "")))
 shutil.copyfile(win / installer, out / installer)

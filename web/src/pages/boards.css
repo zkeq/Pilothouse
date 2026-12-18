@@ -76,6 +76,11 @@
 .host-vitals>div:nth-child(2) i {background:var(--s2)}
 .host-vitals>div:nth-child(3) i {background:var(--ok)}
 .public-board :is(.topo-node,.host-frame){cursor:inherit}
+@media (max-width:780px) {
+  /* A long shared diagram scrolls with the page until the user zooms in. */
+  .public-board .topo-scroll[data-fit=false] { max-height:none }
+  .public-board .topo-scroll[data-contained=true] { touch-action:pan-y }
+}
 .service-line:only-child {grid-column:1/-1}
 @media(max-width:780px){
   .board-top>div {flex-wrap:wrap;padding-top:10px;gap:5px}

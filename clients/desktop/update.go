@@ -23,6 +23,7 @@ type updateManager struct {
 	sync.Mutex
 	state   UpdateState
 	release *mygo.Update
+	source  *releaseSource
 	cancel  context.CancelFunc
 }
 
@@ -68,7 +69,17 @@ func (m *updateManager) command(action string) UpdateState {
 
 func (m *updateManager) check(ctx context.Context, cancel context.CancelFunc) {
 	defer cancel()
+	source := newSource()
+	mygo.Updater.SetSource(source)
 	release, err := mygo.Updater.Check(ctx)
+	// A valid but stale repository may still be building the next release.
+	for release == nil && err == nil && len(source.bases) > 0 && ctx.Err() == nil {
+		next, checkErr := mygo.Updater.Check(ctx)
+		if checkErr != nil {
+			break
+		}
+		release = next
+	}
 	m.Lock()
 	defer m.Unlock()
 	switch {
@@ -82,13 +93,14 @@ func (m *updateManager) check(ctx context.Context, cancel context.CancelFunc) {
 		m.state.Phase = "current"
 	default:
 		m.release = release
+		m.source = source
 		m.state = UpdateState{Phase: "available", Version: release.Version, Notes: release.Notes}
 	}
 }
 
 func (m *updateManager) install(ctx context.Context, cancel context.CancelFunc, release *mygo.Update) {
 	defer cancel()
-	err := release.Install(ctx, func(n, total int64) {
+	progress := func(n, total int64) {
 		m.Lock()
 		defer m.Unlock()
 		if m.state.Phase == "downloading" {
@@ -97,7 +109,21 @@ func (m *updateManager) install(ctx context.Context, cancel context.CancelFunc, 
 				m.state.Phase = "verifying"
 			}
 		}
-	})
+	}
+	err := release.Install(ctx, progress)
+	// Restart from byte zero on another mirror only after a read failure.
+	// Signature, unpacking and installation failures are terminal.
+	for errors.Is(err, interrupted) && ctx.Err() == nil && len(m.source.bases) > 0 {
+		progress(0, 0)
+		// Keep the approved version, but use the next builder's own signature.
+		m.source.requiredVersion = release.Version
+		release, err = mygo.Updater.Check(ctx)
+		if err != nil || release == nil {
+			err = errors.New("no matching update on remaining sources")
+			break
+		}
+		err = release.Install(ctx, progress)
+	}
 	m.Lock()
 	defer m.Unlock()
 	switch {

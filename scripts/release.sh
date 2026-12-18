@@ -34,7 +34,7 @@ case "${1:-}" in
     cp "$installer" "$out/"
     ;;
   android)
-    # Publish only this runner's Gradle output. Production signing stays local.
+    # Sign this runner's Gradle output in a separate, secret-scoped step.
     build_android() (
       cd clients/android
       local mirrors=(default google) args=() mirror delay=10 log
@@ -59,7 +59,6 @@ case "${1:-}" in
     build_android
     apk=clients/android/app/build/outputs/apk/release/app-release-unsigned.apk
     test -s "$apk"
-    cp "$apk" "$out/pilothouse-$version-unsigned.apk"
     ;;
   package)
     # Ad hoc signing enables Apple Silicon execution without a CI signing identity.
@@ -71,15 +70,22 @@ case "${1:-}" in
     echo "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  $tools/sign.tar.gz" | sha256sum -c -
     tar -xzf "$tools/sign.tar.gz" -C "$tools"
     (cd clients/desktop/build/darwin-universal &&
-      "$(find "$tools" -type f -name rcodesign -print -quit)" sign Pilothouse.app &&
-      python3 -m zipfile -c "$out/pilothouse-$version-darwin-universal.zip" Pilothouse.app)
+      "$(find "$tools" -type f -name rcodesign -print -quit)" sign Pilothouse.app)
     cd "$out"
     test "$(find . -name 'pilothouse-linux-*' | wc -l)" -eq 15
     test -s "pilothouse-setup-$version-amd64.exe"
-    test -s "pilothouse-$version-unsigned.apk"
-    [[ $(find . -maxdepth 1 -name '*.apk' | wc -l) -eq 1 ]] || { echo 'Unexpected extra APK in release/' >&2; exit 1; }
-    sha256sum VERSION *.sh pilothouse-* > SHA256SUMS
+    ;;
+  sign)
+    : "${PH_CLIENT_SIGNING:?Configure PH_CLIENT_SIGNING in the release secrets}"
+    export PH_RELEASE_NOTES="${PH_RELEASE_NOTES:-$(git log -1 --format=%s)}"
+    /usr/bin/python3 clients/release.py
+    unset PH_CLIENT_SIGNING
+    cp clients/out/{update-android.json,update-windows-amd64.json,update-darwin-universal.json} "$out/"
+    cp clients/out/pilothouse-"$version"{.apk,-windows-amd64.tar.gz,-darwin-universal.tar.gz,-darwin-universal.zip} "$out/"
+    cd "$out"
+    test -s "pilothouse-$version.apk"
+    sha256sum VERSION *.sh pilothouse-* update-*.json > SHA256SUMS
     sha256sum -c SHA256SUMS
     ;;
-  *) echo "Usage: release.sh web|go|android|package" >&2; exit 2 ;;
+  *) echo "Usage: release.sh web|go|android|package|sign" >&2; exit 2 ;;
 esac

@@ -129,7 +129,7 @@ function Architecture({readOnly,resources, collectors, config,servers=[],samples
   const {canvas,height,nodeWidth,nodeHeight,positions,arrows,frames}=layout;
   if (!positions.size) return <span className="muted">架构中的资源已移除</span>;
   return <>
-    <DiagramCanvas key={projectId} wall={globalView} alignWidth={!globalView && !onServer && !layout.naturalWidth && (!readOnly || width>=600)} width={canvas} height={height} onWidth={setWidth}>
+    <DiagramCanvas key={projectId} wall={globalView} alignWidth={!globalView && !onServer && (!layout.naturalWidth || !!readOnly)} width={canvas} height={height} onWidth={setWidth}>
       {layout.headings?.map(h=><div className="wall-layer" key={h.name} style={{left:h.x,width:nodeWidth}}>{h.name}</div>)}
       {frames.map(f=>{
         if (f.provider && f.kind) return <div key={f.serverId} className="host-frame"

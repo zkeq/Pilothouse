@@ -72,8 +72,13 @@
   .chat-identity strong {font-size:14px;}
 }
 @media (max-width:760px) {
-  .main:has(.agent-page) {padding:0;}
-  .agent-page { height:calc(100dvh - 132px - var(--safe-t) - var(--safe-b)); }
+  /* The native app can zoom the document. Let the browser place both bars
+     before sizing the transcript, including when the keyboard resizes it. */
+  .shell:has(.agent-page) {position:fixed;inset:0;min-height:0;grid-template-rows:minmax(0,1fr) auto;}
+  .shell:has(.agent-page) .tabbar {position:static;}
+  .workspace-main:has(.agent-page) {display:flex;flex-direction:column;min-height:0;}
+  .main:has(.agent-page) {padding:0;flex:1;min-height:0;width:100%;}
+  .agent-page {height:100%;min-height:0;}
   .agent-page>.panel {border-radius:0;border-inline:0;box-shadow:none;}
 }
 
@@ -121,10 +126,11 @@
 
 /* Transcript rail, shared by thoughts and actual tool calls. */
 .conversation.chat-full {
-  position:fixed; inset:0; z-index:80; height:100dvh;
+  position:fixed; inset:0; z-index:80; height:auto;
   padding-block:var(--safe-t) var(--safe-b);
 }
 .shell:has(.chat-full) :is(.topbar,.rail,.tabbar) {display:none}
+.conversation.chat-full .history-pane {top:var(--safe-t);bottom:var(--safe-b)}
 
 
 /* Keep prose on one quiet surface. Steps share a baseline and connector. */

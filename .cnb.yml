@@ -18,13 +18,23 @@
           script: PH_ANDROID_REGION=cn bash scripts/release.sh android
         - name: Package and verify
           script: bash scripts/release.sh package
+        - name: Sign Android and desktop updates
+          imports: https://cnb.cool/onmicrosoft/Pilothouse-SK/-/blob/main/pilothouse.yml
+          script: |
+            set -eu
+            (
+              unset PH_CLIENT_SIGNING
+              apt-get -o Acquire::Retries=3 update
+              apt-get -o Acquire::Retries=3 install -y --no-install-recommends apksigner default-jre-headless python3-cryptography
+            )
+            bash scripts/release.sh sign
         - name: Create or update release
           type: git:release
           options:
             overlying: true
             latest: true
             title: "Pilothouse ${CNB_BRANCH}"
-            description: "Linux 服务端内置网页，下载前请核对 SHA256SUMS。标有 unsigned 的 APK 需要自行签名。"
+            description: "Linux 服务端内置网页，提供已签名的 Android APK 和桌面更新包。下载前请核对 SHA256SUMS。"
         - name: Attach binaries and checksums
           image: cnbcool/attachments:latest
           settings:

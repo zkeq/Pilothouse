@@ -94,7 +94,8 @@ GRADLE
   export -f curl sleep
   export scenario=limited
   bash "$work/scripts/release.sh" android
-  cmp "$work/clients/android/app/build/outputs/apk/release/app-release-unsigned.apk" "$work/release/pilothouse-1.2.3-unsigned.apk"
+  [[ $(cat "$work/clients/android/app/build/outputs/apk/release/app-release-unsigned.apk") == "compiled by tencent" ]]
+  [[ ! -e "$work/release/pilothouse-1.2.3-unsigned.apk" ]]
   [[ $(cat "$work/attempts") == $'aliyun\ntencent' && $(cat "$work/backoff") == 10 ]]
   export scenario=compile_error
   : > "$work/attempts"
