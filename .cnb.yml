@@ -1,3 +1,32 @@
+main:
+  push:
+    - name: Publish Pilothouse web to EdgeOne
+      docker:
+        image: node:22-bookworm
+        volumes:
+          - /root/.cache/pilothouse-downloads:copy-on-write
+      stages:
+        - name: Build static site and preserve published downloads
+          script: |
+            set -eu
+            (cd web && npm ci --no-audit --no-fund && npm run typecheck && VITE_CLIENT_DOWNLOAD_BASE=/clients npm run build)
+            PH_DOWNLOAD_CACHE=/root/.cache/pilothouse-downloads node scripts/retain-clients.mjs --include-servers
+            npm install --prefix .netlify-cache/eo-cli --no-audit --no-fund --ignore-scripts @edgeone/makers@1.0.2
+        - name: Deploy to pilothouse
+          imports: https://cnb.cool/onmicrosoft/Pilothouse-SK/-/blob/main/edgeone.yml
+          script: |
+            set -eu
+            : "${MAKERS_API_TOKEN:?Configure MAKERS_API_TOKEN in edgeone.yml}"
+            cli="$PWD"/.netlify-cache/eo-cli/node_modules/.bin/makers
+            cd web
+            "$cli" project get --project-id makers-x9juit9v1scy --json | node -e '
+              const p = JSON.parse(require("fs").readFileSync(0, "utf8"))
+              if (p.ProjectId !== "makers-x9juit9v1scy" || p.Name !== "pilothouse") process.exit(1)'
+            "$cli" deploy ./dist --name pilothouse --env production --skip-ai-gateway-sync --json | node -e '
+              const d = JSON.parse(require("fs").readFileSync(0, "utf8"))
+              if (d.status !== "success" || d.projectId !== "makers-x9juit9v1scy") process.exit(1)
+              console.log("Published", d.deploymentId)'
+
 "v*.*.*":
   tag_push:
     - name: Pilothouse release
