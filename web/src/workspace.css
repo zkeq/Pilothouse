@@ -386,7 +386,15 @@
 }
 [data-theme="dark"] .connect-hero { --hero-grid: 21px; }
 .connect-intro { width: min(100%,610px); min-width: 0; }
+.connect-brand { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 .connect-logo { display: flex; gap: 10px; align-items: center; font-size: 21px; font-weight: 600; letter-spacing: -.6px; }
+.connect-repos { display: flex; align-items: center; gap: 4px; }
+.connect-repos a {
+  display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; min-height: 38px;
+  border-radius: 9px; color: var(--text-2); text-decoration: none; font-size: 13px; font-weight: 500;
+}
+.connect-repos a svg:last-child { color: var(--muted); }
+.connect-repos a:is(:hover, :focus-visible) { color: var(--text); background: var(--panel); }
 .connect-hero h1 { margin: 30px 0 10px; font-size: clamp(26px,3.2vw,47px); line-height: 1.18; letter-spacing: -.035em; }
 .connect-hero p { font-size: 14px; margin: 0; color: var(--text-2); }
 .showcase { margin: 24px 0 21px; background: var(--face); border: 1px solid var(--line); box-shadow: var(--float); border-radius: 18px; overflow: hidden; }
@@ -430,6 +438,8 @@
   .connect-intro { max-width: 470px; }
   .connect-hero h1 { font-size: 23px; margin-top: 5px; }
   .connect-logo { position: absolute; top: calc(15px + var(--safe-t)); left: 19px; }
+  .connect-repos { margin: 0 auto 16px; }
+  .connect-repos a { min-height: 44px; padding: 0 14px; }
   .connect-hero { position: static; }
   .connect-theme { top: calc(15px + var(--safe-t)); }
   .connect-hero p { font-size: 13px; }

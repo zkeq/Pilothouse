@@ -3,7 +3,7 @@ import { ThemeSwitch } from "../components/ThemeSwitch";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Copy, Loader2, Plug, Trash2, PlayCircle, Terminal, ShieldCheck } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Copy, Github, GitBranch, Loader2, Plug, Trash2, PlayCircle, Terminal, ShieldCheck } from "lucide-react";
 import { ApiError, probe } from "../lib/api";
 import { addConnection, DEMO_CONNECTION, listConnections, normalizeUrl, parseConnectionCode, PUBLIC_SITE, removeConnection, setActive } from "../lib/conn";
 import { Field, Logo, toast } from "../components/ui";
@@ -112,7 +112,17 @@ export default function Connect() {
     <div className="connect-wrap"><div className="connect-theme"><ThemeSwitch /></div>
       <section className="connect-hero">
         <div className="connect-intro">
-          <div className="connect-logo"><Logo size={38} />Pilothouse</div>
+          <div className="connect-brand">
+            <div className="connect-logo"><Logo size={38} />Pilothouse</div>
+            <nav className="connect-repos" aria-label="项目源码">
+              <a href="https://github.com/zkeq/Pilothouse" target="_blank" rel="noopener noreferrer">
+                <Github size={16} aria-hidden="true" />GitHub<ArrowUpRight size={13} aria-hidden="true" />
+              </a>
+              <a href="https://cnb.cool/onmicrosoft/Pilothouse" target="_blank" rel="noopener noreferrer">
+                <GitBranch size={16} aria-hidden="true" />CNB<ArrowUpRight size={13} aria-hidden="true" />
+              </a>
+            </nav>
+          </div>
           <h1>项目运行，一目了然。</h1>
           <p>从流量变化到任务告警，滑动查看示例。连接后，直接告诉 Agent 你想看什么。</p>
           <MonitorShowcase />
