@@ -102,6 +102,25 @@ curl -fsSL https://server.dev-tool.cool/install.sh | sudo bash
 
 > [!IMPORTANT]
 > 默认 HTTP 仅适合可信内网或 VPN。公网部署请[启用 HTTPS](./docs/guide.md#安装服务端)。直达链接和连接码都能授予管理员权限，请勿分享。
+> 新安装使用 oh-my-pi 时默认自动执行命令，可修改本机及已连接服务器的配置。如需逐条确认，请在「设置 → Agent 引擎 → 命令审批」中切换。
+
+### 服务端命令
+
+```bash
+pilothouse --help                # 列出全部命令
+pilothouse help setup            # 查看安装选项
+pilothouse uninstall --help      # 查看卸载选项，不会执行卸载
+sudo pilothouse upgrade          # 升级服务端，保留数据
+```
+
+卸载时选择一种方式，按提示输入 `y` 确认。
+
+| 命令 | 效果 |
+| --- | --- |
+| `sudo pilothouse uninstall` | 停止并移除 systemd 服务和程序，保留配置、密钥与历史数据 |
+| `sudo pilothouse uninstall --purge` | 同时永久删除 Pilothouse 配置、密钥、监控历史、托管证书及 Agent 工作区 |
+
+默认数据目录为 `/var/lib/pilothouse`。普通用户安装请省略 `sudo`，先停止前台进程，默认数据位于 `~/.pilothouse`。自定义数据目录可用 `--data DIR` 指定。卸载不会删除共享的 oh-my-pi 或业务容器。
 
 ## 🛠️ 本地开发
 

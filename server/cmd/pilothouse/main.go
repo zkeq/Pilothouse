@@ -32,7 +32,9 @@ const usage = `Pilothouse — 自部署 AI 运维与项目监控服务端
   pilothouse token rotate        重新生成连接密钥
   pilothouse install-agent       安装 / 更新 oh-my-pi (omp)
   pilothouse upgrade             更新服务端并重启，保留配置与数据
+  pilothouse uninstall [flags]   卸载服务端，默认保留配置与数据
   pilothouse version
+  pilothouse help [命令]         查看帮助，也可用 pilothouse <命令> --help
 
 通用 flags:
   --data DIR          数据目录（默认 root: /var/lib/pilothouse，其他: ~/.pilothouse）
@@ -88,6 +90,10 @@ func (o opts) serveArgs() []string {
 
 func main() {
 	log.SetPrefix("pilothouse ")
+	if help, ok := commandHelp(os.Args[1:]); ok {
+		fmt.Print(help)
+		return
+	}
 	if len(os.Args) < 2 {
 		serve(parse(nil))
 		return
@@ -121,13 +127,13 @@ func main() {
 			target = os.Args[2]
 		}
 		check(app.Upgrade(target))
+	case "uninstall":
+		check(uninstall(os.Args[2:]))
 	case "install-agent":
 		o, _ := parse(os.Args[2:])
 		check(app.InstallOmp(context.Background(), o.mirror, os.Stdout))
 	case "version", "--version", "-v":
 		fmt.Println("pilothouse", version)
-	case "help", "--help", "-h":
-		fmt.Print(usage)
 	default:
 		if strings.HasPrefix(cmd, "-") {
 			o, _ := parse(os.Args[1:])

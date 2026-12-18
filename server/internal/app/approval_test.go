@@ -70,9 +70,25 @@ func TestIngestSecretStaysOutOfAgent(t *testing.T) {
 }
 
 func TestApprovalPolicy(t *testing.T) {
-	a, _ := testAgent(t)
-	if a.publicSettings()["approvalMode"] != "always-ask" {
-		t.Fatal("new installations must ask")
+	a, ls := testAgent(t)
+	if err := a.Store.Write(func(s *State) error {
+		s.Settings.Engine = "omp"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if a.publicSettings()["approvalMode"] != "yolo" {
+		t.Fatal("new oh-my-pi installations should auto-execute")
+	}
+	ls.engine = "omp"
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err := a.Agents.approve(ctx, ls, "ph_run_action", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	ls.engine = "builtin"
+	if engineApproval(engineDefaultApproval, "builtin") != "always-ask" {
+		t.Fatal("fallback engine inherited oh-my-pi permissions")
 	}
 	r := httptest.NewRequest("PATCH", "/api/settings", strings.NewReader(`{"approvalMode":"invalid"}`))
 	r.Header.Set("Authorization", "Bearer "+a.Store.Token())
@@ -93,6 +109,39 @@ func TestApprovalPolicy(t *testing.T) {
 		if needsApproval(approvalMode(tc.mode), tc.tool, nil) != tc.want {
 			t.Errorf("mode %q, %s", tc.mode, tc.tool)
 		}
+	}
+}
+
+func TestApprovalSurvivesReload(t *testing.T) {
+	for _, mode := range []string{engineDefaultApproval, "always-ask", "write", "yolo", "", "invalid"} {
+		t.Run(mode, func(t *testing.T) {
+			s, err := OpenStore(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Write(func(st *State) error {
+				st.Settings.ApprovalMode = mode
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Flush(); err != nil {
+				t.Fatal(err)
+			}
+			reloaded, err := OpenStore(s.Dir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := mode
+			if mode == "" || mode == "invalid" {
+				want = "always-ask"
+			}
+			reloaded.Read(func(st *State) {
+				if st.Settings.ApprovalMode != want {
+					t.Errorf("got %q, want %q", st.Settings.ApprovalMode, want)
+				}
+			})
+		})
 	}
 }
 

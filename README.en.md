@@ -102,6 +102,25 @@ curl -fsSL https://server.dev-tool.cool/install.sh | sudo bash
 
 > [!IMPORTANT]
 > Use the default HTTP setup only on a trusted network or VPN. For public deployments, [configure HTTPS](./docs/guide.md#安装服务端). Keep both the login link and connection code private. They grant administrator access.
+> On fresh installations, oh-my-pi runs commands automatically and can modify the host and connected servers. To review each command, change the approval mode under Settings → Agent engine → Command approval.
+
+### Server commands
+
+```bash
+pilothouse --help                # List all commands
+pilothouse help setup            # Show setup options
+pilothouse uninstall --help      # Show options without uninstalling
+sudo pilothouse upgrade          # Upgrade the server and keep data
+```
+
+Choose one uninstall command and enter `y` to confirm.
+
+| Command | Effect |
+| --- | --- |
+| `sudo pilothouse uninstall` | Stop and remove the systemd service and binaries. Keep settings, keys and history. |
+| `sudo pilothouse uninstall --purge` | Also permanently delete Pilothouse settings, keys, monitoring history, managed certificates and agent workspaces. |
+
+The default data directory is `/var/lib/pilothouse`. For a user installation, omit `sudo` and stop the foreground process first. User data defaults to `~/.pilothouse`. Use `--data DIR` for a custom location. Shared oh-my-pi installations and application containers are left intact.
 
 ## 🛠️ Local development
 

@@ -60,6 +60,8 @@ func OpenStore(dir string) (*Store, error) {
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, err
+	} else {
+		st.Settings.ApprovalMode = engineDefaultApproval
 	}
 	if st.Token == "" {
 		st.Token = NewSecret("ph_")
@@ -80,7 +82,9 @@ func OpenStore(dir string) (*Store, error) {
 }
 
 func applyDefaults(st *State) {
-	st.Settings.ApprovalMode = approvalMode(st.Settings.ApprovalMode)
+	if st.Settings.ApprovalMode != engineDefaultApproval {
+		st.Settings.ApprovalMode = approvalMode(st.Settings.ApprovalMode)
+	}
 	if st.Settings.Engine == "" {
 		st.Settings.Engine = "auto"
 	}

@@ -989,6 +989,9 @@ func publicServer(st *State, sv *Server) map[string]any {
 func (a *App) publicSettings() map[string]any {
 	var s Settings
 	a.Store.Read(func(st *State) { s = st.Settings })
+	if s.ApprovalMode == engineDefaultApproval {
+		s.ApprovalMode = engineApproval(s.ApprovalMode, a.Agents.resolveEngine())
+	}
 	display := s.usageDisplay()
 	return map[string]any{
 		"usageCurve": display.mode, "usageBucketMinutes": display.minutes,

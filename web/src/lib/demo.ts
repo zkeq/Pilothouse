@@ -575,6 +575,7 @@ async function continueDemo(sid: string, answer: any) {
 
 const demoKeys: import("./externalAgent").ExternalKey[] = [];
 let demoCurve = "interval";
+let demoApproval = "yolo";
 let demoBucketMinutes = 5;
 
 // Demo metrics are already increments, so group directly without differencing.
@@ -892,6 +893,7 @@ export async function demoRequest(method: string, path: string, body: any): Prom
     return { id };
   }
   if (p === "/api/settings") {
+    if (mutation && ["yolo", "write", "always-ask"].includes(body?.approvalMode)) demoApproval = body.approvalMode;
     if (mutation && body?.usageCurve) demoCurve=body.usageCurve;
     if (mutation && usageBucketOptions.includes(body?.usageBucketMinutes)) demoBucketMinutes=body.usageBucketMinutes;
     if (mutation && body?.modelProtocol) {
@@ -899,7 +901,7 @@ export async function demoRequest(method: string, path: string, body: any): Prom
       const hasApiKey = !!body.modelApiKey || (demoModel.hasApiKey && demoModel.modelBaseUrl === modelBaseUrl);
       demoModel = { modelProtocol, modelBaseUrl, model, models, thinkingLevel, hasApiKey };
     }
-    return { engine: "auto", usageCurve:demoCurve, usageBucketMinutes:demoBucketMinutes, ...demoModel, ompPath: "/root/.bun/bin/omp", defaultInterval: 300, instanceName: "pilothouse-hk", publicUrl: "https://43-154-x-x.sslip.io", approvalMode: "always-ask", updateAPI:1, version: "demo", detectedUrl: "https://43-154-x-x.sslip.io" };
+    return { engine: "auto", usageCurve:demoCurve, usageBucketMinutes:demoBucketMinutes, ...demoModel, ompPath: "/root/.bun/bin/omp", defaultInterval: 300, instanceName: "pilothouse-hk", publicUrl: "https://43-154-x-x.sslip.io", approvalMode: demoApproval, updateAPI:1, version: "demo", detectedUrl: "https://43-154-x-x.sslip.io" };
   }
   if (p === "/api/settings/models/discover") {
     const byProtocol: Record<string, string[]> = {

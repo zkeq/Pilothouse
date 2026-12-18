@@ -262,7 +262,7 @@ function EngineSection() {
             <option value="builtin">内置引擎</option>
           </select>
         </Field>
-        <Field label="命令审批" hint="默认在会话中确认命令和写入操作。内置引擎的任意 Shell 命令均按可写操作处理。">
+        <Field label="命令审批" hint={s.approvalMode === "yolo" ? "自动执行已开启。Agent 可直接在本机和已连接的服务器上执行命令、修改配置。" : "内置引擎的任意 Shell 命令均按可写操作处理。"}>
           <select className="select" value={s.approvalMode} onChange={(e) => {
               const approvalMode = e.target.value;
               if (approvalMode !== "yolo" || confirm("允许 Agent 在本机和已连接的服务器上自动执行命令及修改配置？")) upd({ approvalMode });

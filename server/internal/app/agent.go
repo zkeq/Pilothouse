@@ -776,7 +776,7 @@ func (m *AgentManager) ensureOmp(ls *liveSession, settings Settings) error {
 	}
 	args := []string{"--mode", "rpc", "--model", "pilothouse/" + settings.Model,
 		"--session-dir", sessDir, "--session-id", ompID, "--append-system-prompt", promptFile,
-		"--approval-mode", approvalMode(approval)}
+		"--approval-mode", engineApproval(approval, "omp")}
 	if reasoningModel.MatchString(settings.Model) && settings.ThinkingLevel != "" && settings.ThinkingLevel != "off" {
 		args = append(args, "--thinking", settings.ThinkingLevel)
 	}

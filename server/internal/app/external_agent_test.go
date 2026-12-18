@@ -142,7 +142,7 @@ func TestExternalAgentsCanMaintainBoards(t *testing.T) {
 		t.Fatal("leaked ingest key in overview")
 	}
 	a.Store.Read(func(s *State) {
-		if len(s.Resources) != 1 || len(s.Sessions) != 1 || s.Settings.ApprovalMode != "always-ask" {
+		if len(s.Resources) != 1 || len(s.Sessions) != 1 || s.Settings.ApprovalMode != engineDefaultApproval {
 			t.Fatal("unexpected side effect")
 		}
 	})

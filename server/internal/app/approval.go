@@ -7,7 +7,9 @@ import (
 	"strings"
 )
 
-const defaultApproval = "always-ask"
+// Only fresh installations inherit the engine policy. Explicit choices are
+// shared across engines, and missing or corrupt legacy values stay strict.
+const engineDefaultApproval = "engine-default"
 
 func validApproval(mode string) bool {
 	return mode == "always-ask" || mode == "write" || mode == "yolo"
@@ -17,7 +19,14 @@ func approvalMode(mode string) string {
 	if validApproval(mode) {
 		return mode
 	}
-	return defaultApproval
+	return "always-ask"
+}
+
+func engineApproval(mode, engine string) string {
+	if mode == engineDefaultApproval && engine == "omp" {
+		return "yolo"
+	}
+	return approvalMode(mode)
 }
 
 // Only server-defined, read-only queries can skip review by default. Never
@@ -66,7 +75,12 @@ func (m *AgentManager) approve(ctx context.Context, ls *liveSession, name string
 		return nil
 	}
 	var mode string
-	m.app.Store.Read(func(st *State) { mode = approvalMode(st.Settings.ApprovalMode) })
+	m.app.Store.Read(func(st *State) { mode = st.Settings.ApprovalMode })
+	if mode == engineDefaultApproval && ls != nil {
+		ls.mu.Lock()
+		mode = engineApproval(mode, ls.engine)
+		ls.mu.Unlock()
+	}
 	if !needsApproval(mode, name, args) {
 		return nil
 	}
