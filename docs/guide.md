@@ -153,10 +153,10 @@ curl -X POST "${PILOTHOUSE_URL}/api/ingest/${PROJECT_ID}/tasks" \
 
 [GitHub Actions](../.github/workflows/release.yml) 和 [CNB 云原生构建](../.cnb.yml) 在各自仓库收到 `v主版本.次版本.修订号` 标签时运行[同一套构建脚本](../scripts/release.sh)。GitHub 还支持发布正式 Release 或手动选择标签运行。普通分支推送不会发版。
 
-1. 修改 `clients/desktop/mygo.json` 的版本号，按[客户端发布指南](../clients/README.md)在本机完成签名和官网更新。确认新版本已能下载。
+1. 修改 `clients/desktop/mygo.json` 的版本号，在本机验证对应提交。官网可独立发布，不影响 CI 构建。
 2. 在经过验证的提交上创建对应版本标签。将同一标签分别推送到 `github` 和 `cnb` 两个远端。不要移动已发布的标签。
 3. 两边独立构建网页、15 个 Linux 二进制、Windows x64 安装包、macOS 通用应用和 Android APK，并将安装脚本、版本号和校验清单一起发布。服务端版本使用标签版本加提交日期（UTC），如 `0.1.3-202612180000`。
-4. CI 不持有签名私钥。流水线编译 Android 后，优先附上官网中同版本、同应用、生产证书匹配的签名 APK。若尚未上传，附件名会带 `-unsigned`，须先签名再安装。桌面更新清单仍由本地密钥签名。
+4. 每条流水线只发布本次 Gradle 编译的 `-unsigned.apk`，安装前须签名。正式签名密钥只保存在本机。按[客户端发布指南](../clients/README.md)在本机独立签名、生成更新清单并发布到官网。用户可[直接安装正式版](https://server.dev-tool.cool/clients/pilothouse-android.apk)。
 
 仓库私有时，匿名安装依赖官网镜像。构建流水线不会自动修改官网或仓库可见性。请将对应版本的 `VERSION`、`SHA256SUMS` 和全部 Linux 文件同步发布到官网 `/releases/`，并保留 `/clients/`。
 

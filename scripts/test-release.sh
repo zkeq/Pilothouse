@@ -57,3 +57,34 @@ for scenario in CN:cnb.cool US:github.com XX:cnb.cool CN:private US:missing US:c
   esac
 done
 echo "Release sources, fallback, checksums and CPU aliases verified"
+
+# Exercise the actual Android stage in isolation. A runner must never substitute
+# an existing release for the APK it compiled, even on a Gradle failure.
+mkdir -p "$work/scripts" "$work/clients/android"
+cp scripts/release.sh "$work/scripts/"
+cat > "$work/clients/android/gradlew" <<'GRADLE'
+set -eu
+echo "$PH_MAVEN_MIRROR" >> "$work/attempts"
+case "$scenario" in
+  compile_error) echo 'Compilation failed'; exit 1 ;;
+  limited) if [[ $PH_MAVEN_MIRROR == aliyun ]]; then echo 'HTTP status code 429'; exit 1; fi ;;
+esac
+dir=app/build/outputs/apk/release
+mkdir -p "$dir"
+echo "compiled by $PH_MAVEN_MIRROR" > "$dir/app-release-unsigned.apk"
+GRADLE
+(
+  export PH_ANDROID_REGION=cn RELEASE_TAG=v1.2.3
+  curl() { touch "$work/unexpected-download"; return 1; }
+  sleep() { echo "$1" >> "$work/backoff"; }
+  export -f curl sleep
+  export scenario=limited
+  bash "$work/scripts/release.sh" android
+  cmp "$work/clients/android/app/build/outputs/apk/release/app-release-unsigned.apk" "$work/release/pilothouse-1.2.3-unsigned.apk"
+  [[ $(cat "$work/attempts") == $'aliyun\ntencent' && $(cat "$work/backoff") == 10 ]]
+  export scenario=compile_error
+  : > "$work/attempts"
+  if bash "$work/scripts/release.sh" android; then exit 1; fi
+  [[ $(cat "$work/attempts") == aliyun && ! -e "$work/unexpected-download" ]]
+)
+echo "Android build output and network-only retries verified"
