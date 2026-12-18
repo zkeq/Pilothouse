@@ -419,6 +419,20 @@
 .sample-control button { background: none; border: none; font-size: 12px; height: 38px; padding: 0 8px; color: var(--muted); cursor: pointer; }
 .sample-control button[aria-pressed=true], .sample-control button:hover { color: var(--text); font-weight: 600; }
 .sample-control button[aria-pressed=true]::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--s2); }
+.client-downloads { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 9px; margin: 0 0 22px; }
+.client-downloads h2 { grid-column: 1 / -1; font-size: 14px; margin: 0; }
+.client-downloads a {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 11px; background: var(--face);
+  color: var(--text); font-size: 14px; font-weight: 600; text-decoration: none;
+}
+.client-downloads a:is(:hover,:focus-visible) { border-color: var(--muted); background: var(--panel); }
+.client-downloads small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; font-weight: 400; }
+.client-downloads svg { color: var(--text-2); flex-shrink: 0; }
+@media (max-width: 450px), (min-width: 901px) and (max-width: 1030px) {
+  .client-downloads { gap: 6px; }
+  .client-downloads a { flex-direction: column-reverse; text-align: center; font-size: 13px; padding-inline: 3px; }
+}
 .setup-guide h2 { font-size: 14px; margin: 0 0 10px; }
 .setup-guide p, .setup-guide details { margin-top: 9px; font-size: 12.5px; line-height: 1.7; }
 .setup-guide details { color: var(--muted); overflow-wrap: anywhere; }

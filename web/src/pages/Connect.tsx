@@ -3,7 +3,7 @@ import { ThemeSwitch } from "../components/ThemeSwitch";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, ArrowUpRight, Copy, Github, GitBranch, Loader2, Plug, Trash2, PlayCircle, Terminal, ShieldCheck } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Copy, Download, Github, GitBranch, Loader2, Plug, Trash2, PlayCircle, Terminal, ShieldCheck } from "lucide-react";
 import { ApiError, probe } from "../lib/api";
 import { addConnection, DEMO_CONNECTION, listConnections, normalizeUrl, parseConnectionCode, PUBLIC_SITE, removeConnection, setActive } from "../lib/conn";
 import { Field, Logo, toast } from "../components/ui";
@@ -126,6 +126,18 @@ export default function Connect() {
           <h1>项目运行，一目了然。</h1>
           <p>从流量变化到任务告警，滑动查看示例。连接后，直接告诉 Agent 你想看什么。</p>
           <MonitorShowcase />
+          <nav className="client-downloads" aria-label="下载客户端">
+            <h2>下载客户端</h2>
+            <a href={PUBLIC_SITE + "/clients/pilothouse-windows-x64.exe"} download>
+              <span>Windows<small>x64 · EXE</small></span><Download size={16} aria-hidden="true" />
+            </a>
+            <a href={PUBLIC_SITE + "/clients/pilothouse-macos-universal.zip"} download>
+              <span>macOS<small>通用版 · ZIP</small></span><Download size={16} aria-hidden="true" />
+            </a>
+            <a href={PUBLIC_SITE + "/clients/pilothouse-android.apk"} download>
+              <span>Android<small>安卓 · APK</small></span><Download size={16} aria-hidden="true" />
+            </a>
+          </nav>
           <div className="setup-guide">
             <h2><Terminal size={16} />在 Linux 服务器安装</h2>
             <CopyLine cmd={"curl -fsSL " + PUBLIC_SITE + "/install.sh | sudo bash -s -- --mirror"} />

@@ -22,10 +22,16 @@ case "${1:-}" in
     cp web/dist/{install.sh,install-agent.sh,upgrade.sh} "$out/"
     ;;
   go)
+    # MyGo skips the installer on Linux if makensis is absent.
+    command -v makensis >/dev/null || { echo 'Install NSIS (makensis) in the Go build image' >&2; exit 1; }
+    makensis -VERSION
+    echo
     (cd server && go test ./...)
     bash scripts/build-server.sh "$out" "$(cat "$out/VERSION")"
     (cd clients/desktop && go tool mygo build -platform windows/amd64,darwin/universal)
-    cp "clients/desktop/build/windows-amd64/pilothouse-setup-$version-amd64.exe" "$out/"
+    installer="clients/desktop/build/windows-amd64/pilothouse-setup-$version-amd64.exe"
+    test -s "$installer" || { echo "MyGo did not generate $installer" >&2; exit 1; }
+    cp "$installer" "$out/"
     ;;
   android)
     # CI never receives the production keystore. Also build an unsigned APK

@@ -26,6 +26,12 @@
   <a href="./server/internal/app/external-guide.md">Agent guide (中文)</a>
 </p>
 
+<p align="center">
+  <strong>📥 Direct downloads</strong>　<a href="https://server.dev-tool.cool/clients/pilothouse-windows-x64.exe">Windows x64 · EXE</a>　·　
+  <a href="https://server.dev-tool.cool/clients/pilothouse-macos-universal.zip">macOS Universal · ZIP</a>　·　
+  <a href="https://server.dev-tool.cool/clients/pilothouse-android.apk">Android · APK</a>
+</p>
+
 ## 🧭 One project, one map
 
 Start with system health and drill down to a single container. To add a service, tell the agent what you want to monitor.

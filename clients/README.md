@@ -2,6 +2,8 @@
 
 [下载 Android、Windows 和 macOS 客户端](https://server.dev-tool.cool/clients/)。客户端内置本地网页资源，首次打开时用已有连接码或地址与密钥登录。建议通过 HTTPS 连接。登录凭据不会打包进客户端。
 
+直接下载 [Windows x64](https://server.dev-tool.cool/clients/pilothouse-windows-x64.exe)、[macOS 通用版](https://server.dev-tool.cool/clients/pilothouse-macos-universal.zip) 或 [Android APK](https://server.dev-tool.cool/clients/pilothouse-android.apk)。`release.py` 会在生成每个版本时更新这三个固定地址，同时保留带版本号的文件供校验和回退。
+
 「总控台 → 系统健康总览」展示各项目的资源依赖、服务器用量和流量趋势。总览可见时每 15 秒刷新服务器和容器读数，离开页面后停止。若不支持实时采样，显示最近采集的数值和时间。
 
 「设置 → 界面缩放」将比例保存在当前设备。Android 支持 80% 至 120%，桌面端支持 80% 至 150%。「设置 → 客户端更新」可手动检查版本。客户端也会在启动后和日常使用中自动检查。Android 下载后会核对 SHA-256、包名、版本和签名，安装时需要系统确认。桌面端由 MyGo 校验 Ed25519 签名并执行更新。
@@ -12,7 +14,7 @@
 
 1. 安装 Node.js 22 或更新版本。分别在 `web/` 和 `clients/` 运行 `npm ci`。
 2. Android 需要 JDK 21、Android SDK 36 和 Gradle 8.14.3（可用自带 wrapper）。设置 `JAVA_HOME`、`ANDROID_HOME`，如使用本机 Gradle，请设置 `GRADLE_HOME` 并将 bin 加入 PATH。设置 `PH_KEYSTORE` 为发布密钥库的绝对路径，别名为 pilothouse，库和密钥使用同一密码，由 `PH_KEY_PASSWORD` 提供。在 `clients/` 运行 `npm run android`。用 Android SDK 的 `apksigner verify --verbose --print-certs` 验证 `android/app/build/outputs/apk/release/app-release.apk` 并与上一版核对证书。
-3. 桌面端需要 Go 1.27.3 工具链。在 `clients/` 运行 `npm run desktop`，生成 Windows x64 安装包和 macOS 通用应用。发布前签署 macOS 应用。Windows 交叉构建可用 `rcodesign sign desktop/build/darwin-universal/Pilothouse.app` 临时签名。正式分发建议使用 Apple Developer ID 和公证，以及 Windows 代码签名证书。桌面更新包有独立的签名，与操作系统代码签名分开。
+3. 桌面端需要 Go 1.27.3 工具链。在 Linux 上交叉构建 Windows 安装器时，先安装 NSIS 并确认 `makensis -VERSION` 能输出版本。在 `clients/` 运行 `npm run desktop`，生成 Windows x64 安装包和 macOS 通用应用。发布前签署 macOS 应用。Windows 交叉构建可用 `rcodesign sign desktop/build/darwin-universal/Pilothouse.app` 临时签名。正式分发建议使用 Apple Developer ID 和公证，以及 Windows 代码签名证书。桌面更新包有独立的签名，与操作系统代码签名分开。
 4. 用 Python 3.11 及以上并安装 cryptography。设置 `PH_UPDATE_KEY` 指向 MyGo 私钥文件，默认位置为用户目录的 `.pilothouse-signing/mygo-update.key`。可用 `PH_RELEASE_NOTES` 指定更新说明。运行 `python release.py`，将已签名的客户端、下载页、更新包、清单和校验值写入 `out/`。不要将密钥、密码或产物提交到仓库。
 
 本机的 Android 发布库保存在用户目录的 `.pilothouse-signing/android.p12`，`android.dpapi` 的解密依赖原 Windows 账户。换机前另行安全备份密钥库、密码和桌面更新私钥。不要重新生成密钥覆盖现有身份。

@@ -19,8 +19,20 @@ $site = Invoke-SiteAPI "sites/$siteId"
 $feed = (Get-Content "$PSScriptRoot/desktop/mygo.json" -Raw | ConvertFrom-Json).updates.url
 if ($site.ssl_url+'/clients' -ne $feed) {throw 'Wrong Netlify site'}
 $live=$site.published_deploy.id
-$existing=Invoke-SiteAPI "deploys/$live/files?per_page=1000"
-if ($existing.Count -ge 1000 -or $existing.Count -lt 1) {throw 'Check pagination before publishing'}
+function Get-DeployFiles([string]$Id) {
+    $seen=@{}
+    for($page=1; ;$page++){
+        $batch=Invoke-SiteAPI "deploys/$Id/files?per_page=100&page=$page"
+        foreach($item in $batch){
+            if(!$item.path -or $seen[$item.path]){throw 'Invalid deployment pagination'}
+            $seen[$item.path]=$true
+            $item
+        }
+        if($batch.Count -lt 100){break}
+    }
+    if(!$seen.Count){throw 'Empty deployment'}
+}
+$existing=@(Get-DeployFiles $live)
 $files=@{}
 foreach ($f in $existing) { $files[$f.path]=$f.sha }
 if(!$files['/index.html'] -or !$files['/netlify.toml']){throw 'Missing SPA or config'}
@@ -30,7 +42,8 @@ foreach($name in $Names){
     $file=Get-Item -LiteralPath "$PSScriptRoot/out/$name"
     $sha=(Get-FileHash $file.FullName -Algorithm SHA1).Hash.ToLowerInvariant()
     $path="/clients/$name"
-    if($files[$path] -and $files[$path] -ne $sha -and $name -like 'pilothouse-*'){throw "Bump version before replacing $path"}
+    $alias=$name -cin @('pilothouse-windows-x64.exe','pilothouse-macos-universal.zip','pilothouse-android.apk')
+    if($files[$path] -and $files[$path] -ne $sha -and $name -like 'pilothouse-*' -and !$alias){throw "Bump version before replacing $path"}
     $files[$path]=$sha
     $upload[$sha]=@{source=$file.FullName;path=$path}
 }
@@ -55,7 +68,7 @@ if (!$Promote) {
     $state=Invoke-SiteAPI "deploys/$id"
 }
 if($state.state -ne 'ready' -or $state.site_id -ne $siteId){throw "Draft not ready: $id"}
-$check=Invoke-SiteAPI "deploys/$id/files?per_page=1000"
+$check=@(Get-DeployFiles $id)
 if($check.Count -ne $files.Count){throw "File count changed in $id"}
 foreach($f in $check){ if($files[$f.path] -ne $f.sha){throw "File mismatch: $($f.path)"} }
 Write-Output "Verified $($files.Count) files. Previous deploy $live. Draft $id $($state.deploy_ssl_url)"

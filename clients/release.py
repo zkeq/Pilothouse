@@ -105,6 +105,12 @@ with zipfile.ZipFile(out / mac_zip, "w") as z:
         z.writestr(entry, file.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
 bundle("darwin-universal", mac_files)
 
+# Keep direct links stable without exposing a partially uploaded new version.
+for filename, alias in [(installer, "pilothouse-windows-x64.exe"),
+                        (mac_zip, "pilothouse-macos-universal.zip"),
+                        (apk, "pilothouse-android.apk")]:
+    shutil.copyfile(out / filename, out / alias)
+
 html = (root / "downloads.html").read_text(encoding="utf-8")
 for field, value in {"version": version, "android": apk, "windows": installer, "mac": mac_zip}.items():
     html = html.replace("{{" + field + "}}", value)

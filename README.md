@@ -26,6 +26,12 @@
   <a href="./server/internal/app/external-guide.md">Agent 手册</a>
 </p>
 
+<p align="center">
+  <strong>📥 直接下载</strong>　<a href="https://server.dev-tool.cool/clients/pilothouse-windows-x64.exe">Windows x64 · EXE</a>　·　
+  <a href="https://server.dev-tool.cool/clients/pilothouse-macos-universal.zip">macOS 通用版 · ZIP</a>　·　
+  <a href="https://server.dev-tool.cool/clients/pilothouse-android.apk">Android · APK</a>
+</p>
+
 ## 🧭 一个项目，一张图
 
 从系统健康总览到单个容器，都能按项目查看。接入新服务时，直接告诉 Agent 你想监控什么。
