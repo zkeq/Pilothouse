@@ -3,15 +3,36 @@ main:
     - name: Publish Pilothouse web to EdgeOne
       docker:
         image: node:22-bookworm
-        volumes:
-          - /root/.cache/pilothouse-downloads:copy-on-write
       stages:
-        - name: Build static site and preserve published downloads
+        - name: Read published download manifests
+          script: bash scripts/cache-downloads.sh manifests
+        - name: Cache verified downloads across runners
+          type: docker:cache
+          options:
+            dockerfile: scripts/downloads.Dockerfile
+            by:
+              - scripts/cache-downloads.sh
+              - download-index/clients/SHA256SUMS
+              - download-index/releases/SHA256SUMS
+              - download-index/releases/VERSION
+            sync: true
+          exports:
+            name: PH_DOWNLOAD_IMAGE
+        - name: Build static site
           script: |
             set -eu
             (cd web && npm ci --no-audit --no-fund && npm run typecheck && VITE_CLIENT_DOWNLOAD_BASE=/clients npm run build)
-            PH_DOWNLOAD_CACHE=/root/.cache/pilothouse-downloads node scripts/retain-clients.mjs --include-servers
             npm install --prefix .netlify-cache/eo-cli --no-audit --no-fund --ignore-scripts @edgeone/makers@1.0.2
+        - name: Restore and verify cached downloads
+          image: $PH_DOWNLOAD_IMAGE
+          script: |
+            set -eu
+            cp -a /opt/pilothouse-downloads/. web/dist/
+            bash scripts/cache-downloads.sh verify web/dist
+            bash scripts/cache-downloads.sh manifests
+            for f in clients/SHA256SUMS releases/SHA256SUMS releases/VERSION; do
+              cmp "download-index/$f" "web/dist/$f"
+            done
         - name: Deploy to pilothouse
           imports: https://cnb.cool/onmicrosoft/Pilothouse-SK/-/blob/main/edgeone.yml
           script: |
