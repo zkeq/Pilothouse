@@ -1,8 +1,8 @@
 import { ProjectSkeleton } from "../components/Skeletons";
 import { ProjectTraffic } from "../components/Architecture";
 import { projectGraph } from "../lib/architecture";
-import { useState, type CSSProperties } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { lazy, Suspense, useState, type CSSProperties } from "react";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Clock3, ChevronDown, ArrowLeft, Bot, Play, Trash2, RefreshCw, ShieldCheck, ShieldAlert, Pencil, Check, Activity, Network, ChevronRight, LayoutGrid, Loader2, FileText, MoreHorizontal } from "lucide-react";
 import { boardRange, boardRanges } from "../lib/boardRange";
 import { useProject, useInvalidate } from "../lib/queries";
@@ -20,7 +20,9 @@ import { AgentChat } from "../components/AgentChat";
 import { Markdown } from "../components/Markdown";
 import { LiveIndicator } from "../components/LiveIndicator";
 
-type Tab = "board" | "resources" | "collectors" | "tasks" | "alerts" | "memory" | "agent";
+const Delivery = lazy(() => import("./Delivery"));
+
+type Tab = "board" | "resources" | "collectors" | "tasks" | "alerts" | "delivery" | "memory" | "agent";
 
 const SIZES: Widget["size"][] = ["sm", "md", "lg", "xl"];
 
@@ -303,6 +305,7 @@ function Alerts({ d }: { d: ProjectDetail }) {
                   {a.message}
                 </div>
               </div>
+              <Link className="btn sm" to={`/projects/${d.summary.project.id}/agent`} state={{draft:`请只读排查告警 ${a.id}（${a.title}），核实关联仓库和故障时的版本，生成一份可交给 Codex 的工单。不要修改或重启生产服务。`}}>让 Agent 排查</Link>
               <StatusPill status={a.status === "resolved" ? "ok" : a.status === "acked" ? "warn" : "down"}>{statusLabel[a.status]}</StatusPill>
               <span className="muted mono" style={{ fontSize: 11 }}>
                 {relTime(a.createdAt)}
@@ -521,6 +524,7 @@ function Memory({ d, onAgent }: { d: ProjectDetail; onAgent: () => void }) {
 export default function ProjectPage() {
   const { id, tab: tabParam } = useParams();
   const nav = useNavigate();
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   const range = boardRange(params.get("range"));
   const { data: d, isLoading, isPlaceholderData, error } = useProject(id);
@@ -611,6 +615,7 @@ export default function ProjectPage() {
             { id: "collectors", label: "采集器", count: d.collectors.length },
             { id: "tasks", label: "业务任务", count: t24.total },
             { id: "alerts", label: "告警", count: openAlerts },
+            { id: "delivery", label: "仓库与工单" },
             { id: "memory", label: "记忆与规则" },
             { id: "agent", label: "Agent" },
           ]}
@@ -650,10 +655,11 @@ export default function ProjectPage() {
         ))}
       {tab === "tasks" && <TaskBoard key={p.id} d={d} />}
       {tab === "alerts" && <Alerts d={d} />}
+      {tab === "delivery" && <Suspense fallback={<Loader2 className="spin"/>}><Delivery key={p.id} d={d}/></Suspense>}
       {tab === "memory" && <Memory d={d} onAgent={() => setTab("agent")} />}
       {tab === "agent" && (
         <div className="panel agent-embed">
-          <AgentChat key={p.id} projectId={p.id} projectName={p.name} compactHead />
+          <AgentChat initialDraft={location.state?.draft} key={p.id} projectId={p.id} projectName={p.name} compactHead />
         </div>
       )}
 

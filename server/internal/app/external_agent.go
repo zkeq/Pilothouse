@@ -22,7 +22,7 @@ func externalTools(scope string) []ToolDef {
 				t.Description = "删除指定的面板组件。"
 				t.Parameters = obj(map[string]any{"entity": pEnum("类型", "widget"), "id": pStr("组件 ID")}, "entity", "id")
 			}
-		case "ph_server_discover", "ph_monitor_resource", "ph_upsert_collector", "ph_run_collector", "ph_push_metrics", "ph_upsert_alert_rule", "ph_memory", "ph_upsert_action", "ph_run_action", "ph_notify", "ph_server_exec", "ph_get_channel", "ph_upsert_channel", "ph_test_channel":
+		case "ph_delivery", "ph_boards", "ph_server_discover", "ph_monitor_resource", "ph_upsert_collector", "ph_run_collector", "ph_push_metrics", "ph_upsert_alert_rule", "ph_memory", "ph_upsert_action", "ph_run_action", "ph_notify", "ph_server_exec", "ph_get_channel", "ph_upsert_channel", "ph_test_channel":
 			if scope != "ops" {
 				continue
 			}

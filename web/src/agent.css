@@ -118,3 +118,85 @@
 .history-entry>button:first-child { width:100%; padding-right:36px; }
 .history-entry>button.history-edit { position:absolute; top:50%; transform:translateY(-50%); right:3px; width:32px; height:34px; display:grid; grid-template-columns:1fr; place-items:center; padding:0; }
 .history-entry>button.history-edit:hover svg { color:var(--text); }
+
+/* Transcript rail, shared by thoughts and actual tool calls. */
+.conversation.chat-full {
+  position:fixed; inset:0; z-index:80; height:100dvh;
+  padding-block:var(--safe-t) var(--safe-b);
+}
+.shell:has(.chat-full) :is(.topbar,.rail,.tabbar) {display:none}
+
+
+/* Keep prose on one quiet surface. Steps share a baseline and connector. */
+.conversation .chat {--paper:color-mix(in srgb,var(--panel) 84%,var(--bg));background:var(--paper)}
+.conversation .chat-scroll,.conversation .composer {background:var(--bg) radial-gradient(var(--dot) .8px,transparent 1px) 0 0/18px 18px;padding-inline:max(24px,(100% - 760px)/2)}
+.conversation .chat-scroll {padding-block:28px 14px}
+.chat .chat-transcript {gap:16px}
+.chat .user-turn:not(:first-child) {margin-top:14px}
+.chat .msg-user {border:0;border-radius:19px 19px 5px 19px;line-height:1.65;padding:10px 17px;background:color-mix(in srgb,var(--text) 6%,var(--paper))}
+.chat-transcript>.msg-assistant {line-height:1.8;font-size:15.5px}
+.chat .chat-transcript>.msg-assistant p:not(:last-child) {margin-bottom:.65em}
+.chat .composer-box {border-radius:21px;box-shadow:0 2px 7px rgb(0 0 0/.035);padding:11px 13px 10px 18px;transition:border-color .16s}
+.chat .composer-box:focus-within {border-color:color-mix(in srgb,var(--text) 25%,var(--line));box-shadow:none}
+.chat .composer textarea {font-size:15px}
+.chat .engine-link {gap:6px;color:var(--muted);font-size:12px;overflow:hidden;white-space:nowrap}
+.chat .engine-link:hover {color:var(--text)}
+.chat .trace-thought,.chat .steps-list {position:relative; color:var(--text-2);font-size:13px;border:0;padding:0}
+.chat .trace-thought::before,.chat .agent-step:not(:last-child)::before,.chat .step-group:has(+.trace-thought) .agent-step:last-child::before {
+  content:"";position:absolute;left:10px;top:16px;bottom:-24px;width:1px;background:var(--line-2);pointer-events:none
+}
+.chat .trace-thought:not(:has(+.step-group,+.trace-thought))::before {bottom:3px}
+.chat .agent-step {position:relative}
+.chat .agent-step+.agent-step {margin-top:7px}
+.chat .chat-transcript>:is(.trace-thought,.step-group)+:is(.trace-thought,.step-group) {margin-top:-7px}
+.chat button.trace-trigger,.chat button.step-title {display:flex;align-items:center;gap:9px;min-height:27px;padding:2px;max-width:100%;font-size:13.5px;color:var(--muted);line-height:1.55}
+.chat button.step-title {width:fit-content;text-align:left;padding-right:6px}
+.chat .trace-icon {position:relative;flex:none;display:grid;place-items:center;width:17px;height:17px;border-radius:50%;border:1px solid var(--line-2);background:var(--paper);box-shadow:0 0 0 3px var(--paper)}
+.chat button.trace-trigger:hover {color:var(--text)}
+.trace-trigger svg,.step-title svg {flex-shrink:0}
+.trace-trigger b,.step-title b {font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-2)}
+.step-title b {max-width:65%;font:12.5px/1.6 var(--font-mono);padding:0 6px;border-radius:5px;background:var(--panel-2)}
+.trace-trigger span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted);min-width:0}
+.trace-trigger svg:last-child,.step-title>svg:last-child {color:var(--muted);transition:transform .18s}
+.trace-trigger[aria-expanded=true]>svg:last-child {transform:rotate(180deg)}
+.chat .trace-text {font-size:14px;line-height:1.72;color:color-mix(in srgb,var(--muted) 60%,var(--text-2));overflow-wrap:anywhere;padding:3px 0}
+.trace-fold {display:grid;grid-template-rows:0fr;transition:grid-template-rows .23s ease; margin-left:28px}
+.trace-fold[data-open=true] {grid-template-rows:1fr}
+.trace-fold>div {min-height:0;overflow:hidden}
+.trace-fold>div {transition:opacity .18s,visibility .23s}
+.trace-fold[data-open=false]>div {visibility:hidden;opacity:0}
+.chat .agent-step :is(.step-details,.live-tool) {margin:5px 0 7px 28px}
+@container chat (max-width:670px) {
+  .conversation .chat-scroll,.conversation .composer {padding-inline:15px}
+  .conversation .chat-scroll {padding-block:18px 8px}
+  .chat .chat-transcript {gap:14px}
+  .chat .chat-transcript>.msg-assistant {font-size:15px}
+  .chat .composer textarea {font-size:16px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .chat b.trace-live {background:linear-gradient(100deg,var(--muted) 30%,var(--text),var(--muted) 70%);background-size:260% 100%;color:transparent;background-clip:text;animation:trace-glow 2s linear infinite}
+  @keyframes trace-glow {from{background-position:130% 0}to{background-position:-30% 0}}
+}
+@media(prefers-reduced-motion:reduce){.trace-fold{transition:none}}
+.chat .trace-trigger b,.chat .step-title small {flex:none}
+.chat .step-title>svg:first-child {z-index:1;background:var(--paper)}
+.trace-fold>div[aria-hidden=true] {pointer-events:none}
+.chat .agent-step .live-tool {margin-block:1px 4px;max-height:6em;overflow:auto}
+.chat .step-title b {background:transparent;padding:0;color:var(--text-2)}
+@media(prefers-reduced-motion:no-preference){
+  .trace-thought+.msg-assistant {animation:reply-in .2s .18s backwards}
+  @keyframes reply-in {from {opacity:0;transform:translateY(3px)}}
+}
+.session-pop {
+  position:fixed;z-index:500;display:grid;gap:4px;width:min(246px,calc(100vw - 16px));
+  border:1px solid var(--line);border-radius:12px;background:var(--panel);
+  box-shadow:0 5px 18px #0002;padding:12px;font-size:14px;
+}
+.session-pop[data-mode=menu] {width:min(158px,calc(100vw - 16px));padding:5px;gap:1px}
+.session-pop>.btn {justify-content:flex-start;min-height:35px;gap:10px;padding-inline:11px}
+.session-pop>.row {justify-content:flex-end;margin-top:5px}
+.session-pop p {font-size:12px;margin:5px 0 0}
+.session-pop .danger {color:var(--down)}
+.agent-ticket {display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:10px 0;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.agent-ticket a {display:grid;gap:4px;flex:1 1 200px;min-width:0;overflow-wrap:anywhere;color:var(--text);text-decoration:none}
+.agent-ticket a:hover strong {text-decoration:underline}

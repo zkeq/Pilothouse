@@ -1,10 +1,12 @@
 import { memo, useRef, useLayoutEffect, useState } from "react";
-import { AlertTriangle, Check, ChevronDown, Container, Copy, Loader2, Wrench } from "lucide-react";
+import { Terminal, AlertTriangle, Check, ChevronDown, Container, Copy, Loader2, Wrench } from "lucide-react";
+import { Link } from "react-router-dom";
 import { toast } from "./ui";
 import type { ChatItem } from "../lib/types";
 import { cx } from "../lib/format";
 
 const TOOL_LABEL: Record<string, string> = {
+  ph_delivery: "部署与工单",
   ph_docker_scan: "扫描本机 Docker",
   bash: "执行命令",
   read: "读取文件",
@@ -48,6 +50,7 @@ const TOOL_LABEL: Record<string, string> = {
 
 function argSummary(name: string, args: any): string {
   if (!args || typeof args !== "object") return "";
+  if (name === "ph_delivery") return args.ticket?.title || args.repo?.name || args.op;
   if (args.command) return String(args.command);
   if (name === "ph_upsert_widget") return `${args.title ?? ""} · ${args.type ?? ""}`;
   if (name === "ph_upsert_collector") return `${args.name ?? ""} · ${args.type ?? ""} · 每 ${args.interval_sec ?? 300}s`;
@@ -136,22 +139,23 @@ const Step = memo(function Step({ item, busy }: {item: ChatItem;busy: boolean}) 
   const t = item.tool!;
   const [open,setOpen]=useState(false);
   const cmd = t.name === "bash" || t.name === "ph_server_exec";
-  const args = open && t.args && Object.keys(t.args).length > 0 ? (cmd && t.args.command ? t.args.command : JSON.stringify(t.args,null,2)) : "";
+  const args = open && t.args && Object.keys(t.args).length > 0 ? (cmd && t.args.command && Object.keys(t.args).length===1 ? t.args.command : JSON.stringify(t.args,null,2)) : "";
   const failed = t.isError || t.status==="error";
   const pending = t.status==="running";
   const progress = useRef("");
   useLayoutEffect(() => {
     if (pending && t.result) progress.current = t.result.slice(-240);
   }, [pending, t.result]);
-  const detail = pending ? t.result?.slice(-240) : failed ? t.result?.slice(0,130) : progress.current && (t.result?.slice(-240) || progress.current);
+  const detail = pending ? t.result?.slice(-1400) : failed ? t.result?.slice(0,130) : progress.current && (t.result?.slice(-240) || progress.current);
   return <div className="agent-step">
     <button className="step-title" aria-expanded={open} onClick={()=>setOpen(!open)}>
-      {failed ? <AlertTriangle size={14} className="danger"/> : pending && busy ? <Loader2 size={14} className="spin"/> : pending ? <Wrench size={14}/> : <Check size={14} className="good"/>}
-      <b>{TOOL_LABEL[t.name] ?? t.name}</b>
-      <span>{pending && !busy ? "已中断" : argSummary(t.name,t.args)}</span>
+      {cmd ? <Terminal size={17}/> : <i className="trace-icon" aria-label={failed?"失败":pending?(busy?"运行中":"已中断"):"完成"}>{failed ? <AlertTriangle size={12} className="danger"/> : pending && busy ? <Loader2 size={14} className="spin"/> : pending ? <Wrench size={14}/> : <Check size={12} className="good"/>}</i>}
+      <b className={pending && busy?"trace-live":""}>{t.name}</b>
+      <span>{pending && !busy ? "已中断" : argSummary(t.name,t.args) || TOOL_LABEL[t.name]}</span>
+      {cmd && <small className={failed?"danger":"muted"}>{failed?"失败":pending?(busy?"运行中":"已中断"):"完成"}</small>}
       <ChevronDown size={14}/>
     </button>
-    {!open && detail && <pre className="live-tool">{detail}</pre>}
+    {!open && (cmd || detail) && <pre className="live-tool">{cmd?(t.result?.trimEnd().split("\n").slice(-4).join("\n").slice(-800) || (pending && busy?"等待命令输出…":"无输出")):detail}</pre>}
     {open && <div className="step-details">
       {args && <><div>{cmd?"命令":"参数"}<CopyText value={args}/></div><pre>{args}</pre></>}
       {t.result && <><div>{failed?"失败原因":"输出"}<CopyText value={t.result}/></div><pre>{t.result}</pre></>}
@@ -159,23 +163,26 @@ const Step = memo(function Step({ item, busy }: {item: ChatItem;busy: boolean}) 
   </div>;
 });
 
+function TicketHandoff({item}: {item: ChatItem}) {
+  const t = item.tool;
+  if (t?.name !== "ph_delivery" || t.isError || t.status !== "done" || !t.result) return null;
+  try {
+    const card = JSON.parse(t.result);
+    if (!card.ticketId || !card.projectId || typeof card.prompt !== "string") return null;
+    return <div className="agent-ticket">
+      <Link to={`/projects/${encodeURIComponent(card.projectId)}/delivery?ticket=${encodeURIComponent(card.ticketId)}`}>
+        <small className="muted">已生成故障工单 · 查看详情</small><strong>{card.title}</strong>
+      </Link>
+      <button className="btn sm primary" onClick={() => copyText(card.prompt)}><Copy size={14}/>复制给 Codex</button>
+    </div>;
+  } catch { return null; }
+}
+
 export const AgentSteps = memo(function AgentSteps({items,busy}: {items:ChatItem[];busy:boolean}) {
-  const errors=items.filter(i=>i.tool!.status==="error" || i.tool!.isError);
-  const active=busy && [...items].reverse().find(i=>i.tool!.status==="running");
-  // A call finishing must not close a group the user is watching.
-  const [open,setOpen]=useState(()=>busy || errors.length > 0);
   const rows=inventory(items);
-  const t=items[items.length-1].tool!;
   return <div className="step-group">
-    <button className="activity-toggle" onClick={()=>setOpen(!open)} aria-expanded={open}>
-      {active ? <Loader2 className="spin" size={15}/> : <Wrench size={14}/>}
-      <span>{active ? TOOL_LABEL[active.tool!.name] || active.tool!.name : items.length === 1 ? TOOL_LABEL[t.name] || t.name : `${items.length} 个操作步骤`}</span>
-      {!!errors.length && <span>{errors.length} 失败</span>}
-      {!active && items.some(i=>i.tool!.status==="running") && <span>已中断</span>}
-      <ChevronDown size={14}/>
-    </button>
-    {!open && !!errors.length && <div className="step-error">{errors[0].tool!.result?.slice(0,130) || "操作失败，展开查看详情"}</div>}
-    {open && <div className="steps-list">{items.map(i => <Step key={i.id} item={i} busy={busy && i.tool?.status==="running"}/>)}</div>}
+    <div className="steps-list">{items.map(i => <Step key={i.id} item={i} busy={busy && i.tool?.status==="running"}/>)}</div>
     {rows && <DockerList rows={rows}/>}
+    {items.map(i => <TicketHandoff key={i.id} item={i}/>)}
   </div>;
 }, (a,b) => a.busy===b.busy && a.items.length===b.items.length && a.items.every((item,i)=>item===b.items[i]));

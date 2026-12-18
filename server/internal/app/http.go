@@ -81,6 +81,8 @@ func (a *App) Handler() http.Handler {
 	}
 	api := func(pattern string, h handlerFunc) { route(pattern, h, true) }
 	a.registerExternalAgent(route)
+	a.registerSharedBoards(route)
+	a.registerDelivery(route)
 	route("POST /api/login/exchange", a.exchangeLogin, false)
 
 	route("GET /api/ping", func(w http.ResponseWriter, r *http.Request) (any, error) {

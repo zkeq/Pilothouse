@@ -1,3 +1,4 @@
+import type {Board} from "../pages/Boards";
 import { boardRange, rangeHours, type BoardRange } from "./boardRange";
 import { usageBucketOptions, type ChatItem, type Channel } from "./types";
 // In-browser mock of the Pilothouse API. Used by "演示数据" mode so the UI can
@@ -437,6 +438,11 @@ const sessions: any[] = samples.map(([projectId,title,question,reply],i) => ({
   id: "sample-" + i, projectId, title, busy: false, createdAt: iso(850 + i * 13000),
   items: [
     {id:"u"+i, role:"user", text:question, at:iso(850+i*13000)},
+    ...(i===0?[
+      {id:"think-sample",role:"thinking",text:"我会先核对各个项目最近一次采样，再看未恢复的告警。这样可以分清哪些是偶发的任务失败，哪些需要尽快处理。",at:iso(850)},
+      {id:"service-sample",role:"tool",tool:{callId:"service-sample",name:"ph_overview",args:{},result:'{"projects":2,"alerts":2}',status:"done"},at:iso(850)},
+      {id:"tasks-sample",role:"tool",tool:{callId:"tasks-sample",name:"ph_tasks",args:{project_id:"prj_lingxi",limit:5},result:'[{"name":"用户画像刷新","status":"failed","message":"HTTP 429"}]',status:"done"},at:iso(849)}
+    ]:[]),
     {id:"a"+i, role:"assistant", text:reply, at:iso(849+i*13000)},
   ],
 }));
@@ -463,16 +469,16 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let itemSeq = 0;
 const nid = () => "itm_demo_" + ++itemSeq;
 
-async function streamText(sid: string, text: string) {
+async function streamText(sid: string, text: string, role="assistant") {
   const id = nid();
-  pushItem(sid, { id, role: "assistant", text: "", at: new Date().toISOString() });
+  pushItem(sid, { id, role, text: "", at: new Date().toISOString() });
   let acc = "";
   for (const ch of text.match(/.{1,6}/gs) ?? []) {
     acc += ch;
     emit("/api/agent/sessions/" + sid + "/stream", { type: "delta", data: { id, text: ch } });
     await wait(70);
   }
-  pushItem(sid, { id, role: "assistant", text: acc, at: new Date().toISOString() });
+  pushItem(sid, { id, role, text: acc, at: new Date().toISOString() });
 }
 
 async function tool(sid: string, name: string, args: any, result: string, ms = 700) {
@@ -486,13 +492,31 @@ async function tool(sid: string, name: string, args: any, result: string, ms = 7
 async function runDemoAgent(sid: string, text: string) {
   setBusy(sid, true);
   await wait(400);
+  if (/工单|交给\s*Codex/i.test(text)) {
+    const pid=sessions.find(s=>s.id===sid)?.projectId || "prj_lingxi";
+    const project=projects.find(x=>x.id===pid);
+    const alert=alerts.find(x=>x.projectId===pid);
+    if (project && alert) {
+      const {demoDelivery}=await import("./demoDelivery");
+      const data=demoDelivery(project,alerts,{op:"list"});
+      const args={project_id:pid,op:"issue",ticket:{alertId:alert.id,repoId:data.repos[0]?.id,suggestion:"核查故障版本、复现异常并补充回归测试。"}};
+      const t=demoDelivery(project,alerts,args);
+      await tool(sid,"ph_delivery",args,JSON.stringify({ticketId:t.id,projectId:pid,prompt:t.prompt,title:t.title}));
+      await streamText(sid,"已根据最近一条告警生成演示工单，点击「复制给 Codex」即可交接。");
+    } else await streamText(sid,"该演示项目暂时没有可关联的告警。");
+    setBusy(sid,false);
+    return;
+  }
   if (/docker|容器|扫描|负载|异常|查询|运行状况|流量|最近失败/i.test(text)) {
+    await streamText(sid, /docker|容器/i.test(text) ? "先检查本机 Docker 的运行状态和健康检查结果，再把异常容器与已退出的容器分开列出。" : "先读取当前项目的监控记录，核对最新一次采样时间和服务状态。", "thinking");
+    if(!sessions.find(s=>s.id===sid)?.busy)return;
     if (/docker|容器/i.test(text)) {
       const containers = ["web-api-1","web-mysql-1","worker-1","redis-1","web-proxy-1","old-api-1","metrics-1"].map((name,i)=>({name, image:["app:1.2","mysql:8.4","worker:2","redis:7","nginx:alpine","app:1.1","stats:1"][i], ports:i===0?"0.0.0.0:18080->8000/tcp":"",state:i===5?"exited":"running",status:i===5?"Exited (0)":i===2?"Up 1 day (unhealthy)":"Up 8 days (healthy)"}));
       await tool(sid,"ph_docker_scan",{server_id:"local"},JSON.stringify({containers},null,2));
       if(!sessions.find(s=>s.id===sid)?.busy)return;
       await streamText(sid,"**6 个运行中，1 个已退出。** worker-1 的健康检查失败。\n\n本次仅扫描，未接入项目或创建采集器。");
     } else {
+      if(/负载/.test(text))await tool(sid,"ph_server_exec",{server_id:"local",command:"uptime && free -h"},"load average: 0.32, 0.45, 0.41\n              total     used     free\nMem:          8 GiB    3 GiB    5 GiB",2400);
       await tool(sid,"ph_overview",{},'{"projects":[{"name":"演示项目","status":"ok"}]}');
       if(!sessions.find(s=>s.id===sid)?.busy)return;
       await streamText(sid,"查询完成。当前使用演示数据。");
@@ -605,12 +629,66 @@ let demoChannels: Channel[] = [
   { id: "chn_2", name: "运维飞书群", type: "feishu", config: { webhook: "••••a91c" }, minSeverity: "critical", enabled: true, lastError: "", lastSentAt: iso(31000) },
 ];
 
+function demoBoards(op:string,body:any){
+  const key="ph.demo.shares";
+  const sample:Board={id:"sample",projectId:"prj_lingxi",title:"灵犀写作 · 运行状态",enabled:true,architecture:true,tasks:true,path:"/status#demo_sample",origin:"",
+    serverIds:["srv_hk1"],collectorIds:collectors.filter(c=>c.projectId==="prj_lingxi").map(c=>c.id),widgetIds:["w1","w2","w4","w8","w5","w7"],tiles:[]};
+  const entries:Board[]=JSON.parse(localStorage.getItem(key)??"null")??[sample];
+  if(op==="list")return entries;
+  if(op==="read"){
+    const b=entries.find(x=>x.enabled&&x.path==="/status#"+body.token);
+    if(!b)throw Error("看板不存在或已停止分享");
+    const pid=b.projectId;
+    const allBoards=boards();
+    const widgets=allBoards[pid]??[];
+    const catalog=Object.values(allBoards).flat();
+    const today=Math.floor((now()+28800)/86400);
+    return {
+      design:b.design,title:b.title,at:iso(0),tasks:b.tasks,logs:b.tasks?tasks.filter(t=>t.projectId===pid).reverse().slice(0,50):[],
+      servers:servers.filter(s=>b.serverIds.includes(s.id)).map(s=>({id:s.id,name:s.name,host:"•••.•••.•••.•••",status:s.status,monitor:s.monitor})),
+      services:collectors.filter(c=>b.collectorIds.includes(c.id)).map((c,k)=>({...c,days:Array.from({length:90},(_,i)=>({day:today+i-89,ok:288,warn:(i+7*k)%73===13?3:0,down:(i+5*k)%137===84?2:0}))})),
+      graph:b.architecture?{resources:resources.filter(r=>r.projectIds.includes(pid)).map(r=>({...r,endpoint:""})),config:widgets.find(w=>w.type==="resources")?.config.topology}:null,
+      cards:[...b.widgetIds.flatMap(id=>catalog.filter(w=>w.id===id)).map(w=>({id:w.id,style:b.design?.cards?.[w.id],title:w.title,type:w.type,unit:w.config?.unit,...w.data})),
+        ...b.tiles.map(t=>{const id="tile:"+(t.projectId?t.projectId+":":"")+t.metric;return {id,...t,style:b.design?.cards?.[id],...(t.type==="chart"?chart(t.projectId||pid,[[t.metric,t.title]]):statData(t.projectId||pid,t.metric,"last"))}})],
+    };
+  }
+  const id=body.board?.id||body.id;
+  const i=entries.findIndex(x=>x.id===id);
+  const prior=entries[i];
+  if(op==="delete")entries.splice(i,1);
+  else {
+    const b:Board=body.board||prior;
+    if(op==="disable")b.enabled=false;
+    if(!b.enabled)b.path="";
+    else if(!prior?.path||op==="rotate"||prior.origin!==b.origin||(!prior.tasks&&b.tasks))b.path="/status#demo_"+nid();
+    if(i<0)entries.push({...b,id:nid()});else entries[i]=b;
+  }
+  localStorage.setItem(key,JSON.stringify(entries));
+  return {ok:true};
+}
+
 export async function demoRequest(method: string, path: string, body: any): Promise<any> {
   await wait(120 + Math.random() * 160);
   const [p, qs] = path.split("?");
   const q = new URLSearchParams(qs ?? "");
   const seg = p.split("/").filter(Boolean); // ["api", ...]
   const mutation = method !== "GET";
+  if (p==="/api/repository-links") {
+    const { demoDelivery }=await import("./demoDelivery");
+    return projects.flatMap(project=>{
+      const data=demoDelivery(project,alerts,{op:"list"});
+      return data.repos.map((r:any)=>{
+        const release=data.releases.find((x:any)=>x.repoId===r.id && x.status==="success");
+        return {...r,projectId:project.id,sha:release?.sha,version:release?.version};
+      });
+    });
+  }
+  if (seg[1]==="projects" && seg[3]==="delivery") {
+    const { demoDelivery }=await import("./demoDelivery");
+    return demoDelivery(projects.find(x=>x.id===seg[2])!,alerts,mutation?body:{op:"list"});
+  }
+  if(p==="/api/shared-boards")return demoBoards(mutation?body.op:"list",body);
+  if(p==="/api/public/status")return demoBoards("read",body);
   if (seg[1]==="projects" && seg[3]==="widgets" && method==="POST" && body.type==="ranking") {
     const item=w("wdg_"+nid(),seg[2],body.title,"ranking",body.size,false,body.order,body.config,{});
     demoRankings.push(item);

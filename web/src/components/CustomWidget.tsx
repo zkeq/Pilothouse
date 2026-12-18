@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import runtime from "virtual:widget-frame";
 
 function palette() {
@@ -14,15 +14,21 @@ function palette() {
 }
 
 // Only accept bounded height and preview diagnostics from the opaque frame.
-export default function CustomWidget({ code, data, height, title, unit, onResult }: { code: string; data: Record<string, unknown>; height?: number; title?:string; unit?:string; onResult?:(error:string)=>void }) {
+export default function CustomWidget({ code, data, height, title, unit, onResult, page=false }: { page?:boolean; code: string; data: Record<string, unknown>; height?: number; title?:string; unit?:string; onResult?:(error:string)=>void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [measured, setMeasured] = useState(120);
   const [theme, setTheme] = useState(palette);
-  useEffect(() => {
+  // Keep the board component mounted as samples refresh. The frame owns
+  // the receiving port, so navigation cannot redirect subsequent updates.
+  const [port,setPort]=useState<MessagePort|null>(null);
+  useEffect(()=>()=>port?.close(),[port]);
+  useEffect(()=>{ if(page)port?.postMessage(data); },[data,page,port]);
+  useLayoutEffect(() => {
     const observer = new MutationObserver(() => setTheme(palette()));
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     const resize = (e: MessageEvent) => {
       if (!frame.current || e.source !== frame.current.contentWindow || e.origin !== "null") return;
+      if (page && e.data?.type==="board-ready" && e.ports[0]) setPort(e.ports[0]);
       if (e.data?.type === "widget-result" && typeof e.data.error === "string") onResult?.(e.data.error.slice(0,300));
       if (e.data?.type === "widget-height" && Number.isFinite(e.data.height)) setMeasured(e.data.height);
     };
@@ -31,8 +37,8 @@ export default function CustomWidget({ code, data, height, title, unit, onResult
       observer.disconnect();
       window.removeEventListener("message", resize);
     };
-  }, [onResult]);
-  const payload = JSON.stringify({ code, data, theme, title, unit, height }).replaceAll("<", "\\u003c");
+  }, [onResult,page]);
+  const payload = JSON.stringify({ code, page, data:page?{}:data, theme, title, unit, height }).replaceAll("<", "\\u003c");
   const srcDoc = `<!doctype html><html lang="zh-CN"><head>
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; worker-src 'none'">
     <style>html{color-scheme:${theme.scheme};background:transparent}body{background:transparent}
@@ -44,6 +50,6 @@ export default function CustomWidget({ code, data, height, title, unit, onResult
     </head><body><div id="root"></div>
     <script type="application/json" id="payload">${payload}</script>
     <script>${runtime.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
-  return <iframe ref={frame} title="自定义组件" sandbox="allow-scripts" referrerPolicy="no-referrer"
-    srcDoc={srcDoc} style={{ display: "block", width: "100%", colorScheme:theme.scheme, background:"transparent", border: 0, height: Math.min(1200, Math.max(36, measured, Number(height) || 0)) }} />;
+  return <iframe ref={frame} title={page?"自定义看板":"自定义组件"} sandbox="allow-scripts" referrerPolicy="no-referrer"
+    srcDoc={srcDoc} style={{ display: "block", width: "100%", colorScheme:theme.scheme, background:"transparent", border: 0, height: Math.min(page?50000:1200, Math.max(36, measured, Number(height) || 0)) }} />;
 }

@@ -207,7 +207,7 @@ func (m *AgentManager) liveSnapshot(s *AgentSession) bool {
 }
 
 func toolTranscript(name, out string) string {
-	if name == "ph_server_discover" && len(out) <= 256<<10 {
+	if (name == "ph_server_discover" || name == "ph_delivery" && strings.Contains(out, `"ticketId"`)) && len(out) <= 256<<10 {
 		return out
 	}
 	return truncate(out, 6000)

@@ -27,6 +27,11 @@ func needsApproval(mode, name string, args map[string]any) bool {
 		return false
 	}
 	switch name {
+	case "ph_delivery":
+		op := aStr(args, "op")
+		return op != "list" && op != "get" && !(mode == "write" && op == "inspect")
+	case "ph_boards":
+		return aStr(args, "op") != "list"
 	case "ph_get_channel":
 		return false
 	case "ph_test_channel":

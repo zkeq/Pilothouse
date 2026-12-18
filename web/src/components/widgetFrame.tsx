@@ -7,7 +7,7 @@ import { fmtNum } from "../lib/format";
 import { createRoot } from "react-dom/client";
 
 // Standalone frame entry point. Never import this module into the parent app.
-const { code, data, theme, title, unit, height } = JSON.parse(document.getElementById("payload")!.textContent!);
+const { code, page, data, theme, title, unit, height } = JSON.parse(document.getElementById("payload")!.textContent!);
 document.body.style.color = theme.text;
 Object.entries({...theme, "panel-3":theme.panel3,"text-2":theme.text2}).forEach(([k,v])=>{
   if(typeof v==="string") document.documentElement.style.setProperty("--"+k,v);
@@ -52,6 +52,14 @@ class Boundary extends Component<{ children: ReactNode }, { err: string | null }
 }
 
 function WidgetFrame() {
+  const [snapshot,setSnapshot]=React.useState(page?null:data);
+  React.useEffect(()=>{
+    if(!page)return;
+    const channel=new MessageChannel();
+    channel.port1.onmessage=e=>setSnapshot(e.data);
+    parent.postMessage({type:"board-ready"},"*",[channel.port2]);
+    return ()=>channel.port1.close();
+  },[]);
   const compiled = useMemo(() => {
     try {
       const js = transform(code + "\n;return typeof Widget === 'function' ? Widget : null;", {
@@ -71,20 +79,21 @@ function WidgetFrame() {
 
   const ctx = useMemo(
     () => ({
-      title, unit:unit || "", height, widget:data, lines, usage,
+      title, unit:unit || "", height, widget:snapshot, lines, usage,
       metric: (name: string) => data?.metrics?.[name] ?? lines.find((s:any)=>s.metric===name)?.points?.at(-1)?.v,
       series: (name: string) => data?.series?.[name] ?? lines.find((s:any)=>s.metric===name)?.points ?? [],
       data: data?.data,
-      tasks: data?.tasks ?? [],
+      tasks: snapshot?.tasks ?? [],
       fmt: (n: number, d?: number) => fmtNum(n, d),
       Sparkline, TimeChart, Gauge, HourBars,
       theme,
     }),
-    [data],
+    [snapshot],
   );
 
   React.useEffect(() => { if ("error" in compiled) report(compiled.error); },[compiled]);
   if ("error" in compiled) return <div className="notice error">组件编译失败：{compiled.error}</div>;
+  if(page&&!snapshot)return null;
   const { Comp } = compiled;
   return (
     <Boundary>

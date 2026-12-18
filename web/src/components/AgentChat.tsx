@@ -17,17 +17,17 @@ import {
   Copy,
   Info,
   AlertTriangle,
-  ArrowDown, RotateCw, CornerUpLeft, MoreHorizontal, Trash2,
+  ArrowDown, RotateCw, CornerUpLeft, MoreHorizontal, Trash2, Pencil,
   Sparkles,
   History,
-  Brain,
+  Lightbulb, ChevronDown, Maximize, Minimize,
   ServerCog,
 } from "lucide-react";
 import { get, post, subscribe, patch, del } from "../lib/api";
 import type { ChatItem, SessionBrief } from "../lib/types";
 import { cx, relTime } from "../lib/format";
 import { Markdown } from "./Markdown";
-import { Modal, toast } from "./ui";
+import { toast } from "./ui";
 
 import { AgentSteps, CopyText, copyText, groupSteps } from "./AgentSteps";
 import { useAgentStatus, useSettings } from "../lib/queries";
@@ -270,16 +270,38 @@ function FormCard({ item, sessionId }: { item: ChatItem; sessionId: string }) {
   );
 }
 
-function Thinking({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <button className="msg-thinking" style={{ background: "none", border: "none", borderLeft: "2px solid var(--line-2)", textAlign: "left", cursor: "pointer" }} onClick={() => setOpen(!open)}>
-      <span className="row" style={{ gap: 6 }}>
-        <Brain size={12} /> 思考过程 {open ? "" : "· 点击展开"}
-      </span>
-      {open && <div style={{ marginTop: 4 }}>{text}</div>}
+// Only animate new chunks. History and completed messages render synchronously.
+function StreamBody({text,live}: {text:string;live:boolean}) {
+  const [length,setLength]=useState(live?0:text.length);
+  const shown=useRef(length);
+  useEffect(()=>{
+    let timer=0;
+    function next(){
+      const rest=text.length-shown.current;
+      if(rest<=0)return;
+      shown.current+=Math.min(rest,Math.max(2,Math.ceil(rest/6)));
+      setLength(shown.current);
+      if(shown.current<text.length)timer=requestAnimationFrame(next);
+    }
+    if(live && !matchMedia("(prefers-reduced-motion: reduce)").matches)timer=requestAnimationFrame(next);
+    else setLength(shown.current=text.length);
+    return ()=>cancelAnimationFrame(timer);
+  },[text,live]);
+  return <Markdown text={live?text.slice(0,length):text}/>;
+}
+
+function Thinking({ text, live }: { text: string; live:boolean }) {
+  const [manual,setOpen]=useState<boolean|null>(null);
+  const open=manual ?? live;
+  return <div className="trace-thought">
+    <button className="trace-trigger" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <i className="trace-icon"><Lightbulb size={12}/></i><b className={live?"trace-live":""}>{live?"正在思考":"思考"}</b>
+      {!open && <span>{text.slice(0,80)}</span>}<ChevronDown size={13}/>
     </button>
-  );
+    <div className="trace-fold" data-open={open}><div aria-hidden={!open}>
+      <div className={cx("trace-text","msg-assistant",live && "streaming")}><StreamBody text={text} live={live && open}/></div>
+    </div></div>
+  </div>;
 }
 
 const Item = memo(function Item({ item, sessionId, reuse, busy }: { item: ChatItem; sessionId: string; reuse: (msg:string)=>void; busy: boolean }) {
@@ -289,12 +311,12 @@ const Item = memo(function Item({ item, sessionId, reuse, busy }: { item: ChatIt
     case "assistant":
       return (
         <div className={cx("msg-assistant",item.streaming && busy && "streaming")}>
-          <Markdown text={item.text ?? ""} />
+          <StreamBody text={item.text ?? ""} live={!!item.streaming && busy} />
           {item.text && !item.streaming && <div className="turn-actions"><CopyText value={item.text} label="复制回复"/><time>{new Date(item.at).toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit"})}</time></div>}
         </div>
       );
     case "thinking":
-      return item.text ? <Thinking text={item.text} /> : null;
+      return item.text ? <Thinking text={item.text} live={busy} /> : null;
     case "tool": return null;
     case "ask":
       return item.ask && !busy && !item.ask.answered ? <small className="muted">确认请求已过期，未执行</small> : item.ask ? <AskCard item={item} sessionId={sessionId} /> : null;
@@ -313,10 +335,45 @@ const Item = memo(function Item({ item, sessionId, reuse, busy }: { item: ChatIt
   return null;
 });
 
-function SessionEditor({session, close, saved}: {session:SessionBrief; close:()=>void; saved:(title?:string)=>void}) {
+function SessionEditor({session, anchor, close, saved}: {session:SessionBrief; anchor:HTMLButtonElement; close:()=>void; saved:(title?:string)=>void}) {
   const [name,setName]=useState(session.title);
-  const [removing,remove]=useState(false);
+  const [mode,setMode]=useState<"menu"|"rename"|"delete">("menu");
+  const removing=mode==="delete";
+  const popup=useRef<HTMLDivElement>(null);
   const [saving,setSaving]=useState(false);
+  useLayoutEffect(()=>{
+    const node=popup.current!;
+    const place=()=>{
+      const rect=anchor.getBoundingClientRect();
+      const box=node.getBoundingClientRect();
+      const scale=box.width/node.offsetWidth||1;
+      const top=rect.bottom+box.height+12>innerHeight?rect.top-box.height-5:rect.bottom+5;
+      node.style.left=Math.max(8,Math.min(rect.right-box.width,innerWidth-box.width-8))/scale+"px";
+      node.style.top=Math.max(8,top)/scale+"px";
+    };
+    place();
+    node.querySelector<HTMLElement>("input,button")?.focus({preventScroll:true});
+    window.addEventListener("resize",place);
+    return ()=>window.removeEventListener("resize",place);
+  },[anchor,mode]);
+  useEffect(()=>{
+    const dismiss=(e:Event)=>{
+      if(!saving && e.target instanceof Node && !popup.current?.contains(e.target) && !anchor.contains(e.target))close();
+    };
+    const escape=(e:KeyboardEvent)=>{
+      if(e.key==="Escape"){e.preventDefault();e.stopPropagation();if(!saving){close();anchor.focus({preventScroll:true})}}
+    };
+    document.addEventListener("pointerdown",dismiss,true);
+    document.addEventListener("focusin",dismiss,true);
+    document.addEventListener("scroll",dismiss,true);
+    document.addEventListener("keydown",escape,true);
+    return ()=>{
+      document.removeEventListener("pointerdown",dismiss,true);
+      document.removeEventListener("focusin",dismiss,true);
+      document.removeEventListener("scroll",dismiss,true);
+      document.removeEventListener("keydown",escape,true);
+    };
+  },[anchor,close,saving]);
   const save=async()=>{
     if(saving || (!removing&&!name.trim()))return;
     setSaving(true);
@@ -328,16 +385,21 @@ function SessionEditor({session, close, saved}: {session:SessionBrief; close:()=
       toast(removing?"已删除会话":"已修改会话标题");
     }catch(e){toast((e as Error).message,"error");setSaving(false)}
   };
-  return createPortal(<Modal title={removing?"删除会话":"管理会话"} onClose={()=>{if(!saving)close()}} footer={<>
-    {!removing && <button className="btn ghost danger" onClick={()=>remove(true)} style={{marginRight:"auto"}} disabled={saving}><Trash2 size={14}/>删除</button>}
-    <button className="btn ghost" onClick={close} disabled={saving}>取消</button>
-    <button className={removing?"btn danger":"btn primary"} disabled={saving||(!removing&&(!name.trim()||name.trim()===session.title))} onClick={save}>{removing?"确认删除":"保存"}</button>
-  </>}>
-    {removing ? <p style={{overflowWrap:"anywhere"}}>确定要删除「{session.title||"新会话"}」吗？会话中的任务将停止，对话记录无法从面板恢复。已创建的项目和监控会保留。</p>
-      : <label>会话标题<input className="input" style={{marginTop:8}} autoFocus maxLength={100} value={name} placeholder="输入新标题"
+  return createPortal(<div ref={popup} role="dialog" aria-label="管理会话" className="session-pop" data-mode={mode}>
+    {mode==="menu"?<>
+      <button className="btn ghost sm" onClick={()=>setMode("rename")}><Pencil size={14}/>重命名</button>
+      <button className="btn ghost sm danger" onClick={()=>setMode("delete")}><Trash2 size={14}/>删除对话</button>
+    </>:<>
+      {removing?<div><strong>删除这段对话？</strong><p className="muted">会停止当前任务，记录无法恢复。</p></div>:
+        <input aria-label="会话标题" className="input" maxLength={100} value={name} placeholder="输入新标题"
           onFocus={e=>e.currentTarget.select()} onChange={e=>setName(e.target.value)}
-          onKeyDown={e=>{if(e.key==="Enter"&&!e.nativeEvent.isComposing&&name.trim()!==session.title)void save()}}/></label>}
-  </Modal>,document.body);
+          onKeyDown={e=>{if(e.key==="Enter"&&!e.nativeEvent.isComposing&&name.trim()!==session.title)void save()}}/>}
+      <div className="row">
+        <button className="btn sm ghost" onClick={close} disabled={saving}>取消</button>
+        <button className={removing?"btn sm danger":"btn sm primary"} disabled={saving||(!removing&&(!name.trim()||name.trim()===session.title))} onClick={save}>{removing?"确认删除":"保存"}</button>
+      </div>
+    </>}
+  </div>,document.body);
 }
 
 type ChatPage = {session:{items?: ChatItem[]}; busy:boolean; hasMore?:boolean};
@@ -346,7 +408,7 @@ const TURNS_PER_PAGE = 6;
 const GLOBAL_SUGGEST = ["扫描本机 Docker", "哪些项目有异常？", "查看服务器负载"];
 const PROJECT_SUGGEST = ["查看当前项目的健康状况", "分析近 24 小时流量", "检查最近失败的任务"];
 
-export function AgentChat({ projectId = "", projectName, onClose, compactHead }: { projectId?: string; projectName?: string; onClose?: () => void; compactHead?: boolean }) {
+export function AgentChat({ projectId = "", projectName, onClose, compactHead, initialDraft }: { initialDraft?:string; projectId?: string; projectName?: string; onClose?: () => void; compactHead?: boolean }) {
   const qc = useQueryClient();
   const { data: settings } = useSettings();
   const { data: status } = useAgentStatus();
@@ -361,10 +423,10 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
   const [sessions, setSessions] = useState<SessionBrief[]>([]);
   const [items, setItems] = useState<ChatItem[]>([]);
   const [busy, setBusy] = useState(false);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialDraft || "");
   const [loading, setLoading] = useState(true);
   const [showHistory, setShowHistory] = useState(false);
-  const [editing,setEditing]=useState<SessionBrief|null>(null);
+  const [editing,setEditing]=useState<{session:SessionBrief;anchor:HTMLButtonElement}|null>(null);
   const [filter, setFilter] = useState("");
   const {scrollRef,scrolled,jump} = useChatScroll(sessionId,loading);
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -443,7 +505,7 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
     setSessions([]);
     loadSessions().then((list) => {
       if (!alive) return;
-      if (list.length) setSessionId(list.find(s=>s.id===sessionStorage.getItem(scope))?.id ?? list[0].id);
+      if (list.length && !initialDraft) setSessionId(list.find(s=>s.id===sessionStorage.getItem(scope))?.id ?? list[0].id);
       else setLoading(false);
     });
     return () => {
@@ -522,7 +584,7 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
           loadSessions();
           if (changed) {
             changed=false;
-            for(const key of ["project","overview","servers","alerts"]) qc.invalidateQueries({queryKey:[key]});
+            for(const key of ["project","overview","servers","alerts","delivery","repository-links"]) qc.invalidateQueries({queryKey:[key]});
           }
         }
         return;
@@ -575,7 +637,7 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
 
   const updateSession=(title?:string)=>{
     if(!editing)return;
-    const id=editing.id;
+    const id=editing.session.id;
     setEditing(null);
     const update=(list:SessionBrief[])=>title===undefined ? list.filter(s=>s.id!==id) : list.map(s=>s.id===id?{...s,title}:s);
     setSessions(update);
@@ -614,6 +676,30 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
     ta.style.height = Math.min(ta.scrollHeight, 180) + "px";
   }, [text]);
 
+  const [full,setFull]=useState(false);
+  const nativeFull=useRef(false);
+  const toggleFull=()=>{
+    setFull(!full);
+    setShowHistory(!full);
+    if(!full && document.fullscreenEnabled && !document.fullscreenElement){
+      nativeFull.current=true;
+      document.documentElement.requestFullscreen().catch(()=>{nativeFull.current=false});
+    }
+  };
+  useEffect(()=>{
+    if(!full)return;
+    const changed=()=>{if(nativeFull.current && !document.fullscreenElement)setFull(false)};
+    const key=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!e.defaultPrevented)setFull(false)};
+    document.addEventListener("fullscreenchange",changed);
+    window.addEventListener("keydown",key);
+    return ()=>{
+      document.removeEventListener("fullscreenchange",changed);
+      window.removeEventListener("keydown",key);
+      if(nativeFull.current && document.fullscreenElement===document.documentElement)void document.exitFullscreen().catch(()=>{});
+      nativeFull.current=false;
+    };
+  },[full]);
+
   const suggestions = projectId ? PROJECT_SUGGEST : GLOBAL_SUGGEST;
   const locked=posting||loading;
   const turnStart=items.map(i=>i.role).lastIndexOf("user");
@@ -625,8 +711,8 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
 
   const filtered = (matches??sessions).filter(s => (s.title || "新会话").toLowerCase().includes(filter.trim().toLowerCase()));
   return (
-    <div className={cx("conversation", showHistory && "show-history")}>
-      {editing && <SessionEditor session={editing} close={()=>setEditing(null)} saved={updateSession}/>}
+    <div className={cx("conversation", full && "chat-full", showHistory && "show-history")}>
+      {editing && <SessionEditor key={editing.session.id} {...editing} close={()=>setEditing(null)} saved={updateSession}/>}
       {showHistory && <button className="history-shade" aria-label="关闭历史会话" onClick={() => setShowHistory(false)} />}
       <aside className="history-pane" aria-label="历史会话">
         <div className="row">
@@ -649,7 +735,7 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
               <span>{s.title || "新会话"}</span>
               <small>{relTime(s.updatedAt)} · {s.turns == null ? s.items+" 条消息" : s.turns+" 轮对话"}</small>
             </button>
-            <button className="history-edit" disabled={posting} aria-label={"管理会话 "+(s.title||"新会话")} title="重命名或删除" onClick={()=>setEditing(s)}><MoreHorizontal size={16}/></button>
+            <button className="history-edit" disabled={posting} aria-label={"管理会话 "+(s.title||"新会话")} title="重命名或删除" aria-haspopup="dialog" aria-expanded={editing?.session.id===s.id} onClick={e=>setEditing(editing?.session.id===s.id?null:{session:s,anchor:e.currentTarget})}><MoreHorizontal size={16}/></button>
             </div>
           ))}
           {(matches ? matches.length>=SESSION_PAGE_SIZE : moreSessions) && <button onClick={loadMoreSessions}><small>更多会话</small></button>}
@@ -657,13 +743,16 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
       </aside>
       <div className="chat">
       <div className="chat-head">
-        <button className="btn ghost sm narrow-history show-sessions" onClick={() => setShowHistory(true)} aria-label="打开历史会话"><History size={17}/>历史</button>
+        <button className="btn ghost sm narrow-history show-sessions" onClick={() => setShowHistory(!showHistory)} aria-label={showHistory?"收起历史会话":"打开历史会话"}><History size={17}/>历史</button>
         <div className="chat-identity grow">
           <strong>{title}</strong>
-          <small>{offline?"连接中断，正在重连…":busy?(pending?"等待你确认":"正在处理…"):projectName?"项目会话":"全局会话"} · {settings?.model || "未配置模型"}</small>
+          <small>{offline?"连接中断，正在重连…":busy?(pending?"等待你确认":"正在处理…"):projectName?"项目会话":"全局会话"} · {engine}</small>
         </div>
         <button className="btn ghost sm icon" title="同步会话" aria-label="同步会话" disabled={posting} onClick={()=>{setFailure("");setReload(n=>n+1)}}><RotateCw size={15}/></button>
         <button className="btn ghost sm icon narrow-history" disabled={posting} onClick={newSession} aria-label="新建会话"><Plus size={16}/></button>
+        {!onClose && <button className="btn ghost sm icon" aria-label={full?"退出全屏":"全屏"} title={full?"退出全屏":"全屏"} onClick={toggleFull}>
+          {full?<Minimize size={16}/>:<Maximize size={16}/>}
+        </button>}
         {onClose && (
           <button className="btn ghost sm icon" onClick={onClose} aria-label="关闭">
             <X size={16} />
@@ -687,7 +776,7 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
         ) : groupSteps(items).map(it=> Array.isArray(it)
           ? <AgentSteps key={it[0].id} items={it} busy={busy && items.indexOf(it[0])>turnStart}/>
           : <Item key={it.id} item={it} busy={busy && (it.role==="ask" || it.role==="form" || !!it.streaming)} sessionId={sessionId!} reuse={reuse}/>)}
-        {(busy||posting) && <div style={{visibility: activeStep || items[items.length-1]?.streaming ? "hidden" : "visible"}} className="chat-progress" role="status"><Loader2 size={14} className="spin"/>{pending?"等待你确认":posting ? "正在发送…" : "正在处理…"}</div>}
+        {(busy||posting) && <div style={{display: activeStep || items[items.length-1]?.streaming ? "none" : undefined}} className="chat-progress" role="status"><Loader2 size={14} className="spin"/>{pending?"等待你确认":posting ? "正在发送…" : "正在处理…"}</div>}
         </div>
       </div>
       <div className="composer">
@@ -698,8 +787,8 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
             onChange={e=>setText(e.target.value)}
             onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing&&!matchMedia("(pointer: coarse)").matches){e.preventDefault();send()}}}/>
           <div className="composer-tools">
+            <Link className="engine-link row" to="/settings"><Sparkles size={13}/>{settings?.model || engine}<ChevronDown size={12}/></Link>
             <span className="grow"/>
-            <Link className="engine-link" to="/settings">{engine}</Link>
             {busy && <button className="btn icon stop-agent" onClick={abort} aria-label="停止" title="停止"><Square size={13} fill="currentColor"/></button>}
             {(!busy || !!text.trim()) && <button className="btn primary icon" onClick={()=>send()} disabled={locked||!text.trim()} aria-label="发送">{posting?<Loader2 className="spin" size={16}/>:<ArrowUp size={18}/>}</button>}
           </div>

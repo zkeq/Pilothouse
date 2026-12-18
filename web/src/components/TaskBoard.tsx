@@ -136,7 +136,7 @@ function TaskSummary({counts, status, select}: {
   </div>;
 }
 
-function TaskList({tasks,actions,empty}: {tasks: Task[]; actions: ReactNode; empty: ReactNode}) {
+export function TaskList({tasks,actions,empty}: {tasks: Task[]; actions?: ReactNode; empty: ReactNode}) {
   const [status, setStatus]=useState<TaskFilter>("all");
   const [group,setGroup]=useState("");
   const [days,setDays]=useState(0);

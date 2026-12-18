@@ -49,7 +49,7 @@ export function useChatScroll(sessionId: string | null, loading: boolean) {
     };
     // Opening details is an explicit request to read this row, not the end.
     const pause = (e: Event) => {
-      if (e.target instanceof Element && e.target.closest(".step-group button, .step-group summary, .msg-thinking")) {
+      if (e.target instanceof Element && e.target.closest(".step-group button, .step-group summary, .trace-trigger")) {
         following.current = false;
         setScrolled(el.scrollHeight - el.clientHeight - el.scrollTop > 16);
       }

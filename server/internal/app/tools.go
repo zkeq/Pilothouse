@@ -48,6 +48,8 @@ func init() {
 	hostTools = append(hostTools, topologyTools...)
 	hostTools = append(hostTools, widgetTools()...)
 	hostTools = append(hostTools, channelTools()...)
+	hostTools = append(hostTools, sharedBoardTools()...)
+	hostTools = append(hostTools, deliveryTool())
 }
 
 var hostTools = []ToolDef{
@@ -253,6 +255,10 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 		}
 	}
 	switch name {
+	case "ph_delivery":
+		return a.deliveryAgent(ctx, ls, args)
+	case "ph_boards":
+		return a.boardTool(args)
 	case "ph_monitor_resource", "ph_get_monitor_history":
 		var result any
 		var err error
@@ -960,6 +966,7 @@ func (a *App) DeleteEntity(entity, id string) (string, error) {
 			}
 			s.Projects = out
 			if found {
+				delete(s.Delivery, id)
 				pid = id
 				ws := s.Widgets[:0]
 				for _, w := range s.Widgets {
@@ -974,9 +981,17 @@ func (a *App) DeleteEntity(entity, id string) (string, error) {
 						cs = append(cs, c)
 					} else {
 						delete(s.ProbeLogs, c.ID)
+						delete(s.ServiceDays, c.ID)
 					}
 				}
 				s.Collectors = cs
+				boards := s.SharedBoards[:0]
+				for _, b := range s.SharedBoards {
+					if b.ProjectID != id {
+						boards = append(boards, b)
+					}
+				}
+				s.SharedBoards = boards
 				rs := s.Resources[:0]
 				for _, r := range s.Resources {
 					r.ProjectIDs = removeString(r.ProjectIDs, id)
@@ -1024,6 +1039,7 @@ func (a *App) DeleteEntity(entity, id string) (string, error) {
 			s.Channels = out
 		case "collector":
 			delete(s.ProbeLogs, id)
+			delete(s.ServiceDays, id)
 			out := s.Collectors[:0]
 			for _, x := range s.Collectors {
 				if x.ID == id {

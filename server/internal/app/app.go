@@ -39,6 +39,7 @@ func (a *App) Start() {
 	go a.Store.RunPersistence(a.stop)
 	go a.Scheduler.Run(a.stop)
 	go a.Agents.ReapIdle(a.stop)
+	go a.watchRepos()
 }
 
 func (a *App) Shutdown() {

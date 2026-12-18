@@ -142,6 +142,9 @@ func (s *Scheduler) runProbe(ctx context.Context, c Collector, job *probeJob) (C
 		x.LastValues = res.Values
 		x.LastData = res.Data
 		recordProbe(st, x)
+		if record {
+			recordServiceDay(st, x, now)
+		}
 		if res.Status == StatusDown {
 			x.FailCount++
 		} else {

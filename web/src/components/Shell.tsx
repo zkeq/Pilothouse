@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useMatch } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Gauge, Server, Bell, Settings, Sparkles, FolderKanban, RefreshCw, ChevronDown, PlugZap } from "lucide-react";
+import { Gauge, Server, PanelsTopLeft, Bell, Settings, Sparkles, FolderKanban, RefreshCw, ChevronDown, PlugZap } from "lucide-react";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { ProjectActions } from "../pages/Projects";
 import { subscribe } from "../lib/api";
@@ -101,6 +101,7 @@ export function Shell() {
     { to: "/", label: "总控台", icon: Gauge },
     { to: "/projects", label: "项目", icon: FolderKanban },
     { to: "/servers", label: "服务器", icon: Server },
+    { to: "/boards", label: "看板", icon: PanelsTopLeft },
     { to: "/alerts", label: "告警", icon: Bell, badge: alerts },
     { to: "/agent", label: "Agent", icon: Sparkles },
     { to: "/external-agent", label: "外置 Agent", icon: PlugZap },

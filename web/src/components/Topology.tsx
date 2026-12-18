@@ -1,3 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
+import { get } from "../lib/api";
+import { repositoryUrl, type RepositoryLink } from "../lib/repository";
+import { GitBranch } from "lucide-react";
 import { MapSkeleton } from "./Skeletons";
 import { MonitorDialog } from "./MonitorHistory";
 import { HostUsage, NodeUsage } from "./Usage";
@@ -98,11 +102,15 @@ export function ChainLine({ resources, collectors, max = 5 }: { resources: Resou
   );
 }
 
-type DiagramProps={resources:Resource[]; collectors:CollectorBrief[]; servers?:ServerInfo[]; samples?:Collector[]; projectId?:string; onServer?:boolean;
+type DiagramProps={readOnly?:boolean;resources:Resource[]; collectors:CollectorBrief[]; servers?:ServerInfo[]; samples?:Collector[]; projectId?:string; onServer?:boolean;
   wall?:ProjectPreview & {projectNames:Map<string,string>}};
-function Architecture({resources, collectors, config,servers=[],samples=[],projectId,onServer,wall}: DiagramProps & {config:TopologyConfig}) {
+function Architecture({readOnly,resources, collectors, config,servers=[],samples=[],projectId,onServer,wall}: DiagramProps & {config:TopologyConfig}) {
   const [width,setWidth] = useState(0);
   const globalView=!!wall;
+  const {data:links}=useQuery({queryKey:["repository-links"],enabled:!readOnly,retry:false,refetchInterval:60000,
+    queryFn:({signal})=>get<RepositoryLink[]>("/api/repository-links",signal)});
+  const repos=(!readOnly && Array.isArray(links) ? links : []).filter(x=>!projectId || x.projectId===projectId);
+
   const [id,setId] = useState("");
   const [target,setTarget]=useState<{id:string;name:string}|null>(null);
   const marker = useId().replace(/:/g,"");
@@ -121,7 +129,7 @@ function Architecture({resources, collectors, config,servers=[],samples=[],proje
   const {canvas,height,nodeWidth,nodeHeight,positions,arrows,frames}=layout;
   if (!positions.size) return <span className="muted">架构中的资源已移除</span>;
   return <>
-    <DiagramCanvas key={projectId} wall={globalView} alignWidth={!globalView && !onServer && !layout.naturalWidth} width={canvas} height={height} onWidth={setWidth}>
+    <DiagramCanvas key={projectId} wall={globalView} alignWidth={!globalView && !onServer && !layout.naturalWidth && (!readOnly || width>=600)} width={canvas} height={height} onWidth={setWidth}>
       {layout.headings?.map(h=><div className="wall-layer" key={h.name} style={{left:h.x,width:nodeWidth}}>{h.name}</div>)}
       {frames.map(f=>{
         if (f.provider && f.kind) return <div key={f.serverId} className="host-frame"
@@ -130,9 +138,9 @@ function Architecture({resources, collectors, config,servers=[],samples=[],proje
             <span>{providerLabel[f.provider] || f.provider} · {kindLabel[f.kind] || f.kind}</span></div>
         </div>;
         const {server,usage}=hosts.find(h=>h.server.id===f.serverId) || {};
-        const show=()=>{if(usage) setTarget({name:server?.name || "服务器详情",id:usage.id})};
-        return <div className={f.cut?"host-frame wall-stepped":"host-frame"} role={usage?"button":undefined} tabIndex={usage?0:undefined} onClick={show}
-          onKeyDown={e=>{if(usage && (e.key==="Enter"||e.key===" ")){e.preventDefault();show()}}} key={f.serverId+"-"+f.x+"-"+f.y} style={{left:f.x,top:f.y,width:f.width,height:f.height}}>
+        const show=()=>{if(!readOnly && usage) setTarget({name:server?.name || "服务器详情",id:usage.id})};
+        return <div className={f.cut?"host-frame wall-stepped":"host-frame"} role={!readOnly && usage?"button":undefined} tabIndex={!readOnly && usage?0:undefined} onClick={show}
+          onKeyDown={e=>{if(!readOnly && usage && (e.key==="Enter"||e.key===" ")){e.preventDefault();show()}}} key={f.serverId+"-"+f.x+"-"+f.y} style={{left:f.x,top:f.y,width:f.width,height:f.height}}>
           {f.cut && <svg width={f.width} height={f.height} aria-hidden="true">
             <path d={`M13 1 H${f.width-13} q12 0 12 12 V${f.height-13} q0 12 -12 12 H${f.cut.x+13} q-12 0 -12 -12 V${f.cut.y+11} q0 -12 -12 -12 H13 Q1 ${f.cut.y-1} 1 ${f.cut.y-13} V13 Q1 1 13 1Z`}/>
           </svg>}
@@ -179,17 +187,35 @@ function Architecture({resources, collectors, config,servers=[],samples=[],proje
           onFocus:wall ? ()=>wall.preview(r.projectIds) : undefined,
           onBlur:wall ? ()=>wall.preview() : undefined,
         };
+        const bindings=repos.filter(x=>x.resourceId===r.id && repositoryUrl(x.url));
         const content=<>
           <div className="row" style={{justifyContent:"space-between"}}>
             <span className="topo-kind row" style={{gap:5}}>
               <KindIcon kind={kind} size={11}/>{kind==="origin"?"回源":kindLabel[kind]??kind}
             </span>
-            {st && <span className="row" aria-label={statusLabel[st]} title={statusLabel[st]}><Lamp status={st}/></span>}
+            <span className="row" style={{gap:6,minWidth:0}}>
+              {bindings.map(x=>{
+                const branch=x.headBranch || x.branch || x.head?.slice(0,7);
+                const title=[x.name,branch,x.head?.slice(0,7),x.sha && "已部署 "+x.sha.slice(0,7)].filter(Boolean).join(" · ");
+                return <a key={x.projectId+x.name+x.url} className="topo-git" title={title}
+                  href={repositoryUrl(x.url)} target="_blank" rel="noopener noreferrer"
+                  aria-label={"打开 Git 仓库 · "+x.name}>
+                  <GitBranch size={13}/>{bindings.length===1 && nodeWidth>150 && <span>{branch || "Git"}</span>}
+                </a>;
+              })}
+              {st && <span className="row" aria-label={statusLabel[st]} title={statusLabel[st]}><Lamp status={st}/></span>}
+            </span>
           </div>
           <div className="topo-name">{name}</div>
           {detail && <div className="muted topo-caption">{detail}</div>}
           {withUsage && <NodeUsage values={sample?.lastValues}/>}
         </>;
+        if (readOnly) return <div key={r.id} {...props}>{content}</div>;
+        if (bindings.length) return <div key={r.id} {...props}>
+          {destination ? <Link className="topo-hit" aria-label={props.title} to={destination}/> :
+            <button type="button" className="topo-hit" aria-label={props.title} onClick={()=>setId(r.id)}/>}
+          {content}
+        </div>;
         if (destination) return <Link key={r.id} {...props} to={destination}>{content}</Link>;
         return <div key={r.id} {...props} role="button" tabIndex={0} aria-haspopup={wall?"dialog":undefined}
           onClick={()=>setId(r.id)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setId(r.id)}}}>
