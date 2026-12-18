@@ -1,8 +1,8 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {buildGraph} from "./src/lib/architecture.ts";
+import {buildGraph,layoutGraph} from "./src/lib/architecture.ts";
 import {layoutHealthGraph} from "./src/lib/healthLayout.ts";
-import {healthInterval,healthStatus,projectMembers,projectPath,systemResources,trafficSources,projectTraffic} from "./src/lib/systemHealth.ts";
+import {healthInterval,healthStatus,legacyProjectLinks,projectMembers,projectPath,systemResources,trafficSources,projectTraffic} from "./src/lib/systemHealth.ts";
 
 const resource=(id,kind,props={})=>({id,name:id,kind,endpoint:"",meta:null,provider:"",...props});
 const row=(id,...resources)=>({project:{name:id,id},resources});
@@ -48,7 +48,9 @@ test("LIVE uses the newest server timestamp and distinguishes cached, delayed an
   const good=pulse(now);
   assert.equal(healthInterval,15000);
   assert.deepEqual(healthStatus([pulse(now-1050,2),good,pulse(now,0)],now),{label:"LIVE",latest:now,total:3,fresh:3});
-  assert.equal(healthStatus([good,pulse(now,3,1)],now).label,"采样延迟");
+  assert.equal(healthStatus([good,pulse(now,3,1)],now).label,"LIVE");
+  assert.equal(healthStatus([pulse(now-15000,3,0)],now).label,"LIVE");
+  assert.equal(healthStatus([pulse(now-45000,3,0)],now).label,"等待采样");
   assert.equal(healthStatus([{...good,data:{}}],now).label,"定时采集");
   assert.equal(healthStatus([{...good,isError:true},good],now).label,"部分中断");
   assert.equal(healthStatus([good],now+31000).label,"连接中断");
@@ -67,6 +69,23 @@ test("missing storage edge uses exact origin or a unique domain project, respect
   assert.deepEqual(graphFor([row("cdn.example.com",store,{...cdn,meta:{source:"origin-alias.example.com"}})]).edges,[edge("public","bucket")]);
   assert.deepEqual(graphFor([row("one",store),row("two",cdn)]).edges,[]);
   assert.equal(store.upstream,undefined);
+});
+
+test("legacy project maps place a unique bucket and its CDN side by side without guessing between buckets",()=>{
+  const bucket=resource("bucket","storage",{endpoint:"assets.storage.example.com"});
+  const cdn=resource("entry","cdn",{endpoint:"https://cdn.example.com"});
+  const list=[bucket,cdn];
+  const links=legacyProjectLinks(list,"cdn.example.com");
+  assert.deepEqual(links,[edge("entry","bucket")]);
+  const layout=layoutGraph(buildGraph(list,{groups:[],links}),1600);
+  assert.equal(layout.arrows.length,1);
+  assert.equal(layout.positions.get("entry").y,layout.positions.get("bucket").y);
+  assert.ok(layout.positions.get("entry").x>layout.positions.get("bucket").x);
+  const more=[...list,resource("other","storage")];
+  assert.deepEqual(legacyProjectLinks(more,"cdn.example.com"),[]);
+  assert.deepEqual(legacyProjectLinks([bucket,{...cdn,meta:{source:bucket.endpoint}}],"Assets"),links);
+  assert.deepEqual(legacyProjectLinks([{...bucket,upstream:"entry"},cdn],"cdn.example.com"),[edge("bucket","entry")]);
+  assert.deepEqual(legacyProjectLinks([{...cdn,upstream:"other"},bucket],"cdn.example.com"),[edge("entry","other")]);
 });
 
 test("shared resources render once and use the newest reading for the matching host only",()=>{
@@ -105,14 +124,15 @@ function fixture() {
 
 test("29 resources keep their layer, one frame per host and distinct public / API edges",()=>{
   const graph=fixture();
-  for (const [width,height] of [[1470,980],[960,665],[790,580],[340,580]]) {
-    const layout=layoutHealthGraph(graph,width,height,2);
+  for (const width of [2300,1470,960,900,790,708,340]) {
+    const layout=layoutHealthGraph(graph,width,2);
     const {positions,arrows,frames,nodeWidth,canvas,headings}=layout;
     assert.equal(positions.size,29);
     assert.equal(arrows.length,graph.edges.length);
     assert.equal(headings.length,4);
-    const scale=Math.min(1,width/canvas,height/layout.height);
-    if (width>=790) assert.ok(nodeWidth*scale>155);
+    assert.ok(nodeWidth>=150);
+    if (width>=708) assert.ok(canvas<=width && width-canvas<4);
+    else assert.ok(canvas>=width);
     for (const [column,ids] of [
       ["managed1","managed2","store1","store2","db1","db2","db3"],
       ["service1","service2","worker","service3","service4","service5","service6"],
@@ -138,7 +158,7 @@ test("29 resources keep their layer, one frame per host and distinct public / AP
 
 test("explicit role overrides naming and missing layers do not waste columns",()=>{
   const graph=graphFor([row("one",resource("files-api","cdn",{meta:{role:"public"}}),resource("ui","frontend"))]);
-  const layout=layoutHealthGraph(graph,920,650);
+  const layout=layoutHealthGraph(graph,920);
   assert.deepEqual(layout.headings.map(h=>h.name),["用户入口"]);
   assert.equal(layout.positions.size,2);
 });

@@ -1,19 +1,21 @@
+import { ProjectSkeleton } from "../components/Skeletons";
 import { ProjectTraffic } from "../components/Architecture";
 import { projectGraph } from "../lib/architecture";
 import { useState, type CSSProperties } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Clock3, ChevronDown, ArrowLeft, Bot, Copy, Play, Trash2, RefreshCw, ShieldCheck, ShieldAlert, Pencil, Check, Activity, Network, ChevronRight, LayoutGrid, Loader2, FileText, MoreHorizontal } from "lucide-react";
+import { Clock3, ChevronDown, ArrowLeft, Bot, Play, Trash2, RefreshCw, ShieldCheck, ShieldAlert, Pencil, Check, Activity, Network, ChevronRight, LayoutGrid, Loader2, FileText, MoreHorizontal } from "lucide-react";
 import { boardRange, boardRanges } from "../lib/boardRange";
-import { useProject, useTasks, useInvalidate } from "../lib/queries";
+import { useProject, useInvalidate } from "../lib/queries";
 import { del, patch, post } from "../lib/api";
 import { cx, fmtNum, kindLabel, providerLabel, relTime, statusLabel } from "../lib/format";
 import type { Action, Collector, ProjectDetail, Widget } from "../lib/types";
-import { Empty, Field, Lamp, Modal, Skel, StatusIcon, StatusPill, Tabs, Toggle, toast } from "../components/ui";
+import { Empty, Field, Lamp, Modal, StatusIcon, StatusPill, Tabs, Toggle, toast } from "../components/ui";
 import { WidgetStudio } from "../components/WidgetStudio";
 import { SourceEditor } from "../components/SourceEditor";
 import { WidgetBody, WidgetCard, viewStyle } from "../components/Widget";
 import { RankingEditor } from "../components/Ranking";
 import { TopologyView, KindIcon } from "../components/Topology";
+import { TaskBoard } from "../components/TaskBoard";
 import { AgentChat } from "../components/AgentChat";
 import { Markdown } from "../components/Markdown";
 import { LiveIndicator } from "../components/LiveIndicator";
@@ -40,7 +42,7 @@ function ProjectOverview({ d, onTab }: { d: ProjectDetail; onTab: (tab: Tab) => 
           <button onClick={() => onTab("resources")}>链路与资源 <ChevronRight size={14} /></button>
         </div>
         <div className="architecture-body" style={{height:graph?.config.view?.height,overflow:graph?.config.view?.height?"auto":undefined}}>
-          {graph?.config.view?.code ? <WidgetBody w={graph}/> : <TopologyView projectId={d.summary.project.id} servers={d.servers} samples={d.collectors} config={projectGraph(d.board)} resources={resources} collectors={collectors} />}
+          {graph?.config.view?.code ? <WidgetBody w={graph}/> : <TopologyView projectId={d.summary.project.id} projectName={d.summary.project.name} servers={d.servers} samples={d.collectors} config={projectGraph(d.board)} resources={resources} collectors={collectors} />}
         </div>
       </section>
       <section className="panel project-summary">
@@ -121,7 +123,7 @@ function Resources({ d }: { d: ProjectDetail }) {
     <div className="stack" style={{ gap: 16 }}>
       <div className="panel">
         <div className="panel-body" style={{ paddingTop: 14 }}>
-          <TopologyView projectId={d.summary.project.id} servers={d.servers} samples={d.collectors} config={projectGraph(d.board)} resources={rs} collectors={d.summary.collectors} />
+          <TopologyView projectId={d.summary.project.id} projectName={d.summary.project.name} servers={d.servers} samples={d.collectors} config={projectGraph(d.board)} resources={rs} collectors={d.summary.collectors} />
         </div>
       </div>
       {rs.length > 0 && (
@@ -273,92 +275,6 @@ function CollectorRow({ c }: { c: Collector }) {
         >
           <Trash2 size={13} />
         </button>
-      </div>
-    </div>
-  );
-}
-
-function Tasks({ d }: { d: ProjectDetail }) {
-  const { data: tasks, isLoading } = useTasks(d.summary.project.id);
-  const token = d.summary.project.ingestToken ?? "";
-  const curl = `curl -X POST ${d.ingestUrl}/tasks \\\n  -H "Authorization: Bearer ${token}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"externalId":"run-001","name":"日报生成","group":"skill","status":"running","progress":40}'`;
-  const t = d.summary.tasks24h;
-  const progressWidget: Widget = { id: "tmp", projectId: d.summary.project.id, title: "", type: "progress", size: "lg", pinned: false, order: 0, config: {}, data: { counts: t, hourly: undefined } };
-  return (
-    <div className="stack" style={{ gap: 16 }}>
-      <div className="split">
-        <div className="panel">
-          <div className="panel-head">
-            <div className="panel-title">最近 24 小时</div>
-          </div>
-          <div className="panel-body">
-            <WidgetBody w={progressWidget} />
-          </div>
-        </div>
-        <div className="panel">
-          <div className="panel-head">
-            <div className="panel-title">任务上报接口</div>
-            <button className="btn ghost sm" disabled={!token} onClick={async () => {
-              try { await navigator.clipboard.writeText(curl.replace(/\\\n\s+/g, " ")); toast("已复制含密钥的命令，请勿发送到对话中"); }
-              catch { toast("当前浏览器不允许访问剪贴板", "error"); }
-            }}>
-              <Copy size={12} /> 复制完整命令（含密钥）
-            </button>
-          </div>
-          <div className="panel-body stack" style={{ gap: 8 }}>
-            <div className="muted" style={{ fontSize: 12.5 }}>
-              <button className="btn sm" disabled={!token} onClick={async () => {
-                try { await navigator.clipboard.writeText(token); toast("已复制上报密钥，请勿发送到对话中"); }
-                catch { toast("无法访问剪贴板", "error"); }
-              }}>复制上报密钥</button> 业务系统在任务开始、进度变化、结束时调用。<span className="mono">status</span> 为 queued / running / success / failed，失败会立即推送。
-            </div>
-            <div className="code-block" style={{ fontSize: 11 }}>
-              {token ? curl.replace(token, "$PILOTHOUSE_INGEST_TOKEN") : curl}
-            </div>
-          </div>
-        </div>
-      </div>
-      <div className="panel">
-        {isLoading ? (
-          <div className="panel-body">
-            <Skel h={120} />
-          </div>
-        ) : !tasks?.length ? (
-          <div className="panel-body muted">还没有任务上报。把上面的接口加到你的任务执行代码里，或者让 Agent 帮你改。</div>
-        ) : (
-          <div className="table-scroll">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>任务</th>
-                  <th>分组</th>
-                  <th>状态</th>
-                  <th>进度</th>
-                  <th className="hide-sm">信息</th>
-                  <th>更新</th>
-                </tr>
-              </thead>
-              <tbody>
-                {tasks.map((x) => (
-                  <tr key={x.id}>
-                    <td>{x.name || x.externalId}</td>
-                    <td className="muted">{x.group}</td>
-                    <td>
-                      <span className={cx("pill", x.status === "success" ? "ok" : x.status === "failed" ? "down" : x.status === "running" ? "accent" : "")}>{statusLabel[x.status]}</span>
-                    </td>
-                    <td className="mono tnum">{x.progress.toFixed(0)}%</td>
-                    <td className="muted hide-sm" style={{ maxWidth: 320 }}>
-                      {x.message}
-                    </td>
-                    <td className="muted mono" style={{ fontSize: 11.5, whiteSpace: "nowrap" }}>
-                      {relTime(x.updatedAt)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
       </div>
     </div>
   );
@@ -619,20 +535,7 @@ export default function ProjectPage() {
   const [desc, setDesc] = useState("");
 
   if (error) return <div className="notice error">{(error as Error).message}</div>;
-  if (isLoading || !d)
-    return (
-      <div className="stack">
-        <Skel h={34} w={260} />
-        <Skel h={120} />
-        <div className="grid">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="w-sm">
-              <Skel h={130} />
-            </div>
-          ))}
-        </div>
-      </div>
-    );
+  if (isLoading || !d) return <ProjectSkeleton id={id} tab={tab}/>;
 
   const p = d.summary.project;
   const t24 = d.summary.tasks24h;
@@ -745,7 +648,7 @@ export default function ProjectPage() {
             ))}
           </div>
         ))}
-      {tab === "tasks" && <Tasks d={d} />}
+      {tab === "tasks" && <TaskBoard key={p.id} d={d} />}
       {tab === "alerts" && <Alerts d={d} />}
       {tab === "memory" && <Memory d={d} onAgent={() => setTab("agent")} />}
       {tab === "agent" && (

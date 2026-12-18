@@ -1,3 +1,4 @@
+import { ChartSkeleton } from "./Skeletons";
 import { ResourceUsage } from "./ResourceUsage";
 import { MonitorHistory } from "./MonitorHistory";
 import { useState } from "react";
@@ -31,7 +32,7 @@ export function ResourceInfo({r,graph,collectors,close,projectId}:{projectId?:st
   const sampler=collectors.find(c=>c.resourceId===r.id && (c.type==="docker"||c.type==="server"));
   return createPortal(<Modal wide={!!sampler || !!projectId} title={r.name} onClose={close}>
     <div className="arch-info">
-      {projectId && <ResourceUsage key={r.id} project={projectId} resource={r} provider={providerLabel[r.provider] || r.provider}/>}
+      {projectId && <ResourceUsage compact={!!sampler} key={r.id} project={projectId} resource={r} provider={providerLabel[r.provider] || r.provider}/>}
       {sampler && <MonitorHistory id={sampler.id}/>}
       {r.kind!=="cdn" && r.kind!=="domain" && r.kind!=="origin" && <div>
         <small>所属服务器{r.projectIds.length>1 && " · 同步到共享此资源的所有项目"}</small>
@@ -100,6 +101,7 @@ export function ProjectTraffic({config,project}:{config:TopologyConfig;project:s
         <button aria-pressed={requests} onClick={()=>setRequests(true)}>请求数</button>
       </div>}
     </div>
+    {queries.every(q=>q.isLoading) ? <ChartSkeleton height={196}/> : <>
     <div className="arch-series">
       <span>{daily?"今日累计 · UTC+8":"近 "+boardRanges[range]}</span>
       {series.map((s,i)=><strong key={s.label}>{series.length>1?s.label+" ":""}{queries[i].isError?"读取失败":s.total!=null?fmtNum(s.total,requests?0:2)+" "+unit:queries[i].isLoading?"加载中…":"暂无采样"}</strong>)}
@@ -107,5 +109,6 @@ export function ProjectTraffic({config,project}:{config:TopologyConfig;project:s
     </div>
     {interval && series.every(s=>!s.points.length) && <small className="muted">等待下一次采样计算增量</small>}
     {series.some(s=>s.points.length>0) && <TimeChart kind="area" from={from} to={to} bucketMinutes={bucketMinutes} series={series} height={158} unit={unit} decimals={requests?0:2}/>}
+    </>}
   </section>;
 }

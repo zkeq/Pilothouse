@@ -1,10 +1,11 @@
+import { OverviewSkeleton } from "../components/Skeletons";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { FolderKanban, Bell, ListChecks, Server, ArrowUpRight, Radio, Activity, TriangleAlert, CircleAlert, ChartSpline, ChevronDown, Terminal, CheckCheck, Boxes } from "lucide-react";
 import { useOverview } from "../lib/queries";
 import { relTime, statusLabel, usageCurveLabel } from "../lib/format";
 import type { Overview as OverviewData } from "../lib/types";
-import { Lamp, Skel } from "../components/ui";
+import { Lamp } from "../components/ui";
 import { WidgetCard, viewStyle } from "../components/Widget";
 import { UsageTrend } from "../components/UsageTrend";
 import { TimeChart, type ChartSeries } from "../components/charts";
@@ -149,7 +150,7 @@ export default function Overview() {
   const {data, error} = useOverview();
   return (
     <>
-      {error ? <div className="notice error">{error.message}</div> : data ? <Dashboard data={data} /> : <Skel h={390}/>}
+      {error ? <div className="notice error">{error.message}</div> : data ? <Dashboard data={data} /> : <OverviewSkeleton/>}
     </>
   );
 }

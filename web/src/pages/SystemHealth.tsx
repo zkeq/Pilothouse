@@ -1,7 +1,8 @@
+import { ChartSkeleton, MapSkeleton, RowsSkeleton } from "../components/Skeletons";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, ChartSpline, Cpu, HardDrive, Maximize, MemoryStick, Minimize, Server } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, ChartSpline, Cpu, HardDrive, Maximize2, MemoryStick, Minimize2, Server } from "lucide-react";
 import { api, get } from "../lib/api";
 import { fmtNum, relTime } from "../lib/format";
 import { healthInterval, healthStatus, projectPath, projectTraffic, systemResources, trafficSources, type HealthPulse, type ProjectPreview, type ProjectMap } from "../lib/systemHealth";
@@ -9,7 +10,7 @@ import { usageAmount } from "../lib/usageBreakdown";
 import type { Collector, Overview, OverviewRow, Point, ServerInfo, Widget } from "../lib/types";
 import { TopologyView } from "../components/Topology";
 import { SERIES, TimeChart } from "../components/charts";
-import { Lamp, Skel, StatusPill, toast } from "../components/ui";
+import { Lamp, StatusPill, toast } from "../components/ui";
 import "../system-health.css";
 
 type Pulse = {server:ServerInfo; samples:Collector[]; live?:HealthPulse};
@@ -49,12 +50,12 @@ function useHealthClock() {
 const percent=(n?:number)=>n==null?"—":fmtNum(n,1).replace(/\.0$/,"")+"%";
 const rate=(n?:number)=>n==null?"—":n>=1000?fmtNum(n/1000)+" Mbps":fmtNum(n)+" Kbps";
 
-function ResourceMap({rows,maps,servers,samples,fit,highlighted,preview}:Data & {servers:ServerInfo[];samples:Collector[];fit:boolean}) {
+function ResourceMap({rows,maps,servers,samples,highlighted,preview}:Data & {servers:ServerInfo[];samples:Collector[]}) {
   const {resources,config,readings}=systemResources(rows,maps,samples);
   if (!resources.length) return <p className="wall-blank">暂无关联资源</p>;
   const projectNames=new Map(rows.map(({project})=>[project.id,project.name]));
   return <TopologyView resources={resources} config={config} servers={servers}
-    collectors={rows.flatMap(row=>row.collectors ?? [])} samples={[...readings.values()]} wall={{fit,projectNames,highlighted,preview}}/>;
+    collectors={rows.flatMap(row=>row.collectors ?? [])} samples={[...readings.values()]} wall={{projectNames,highlighted,preview}}/>;
 }
 
 const gauges=[["cpu_pct","CPU",Cpu,"var(--s1)"],["mem_pct","内存",MemoryStick,"var(--s2)"],["disk_pct","存储",HardDrive,"var(--s3)"]] as const;
@@ -106,7 +107,7 @@ function Traffic({rows,maps,board,highlighted,preview}:Data & {board:Widget[]}) 
     {visible.some(line=>line.points.length) ?
       <TimeChart series={visible} kind="line" from={to-86400} to={to} height={192}
         formatValue={v=>usageAmount(v,"MB")} unit="MB" showLegend={false} bucketMinutes={60}/> :
-      <p className="wall-blank">{loading?"正在读取流量…":"暂无流量采样"}</p>}
+      loading ? <ChartSkeleton height={192}/> : <p className="wall-blank">暂无流量采样</p>}
     <div className="wall-projects">
       {lines.map(line=><Link key={line.id} to={projectPath(line.id)} title={line.label+" · 查看项目详情"}
         data-related={highlighted?.includes(line.id)}
@@ -129,11 +130,10 @@ function Fullscreen() {
   if (!document.fullscreenEnabled) return null;
   return <button className="btn icon" title={active?"退出全屏":"全屏"} aria-label={active?"退出全屏":"全屏"} onClick={()=>{
     (active?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>toast("当前环境不支持全屏","error"));
-  }}>{active?<Minimize size={16}/>:<Maximize size={16}/>}</button>;
+  }}>{active?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>;
 }
 
 export default function SystemHealth() {
-  const [fit,setFit]=useState(true);
   const [highlighted,preview]=useState<string[]>();
   const now=useHealthClock();
   const overview=useQuery({...healthQuery,queryKey:["health","overview"],queryFn:()=>get<Overview>("/api/overview")});
@@ -170,16 +170,17 @@ export default function SystemHealth() {
         <Link to="/" aria-label="返回总控台"><ArrowLeft size={16}/>系统健康总览</Link>
         <div className="project-live" data-live={label==="LIVE"}
           title={`每 ${seconds} 秒刷新，服务器与容器已更新 ${status.fresh}/${status.total} 个采集器。流量趋势读取已记录的数据。`}>
-          <span/>{label}<time>{seconds}s{status.latest>0 && " · "+new Date(status.latest).toLocaleTimeString("zh-CN",{hour12:false})}</time>
+          <span/>{label==="LIVE"?"实时":label}
+          {status.latest>0 && <time>{new Date(status.latest).toLocaleTimeString("zh-CN",{hour12:false})}</time>}
         </div>
         {topology.some(q=>q.isError)&&<small>部分连线按上游关系显示</small>}
-        <button className="wall-fit" onClick={()=>setFit(!fit)} title={fit?"按原尺寸查看，可滚动":"让所有资源在一屏内显示"}>{fit?"原始大小":"适应窗口"}</button>
         <Fullscreen/>
       </div>
-      {overview.data && servers.data ? <ResourceMap {...focus} maps={maps} servers={hosts} samples={samples} fit={fit}/> :
-        error ? <div className="notice error">{error.message}</div> : <Skel h={280}/>}
+      {overview.data && servers.data ? <ResourceMap {...focus} maps={maps} servers={hosts} samples={samples}/> :
+        error ? <div className="notice error">{error.message}</div> : <MapSkeleton/>}
     </section>
     <aside aria-label="服务器和资源流量">
+      {servers.isLoading && <div className="panel"><RowsSkeleton count={3}/></div>}
       {hosts.map((s,i)=>{
         const p=pulses[i];
         const state=healthStatus([p],now);

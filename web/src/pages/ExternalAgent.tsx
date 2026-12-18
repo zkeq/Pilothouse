@@ -1,3 +1,4 @@
+import { RowsSkeleton, WidgetSkeleton } from "../components/Skeletons";
 import { useRef, useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -7,7 +8,7 @@ import { activeConnection } from "../lib/conn";
 import { agentDocs, agentPrompt, externalPath, keysPath, type Credential, type ExternalAccess, type ExternalKey } from "../lib/externalAgent";
 import { relTime } from "../lib/format";
 import { copyText } from "../components/AgentSteps";
-import { Field, Modal, Skel, toast } from "../components/ui";
+import { Field, Modal, toast } from "../components/ui";
 import "../external-agent.css";
 
 const scopes = { panel: "面板编辑", ops: "服务器运维" };
@@ -215,7 +216,7 @@ export default function ExternalAgent() {
     {error && <div className="notice error">{old
       ? <>当前服务端还没有外置 Agent 接口。<Link to="/settings">前往设置更新服务端 <ArrowUpRight size={14}/></Link></>
       : <>{error.message} <button className="btn sm" onClick={()=>refetch()}>重新加载</button></>}</div>}
-    {isLoading ? <Skel h={240}/> : <div className="ext-layout">
+    {isLoading ? <div className="ext-layout"><div className="panel"><RowsSkeleton/></div><div className="panel sk-inset"><WidgetSkeleton/><RowsSkeleton/></div></div> : <div className="ext-layout">
       <KeyList items={keys} selected={current?.id} select={select} create={()=>setCreating(true)} disabled={!data || busy}/>
       <div className="ext-detail">
         <AgentAccess key={current?.id || "empty"} item={current} credentials={credentials} base={base} refresh={()=>refetch()} busy={busy} setBusy={setBusy}/>

@@ -40,6 +40,9 @@ const TOOL_LABEL: Record<string, string> = {
   ph_upsert_action: "定义运维动作",
   ph_run_action: "执行运维动作",
   ph_notify: "推送通知",
+  ph_get_channel: "读取通知渠道",
+  ph_upsert_channel: "维护通知渠道",
+  ph_test_channel: "验证通知渠道",
   ph_delete: "删除对象",
 };
 

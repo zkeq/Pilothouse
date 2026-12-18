@@ -1,3 +1,35 @@
+.client-update {
+  --app-region: no-drag;
+  width: min(420px, calc(100% - 32px));
+  max-height: 85dvh;
+  margin: auto;
+  padding: clamp(16px, 5vw, 24px);
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: 0 20px 80px #0003;
+}
+.client-update::backdrop { background: #090a0e70; backdrop-filter: blur(4px); }
+.update-header { display: flex; gap: 14px; align-items: center; }
+.update-header > span {
+  display: grid; place-items: center; width: 44px; height: 44px;
+  color: var(--s1); background: color-mix(in srgb, currentColor 10%, transparent); border-radius: 13px;
+}
+.update-header > span[data-error=true] { color: var(--warn); }
+.update-header h2 { margin: 0 0 4px; font-size: 18px; }
+.update-header small, .update-meter { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); }
+.update-header b, .update-meter strong { color: var(--text); }
+.client-update p { white-space: pre-line; overflow-wrap: anywhere; margin: 20px 0 0; font-size: 14px; line-height: 1.7; color: var(--text-2); max-height: 35dvh; overflow: auto; }
+.update-meter { margin-top: 22px; }
+.update-meter progress { display: block; width: 100%; height: 8px; accent-color: var(--s1); border-radius: 6px; overflow: hidden; }
+.update-meter progress[value] { appearance: none; }
+.update-meter progress::-webkit-progress-bar { background: var(--panel-3); }
+.update-meter progress::-webkit-progress-value { background: var(--s1); border-radius: 6px; transition: width .15s linear; }
+.update-meter > div { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
+.client-update footer { display: flex; justify-content: end; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+[data-client=android] .client-update .btn { min-height: 44px; }
+
 /* Keep the OS controls over the same surface as the workspace actions. */
 [data-client="desktop"] .topbar {
   --app-region: drag;

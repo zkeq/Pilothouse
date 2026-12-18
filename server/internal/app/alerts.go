@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -155,14 +156,15 @@ func fmtNum(v float64) string {
 }
 
 // Notify pushes a message to every enabled channel whose severity floor allows it.
-func (e *AlertEngine) Notify(projectID, severity, title, message string) {
+func (e *AlertEngine) Notify(projectID, severity, title, message string) (sent, failed int) {
 	var chans []Channel
 	projectName := ""
 	e.app.Store.Read(func(st *State) {
 		for _, c := range st.Channels {
-			if c.Enabled && severityRank[severity] >= severityRank[orDefault(c.MinSeverity, "warning")] {
+			if c.Enabled && (c.ProjectID == "" || c.ProjectID == projectID) && severityRank[severity] >= severityRank[orDefault(c.MinSeverity, "warning")] {
 				cc := *c
 				cc.Config = copyMap(c.Config)
+				cc.Secrets = copyMap(c.Secrets)
 				chans = append(chans, cc)
 			}
 		}
@@ -170,11 +172,35 @@ func (e *AlertEngine) Notify(projectID, severity, title, message string) {
 			projectName = p.Name
 		}
 	})
-	if projectName != "" {
-		title = "[" + projectName + "] " + title
-	}
+	event := notification{ProjectID: projectID, Project: projectName, Severity: severity, Title: title, Message: message, At: time.Now().Unix()}
 	for _, c := range chans {
-		err := e.Send(c, title, message)
+		result, err := e.deliver(context.Background(), c, event, false)
+		if err != nil {
+			failed++
+			log.Printf("notify %s: delivery failed", c.ID)
+		} else if result.Sent {
+			sent++
+		}
+	}
+	return
+}
+
+func (e *AlertEngine) deliver(ctx context.Context, c Channel, event notification, preview bool) (channelResult, error) {
+	var result channelResult
+	var err error
+	if c.Type == "script" {
+		result, err = deliverScript(ctx, scriptClient, c, event, preview)
+	} else if preview {
+		result.Preview = true
+	} else {
+		title := event.Title
+		if event.Project != "" {
+			title = "[" + event.Project + "] " + title
+		}
+		err = e.Send(c, title, event.Message)
+		result.Sent = err == nil
+	}
+	if !preview && !result.Skipped {
 		now := time.Now()
 		id := c.ID
 		_ = e.app.Store.Write(func(st *State) error {
@@ -190,10 +216,8 @@ func (e *AlertEngine) Notify(projectID, severity, title, message string) {
 			}
 			return nil
 		})
-		if err != nil {
-			log.Printf("notify %s: %v", c.Name, err)
-		}
 	}
+	return result, err
 }
 
 func orDefault(s, d string) string {

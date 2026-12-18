@@ -1289,12 +1289,6 @@ select {
   color: var(--muted);
   font-size: 13px;
 }
-.skel {
-  background: linear-gradient(90deg, var(--panel-2) 0%, var(--panel-3) 50%, var(--panel-2) 100%);
-  background-size: 200% 100%;
-  animation: shimmer 1.3s infinite;
-  border-radius: 8px;
-}
 @keyframes shimmer {
   to {
     background-position: -200% 0;

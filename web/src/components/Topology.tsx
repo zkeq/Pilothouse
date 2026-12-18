@@ -1,10 +1,12 @@
+import { MapSkeleton } from "./Skeletons";
 import { MonitorDialog } from "./MonitorHistory";
 import { HostUsage, NodeUsage } from "./Usage";
 import { ResourceInfo } from "./Architecture";
 import { buildGraph, layoutGraph, nodeLabel, projectGraph, type DiagramLayout, type TopologyConfig } from "../lib/architecture";
-import { projectMembers, projectPath, type ProjectPreview } from "../lib/systemHealth";
+import { legacyProjectLinks, projectMembers, projectPath, type ProjectPreview } from "../lib/systemHealth";
 import { layoutHealthGraph } from "../lib/healthLayout";
-import { Fragment, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useId, useState } from "react";
+import { DiagramCanvas } from "./DiagramCanvas";
 import { Link } from "react-router-dom";
 import { Box, Cloud, Container, Database, Globe, HardDrive, Layers, Monitor, Server, Workflow } from "lucide-react";
 import type { Collector, ServerInfo, CollectorBrief, Resource } from "../lib/types";
@@ -97,11 +99,9 @@ export function ChainLine({ resources, collectors, max = 5 }: { resources: Resou
 }
 
 type DiagramProps={resources:Resource[]; collectors:CollectorBrief[]; servers?:ServerInfo[]; samples?:Collector[]; projectId?:string; onServer?:boolean;
-  wall?:ProjectPreview & {projectNames:Map<string,string>;fit:boolean}};
+  wall?:ProjectPreview & {projectNames:Map<string,string>}};
 function Architecture({resources, collectors, config,servers=[],samples=[],projectId,onServer,wall}: DiagramProps & {config:TopologyConfig}) {
-  const ref = useRef<HTMLDivElement>(null);
   const [width,setWidth] = useState(0);
-  const [availableHeight,setAvailableHeight] = useState(0);
   const globalView=!!wall;
   const [id,setId] = useState("");
   const [target,setTarget]=useState<{id:string;name:string}|null>(null);
@@ -111,30 +111,17 @@ function Architecture({resources, collectors, config,servers=[],samples=[],proje
   const projects=wall?.highlighted;
   const members=projects?.length ? projectMembers(graph,projects) : undefined;
   const linked=(e:{from:string;to:string})=>members && members.has(e.from) && members.has(e.to);
-  useLayoutEffect(()=>{
-    const el=ref.current!;
-    const measure=()=>{
-      setWidth(Math.max(0,el.clientWidth-(globalView?12:6)));
-      if (globalView) setAvailableHeight(window.innerWidth>1080 ? Math.max(0,el.clientHeight-12) : 0);
-    };
-    const ro=new ResizeObserver(measure);
-    measure();
-    ro.observe(el);
-    return ()=>ro.disconnect();
-  },[globalView]);
   const hosts=servers.map(server=>{
     const usage=samples.find(c=>c.enabled&&c.type==="server"&&c.config?.serverId===server.id) || server.monitor;
     return {server,usage};
   });
   const diskCount=Math.max(0,...hosts.map(h=>h.usage?.lastData?.disks?.length||0));
-  const layout:DiagramLayout=globalView ? layoutHealthGraph(graph,availableHeight?width:880,availableHeight||850,diskCount) :
+  const layout:DiagramLayout=globalView ? layoutHealthGraph(graph,width,diskCount) :
     layoutGraph(graph,width,diskCount,onServer);
   const {canvas,height,nodeWidth,nodeHeight,positions,arrows,frames}=layout;
-  const zoom=wall?.fit && width && availableHeight ? Math.min(1,width/canvas,availableHeight/height) : 1;
-  return <div className="topo-scroll" ref={ref}>
-    {width > 0 && canvas*zoom > width + 6 && <small className="topo-drag-hint">左右滑动查看完整架构</small>}
-    {!positions.size ? <span className="muted">架构中的资源已移除</span> :
-    <div className="topo-graph" style={{width:canvas,height,zoom:globalView?zoom:undefined}}>
+  if (!positions.size) return <span className="muted">架构中的资源已移除</span>;
+  return <>
+    <DiagramCanvas key={projectId} wall={globalView} alignWidth={!globalView && !onServer} width={canvas} height={height} onWidth={setWidth}>
       {layout.headings?.map(h=><div className="wall-layer" key={h.name} style={{left:h.x,width:nodeWidth}}>{h.name}</div>)}
       {frames.map(f=>{
         if (f.provider && f.kind) return <div key={f.serverId} className="host-frame"
@@ -208,59 +195,26 @@ function Architecture({resources, collectors, config,servers=[],samples=[],proje
           {content}
         </div>;
       })}
-    </div>}
+    </DiagramCanvas>
 
     {target && <MonitorDialog target={target} close={()=>setTarget(null)}/>}
     {selected && (wall ? <Modal title={"选择所属项目 · "+selected.name} onClose={()=>{setId("");wall.preview();}}>
       <div className="stack">{selected.projectIds.map(pid=>
         <Link key={pid} className="btn" to={projectPath(pid)}>{wall.projectNames.get(pid) || pid} ↗</Link>)}</div>
     </Modal> : <ResourceInfo projectId={projectId} r={selected} graph={graph} collectors={collectors} close={()=>setId("")}/>)}
-  </div>;
+  </>;
 }
 
-export function TopologyView({ resources, collectors, config, ...extra }: DiagramProps & {config?:TopologyConfig}) {
+export function TopologyView({ resources, collectors, config, projectName="", ...extra }: DiagramProps & {config?:TopologyConfig;projectName?:string}) {
   if (config) return <Architecture {...extra} resources={resources} collectors={collectors} config={config} />;
-  const links = resources.flatMap(r=>r.upstream ? [{from:r.id,to:r.upstream}] : []);
-  if (resources.some(r=>r.serverId || r.kind==="cdn") || new Set(links.map(e=>e.to)).size < links.length) {
-    const groups=[{name:"项目",resource_ids:resources.map(r=>r.id)}];
-    return <Architecture {...extra} resources={resources} collectors={collectors} config={{groups,links}}/>;
-  }
-  const chains = buildChains(resources);
+  const links = legacyProjectLinks(resources,projectName);
   if (!resources.length) return <div className="muted" style={{ fontSize: 12.5 }}>还没有关联资源。在 Agent 中描述你的部署方式，例如“前端在 EdgeOne，后端是 hk-api-1 上的 api 容器”。</div>;
-  return (
-    <div className="topology-map">
-      {chains.map((chain, ci) => (
-        <div className={chain.length === 1 ? "topology isolated" : "topology"} key={ci}>
-          {chain.map((r, i) => {
-            const st = nodeStatus(r, collectors);
-            return (
-              <Fragment key={r.id}>
-                {i > 0 && <div className="topo-link" />}
-                <div className="topo-node" title={[r.name,r.endpoint].filter(Boolean).join(" · ")}>
-                  <div className="row" style={{ justifyContent: "space-between" }}>
-                    <span className="topo-kind row" style={{ gap: 5 }}>
-                      <KindIcon kind={r.kind} size={11} />
-                      {kindLabel[r.kind] ?? r.kind}
-                    </span>
-                    {st && <Lamp status={st} />}
-                  </div>
-                  <div style={{ fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.name}</div>
-                  <div className="muted" style={{ fontSize: 11.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {providerLabel[r.provider] ?? r.provider}
-                    {r.endpoint ? " · " + r.endpoint.replace(/^https?:\/\//, "") : ""}
-                  </div>
-                </div>
-              </Fragment>
-            );
-          })}
-        </div>
-      ))}
-    </div>
-  );
+  const groups=[{name:"项目",resource_ids:resources.map(r=>r.id)}];
+  return <Architecture {...extra} resources={resources} collectors={collectors} config={{groups,links}}/>;
 }
 
 export function Topology({ projectId }: { projectId: string }) {
-  const { data } = useProject(projectId);
-  if (!data) return <div className="skel" style={{ height: 70 }} />;
-  return <TopologyView servers={data.servers} samples={data.collectors} projectId={projectId} config={projectGraph(data.board)} resources={data.summary.resources} collectors={data.summary.collectors} />;
+  const { data, error } = useProject(projectId);
+  if (!data) return error ? <div className="notice error">{error.message}</div> : <MapSkeleton/>;
+  return <TopologyView servers={data.servers} samples={data.collectors} projectId={projectId} projectName={data.summary.project.name} config={projectGraph(data.board)} resources={data.summary.resources} collectors={data.summary.collectors} />;
 }

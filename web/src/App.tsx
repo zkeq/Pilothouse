@@ -6,6 +6,8 @@ import { activeConnection, setActive } from "./lib/conn";
 if (typeof location !== "undefined" && new URLSearchParams(location.search).has("demo") && !activeConnection()) setActive("demo");
 import { Shell } from "./components/Shell";
 import { Toaster } from "./components/ui";
+import { clientVersion } from "./lib/native";
+import ClientUpdate from "./components/ClientUpdate";
 import Connect from "./pages/Connect";
 import Projects from "./pages/Projects";
 import Overview from "./pages/Overview";
@@ -32,6 +34,7 @@ export default function App() {
   return (
     <>
       <Toaster />
+      {clientVersion && <ClientUpdate/>}
       <Routes>
         <Route path="/connect" element={<Connect />} />
         {authed ? (

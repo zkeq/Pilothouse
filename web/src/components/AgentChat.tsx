@@ -1,3 +1,4 @@
+import { ChatSkeleton } from "./Skeletons";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -675,10 +676,7 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead }:
       <div className="chat-scroll" ref={scrollRef} onScroll={e=>{if(e.currentTarget.scrollTop<=12)older()}} onWheel={e=>{if(e.deltaY<0 && e.currentTarget.scrollTop<=12)older()}}><div className="chat-transcript">
         {more && !loading && <button className="history-before" onClick={older} disabled={paging}>{paging?"加载中…":"加载更早的记录"}</button>}
         {loading ? (
-          <div className="stack">
-            <div className="skel" style={{ height: 18, width: "60%" }} />
-            <div className="skel" style={{ height: 60 }} />
-          </div>
+          <ChatSkeleton/>
         ) : items.length === 0 ? (
           <div className="chat-welcome">
             <span><Terminal size={25}/></span>

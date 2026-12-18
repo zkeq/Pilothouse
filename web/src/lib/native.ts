@@ -1,9 +1,15 @@
 // The hosts inject these small APIs before the SPA loads. Browser builds
 // have no VITE_CLIENT_VERSION and never call a native bridge.
+export type UpdateAction = "check" | "status" | "download" | "cancel" | "install";
+export type UpdateState = {
+  phase: "checking" | "current" | "available" | "downloading" | "verifying" | "cancelling" | "cancelled" | "ready" | "disabled" | "failed";
+  received?: number; total?: number; version?: string; notes?: string;
+};
+
 type Host = Window & {
-  mygo?: { call(method: string, ...args: unknown[]): Promise<void> };
+  mygo?: { call<T = void>(method: string, ...args: unknown[]): Promise<T> };
   Capacitor?: { Plugins: {
-    ClientUpdate: { check(): Promise<void> };
+    ClientUpdate: { update(options: {action: UpdateAction}): Promise<UpdateState> };
     SystemBars: { setStyle(options: { style: string }): Promise<void> };
   } };
 };
@@ -30,8 +36,8 @@ export function setClientZoom(percent: number) {
   window.dispatchEvent(new Event(zoomKey));
 }
 
-export function checkClientUpdate() {
-  return mygo ? mygo.call("Client.CheckUpdate") : plugins!.ClientUpdate.check();
+export function clientUpdate(action: UpdateAction) {
+  return mygo ? mygo.call<UpdateState>("Client.Update", action) : plugins!.ClientUpdate.update({action});
 }
 
 if (clientVersion) {

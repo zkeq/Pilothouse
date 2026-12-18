@@ -1,3 +1,4 @@
+import { WidgetSkeleton } from "./Skeletons";
 import { useState, lazy, Suspense } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -162,9 +163,9 @@ export function WidgetStudio({w,projectId,close}:Props) {
         <pre>{JSON.stringify(preview?.data??w?.data??{},(_k,v)=>Array.isArray(v)&&v.length>4?v.slice(0,4):v,2).slice(0,4800)}</pre>
       </details>
       {preview && <section className="studio-preview"><small>{preview.key===key?"数据预览":"已修改，请重新预览"}</small>
-        {preview.code ? <Suspense fallback={null}><CustomWidget code={preview.code} data={preview.data} title={title} unit={unit} height={view.height} onResult={setResult}/></Suspense> : <WidgetBody w={previewWidget}/>}
+        {preview.code ? <Suspense fallback={<WidgetSkeleton height={view.height}/>}><CustomWidget code={preview.code} data={preview.data} title={title} unit={unit} height={view.height} onResult={setResult}/></Suspense> : <WidgetBody w={previewWidget}/>}
         {miniCode && preview.key===key && <><small>首页小卡片</small>
-          <Suspense fallback={null}><CustomWidget code={miniCode} data={preview.data} title={title} unit={unit} height={72} onResult={setMiniResult}/></Suspense>
+          <Suspense fallback={<WidgetSkeleton height={72}/>}><CustomWidget code={miniCode} data={preview.data} title={title} unit={unit} height={72} onResult={setMiniResult}/></Suspense>
         </>}
       </section>}
       {(error||result||miniResult) && <div className="notice error">{error||result||miniResult}</div>}

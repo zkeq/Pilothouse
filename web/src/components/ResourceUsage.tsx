@@ -1,3 +1,4 @@
+import { ResourceSkeleton } from "./Skeletons";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChartArea, ExternalLink, RefreshCw, Settings2, X } from "lucide-react";
@@ -41,7 +42,7 @@ function summary(unit: string, value?: number|null) {
 }
 function beijing(t:number) { return new Date((t+28800)*1000).toISOString().slice(5,16).replace("T"," "); }
 
-type Props={project:string;resource:Resource;provider:string};
+type Props={compact?:boolean;project:string;resource:Resource;provider:string};
 function DetailEditor({resource,project,done}:{resource:Resource;project:string;done:()=>void}) {
   const [rows,setRows]=useState<ResourceMetric[]>(resource.detail?.metrics??[]);
   const [title,setTitle]=useState(resource.detail?.title??"");
@@ -80,7 +81,7 @@ function DetailEditor({resource,project,done}:{resource:Resource;project:string;
   </div>;
 }
 
-export function ResourceUsage({project,resource,provider}:Props) {
+export function ResourceUsage({project,resource,provider,compact}:Props) {
   const [selected,select]=useState("");
   const [{period,available},choose]=useState<{period:string;available:string[]}>({period:"",available:[]});
   const [edit,setEdit]=useState(false);
@@ -109,7 +110,7 @@ export function ResourceUsage({project,resource,provider}:Props) {
   return <>
     {!data&&switcher&&<div className="cdn-head">{switcher}</div>}
     {error&&<div role="alert" className="notice error">{error.message} <button className="btn sm" onClick={()=>refetch()}>重试</button></div>}
-    {!error&&!data&&<small>正在读取资源详情…</small>}
+    {!error&&!data&&<ResourceSkeleton compact={compact}/>}
     {data&&active&&<section className="cdn-usage" aria-label={title} aria-busy={isFetching}>
       <div className="cdn-head">
         <div>

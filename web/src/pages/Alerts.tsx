@@ -1,16 +1,17 @@
+import { RowsSkeleton } from "../components/Skeletons";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Siren } from "lucide-react";
 import { useAlerts, useOverview, useInvalidate } from "../lib/queries";
 import { post } from "../lib/api";
 import { relTime, statusLabel } from "../lib/format";
-import { Empty, Skel, StatusIcon, StatusPill, Tabs, toast } from "../components/ui";
+import { Empty, StatusIcon, StatusPill, Tabs, toast } from "../components/ui";
 
 type F = "open" | "resolved" | "";
 
 export default function Alerts() {
   const [f, setF] = useState<F>("open");
-  const { data, isLoading } = useAlerts(f);
+  const { data, isLoading, error } = useAlerts(f);
   const { data: ov } = useOverview();
   const inv = useInvalidate();
   const names = Object.fromEntries((ov?.projects ?? []).map((r) => [r.project.id, r.project.name]));
@@ -41,8 +42,8 @@ export default function Alerts() {
         ]}
       />
       {isLoading ? (
-        <Skel h={200} r={10} />
-      ) : !data?.length ? (
+        <div className="panel"><RowsSkeleton count={5}/></div>
+      ) : error ? <div className="notice error">{error.message}</div> : !data?.length ? (
         <Empty title={f === "open" ? "没有未处理的告警" : "暂无记录"}>采集器连续失败、业务任务失败、指标越过阈值时会产生告警，并推送到你配置的渠道。</Empty>
       ) : (
         <div className="panel">

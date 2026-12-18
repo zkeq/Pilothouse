@@ -1,5 +1,5 @@
 import { boardRange, rangeHours, type BoardRange } from "./boardRange";
-import { usageBucketOptions, type ChatItem } from "./types";
+import { usageBucketOptions, type ChatItem, type Channel } from "./types";
 // In-browser mock of the Pilothouse API. Used by "演示数据" mode so the UI can
 // be explored without a server. Data is generated deterministically per load.
 import type { StreamEvent } from "./api";
@@ -600,6 +600,11 @@ function demoUsage(edge:boolean, period:string|null) {
 
 let demoModel = { modelProtocol: "openai", modelBaseUrl: "https://api.example.com/v1", hasApiKey: true, model: "demo-chat", models: ["demo-chat", "demo-reasoner"], thinkingLevel: "medium" };
 
+let demoChannels: Channel[] = [
+  { id: "chn_1", name: "我的 iPhone", type: "bark", config: { server: "https://api.day.app", key: "••••Q8xk" }, minSeverity: "warning", enabled: true, lastError: "", lastSentAt: iso(9400) },
+  { id: "chn_2", name: "运维飞书群", type: "feishu", config: { webhook: "••••a91c" }, minSeverity: "critical", enabled: true, lastError: "", lastSentAt: iso(31000) },
+];
+
 export async function demoRequest(method: string, path: string, body: any): Promise<any> {
   await wait(120 + Math.random() * 160);
   const [p, qs] = path.split("?");
@@ -788,11 +793,26 @@ export async function demoRequest(method: string, path: string, body: any): Prom
   }
   if (p === "/api/activity") return activity;
   if (p === "/api/tasks") return [...tasks].reverse().filter((t) => !q.get("project") || t.projectId === q.get("project"));
-  if (p === "/api/channels" && !mutation)
-    return [
-      { id: "chn_1", name: "我的 iPhone", type: "bark", config: { server: "https://api.day.app", key: "••••Q8xk" }, minSeverity: "warning", enabled: true, lastError: "", lastSentAt: iso(9400) },
-      { id: "chn_2", name: "运维飞书群", type: "feishu", config: { webhook: "••••a91c" }, minSeverity: "critical", enabled: true, lastError: "", lastSentAt: iso(31000) },
-    ];
+  if (seg[1] === "channels") {
+    if (!mutation) return demoChannels;
+    if (seg[3] === "test") return { demo:true, sent:false };
+    const id = seg[2] ?? "chn_" + nid();
+    const prev = demoChannels.find(c => c.id === id);
+    if (method === "DELETE") {
+      demoChannels = demoChannels.filter(c => c.id !== id);
+      return { ok:true };
+    }
+    const secrets = { ...prev?.secrets };
+    for (const [key, value] of Object.entries(body.secrets ?? {})) {
+      if (value) secrets[key] = "••••";
+      else delete secrets[key];
+    }
+    const next = { enabled:body.type !== "script", lastError:"", ...prev, ...body, secrets, id };
+    if (next.type !== "script" && body.config)
+      next.config = Object.fromEntries(Object.keys(body.config).map(k => [k,"••••"]));
+    demoChannels = prev ? demoChannels.map(c => c.id === id ? next : c) : [...demoChannels, next];
+    return { id };
+  }
   if (p === "/api/settings") {
     if (mutation && body?.usageCurve) demoCurve=body.usageCurve;
     if (mutation && usageBucketOptions.includes(body?.usageBucketMinutes)) demoBucketMinutes=body.usageBucketMinutes;

@@ -27,6 +27,10 @@ func needsApproval(mode, name string, args map[string]any) bool {
 		return false
 	}
 	switch name {
+	case "ph_get_channel":
+		return false
+	case "ph_test_channel":
+		return aBool(args, "send", false)
 	case "ph_get_widget", "ph_preview_widget", "ph_get_resource_usage", "ph_get_cdn_usage", "ph_get_monitor_history", "ph_get_topology", "ph_overview", "ph_tasks", "ph_query_metrics", "ph_ask", "ph_request_server", "ph_auth_link":
 		return false
 	case "ph_memory":
@@ -118,6 +122,11 @@ func (m *AgentManager) redact(text string) string {
 		}
 		mask(st.Token)
 		mask(st.Settings.ModelAPIKey)
+		for _, ch := range st.Channels {
+			for _, value := range ch.Secrets {
+				mask(value)
+			}
+		}
 		for _, p := range st.Projects {
 			mask(p.IngestToken)
 		}

@@ -56,8 +56,8 @@ export function Empty({ icon, title, children, action }: { icon?: ReactNode; tit
   );
 }
 
-export function Skel({ h = 16, w = "100%", r }: { h?: number; w?: number | string; r?: number }) {
-  return <div className="skel" style={{ height: h, width: w, borderRadius: r }} />;
+export function Skel({ h = 11, w = "100%" }: { h?: number; w?: number | string }) {
+  return <span aria-hidden className="sk-bar" style={{ height: h, width: w }} />;
 }
 
 export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label?: string }) {

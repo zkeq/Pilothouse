@@ -1,3 +1,4 @@
+import { MonitorSkeleton } from "./Skeletons";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -25,7 +26,7 @@ export function MonitorHistory({id}:{id:string}) {
     queryFn:()=>get<History>("/api/collectors/"+id+"/history?range="+range),
     refetchInterval:60000,
   });
-  if (isLoading) return <div className="skel" style={{height:240}}/>;
+  if (isLoading) return <MonitorSkeleton/>;
   if (isError || !data) return <button type="button" className="btn sm" onClick={()=>refetch()}>监控历史读取失败，重试</button>;
   const isHost=data.type==="server";
   const all=[

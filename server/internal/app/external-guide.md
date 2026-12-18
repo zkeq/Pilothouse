@@ -189,6 +189,23 @@ ph_run_action {"id":"<已核对的动作ID>"}
 ph_notify {"project_id":"<项目ID>","title":"检查结果","message":"<不含凭据的摘要>","severity":"info"}
 
 定义动作和执行动作是两项操作。先核对 target、command、guard、guard_group。重启前用 ph_tasks 核查运行中任务，优先使用 no_running_tasks 保护的现有动作。执行后查健康检查和最近日志。ph_notify 会实际推送，只在用户要求时调用。删除资源、采集器、规则、动作、服务器或项目用 ph_delete，先列明实体类型、ID 和关联影响，尤其检查共享资源。只改变架构显示时更新 groups 和 links。永远不要因删除面板节点而删除真实容器或数据。
+### 维护通知渠道和短信脚本
+
+需要运维权限。先列出已有渠道，按 id 回读并保留没有要求修改的字段。新建时填写名称、固定 HTTPS 接口和 JavaScript 源码，默认关闭。可用项目 ID 限定接收范围，空字符串表示全部。最低级别可选 info（含恢复）、warning、critical。
+
+```text
+ph_get_channel {}
+ph_upsert_channel {"name":"项目事件通知","project_id":"<项目ID>","min_severity":"critical","enabled":false,"endpoint":"https://example.invalid/v1/messages","params":{"template":123},"code":"function build(event,params,secrets){if(!secrets.token || !secrets.mobile) throw Error('missing binding');return {headers:{Authorization:'Bearer '+secrets.token},body:{to:secrets.mobile,template:params.template,title:event.test?'通知测试':event.title,project:event.project}}} function accept(status,data){return !!data.id}"}
+ph_get_channel {"id":"<渠道ID>"}
+ph_test_channel {"id":"<渠道ID>"}
+```
+
+把示例 URL、签名规则和回执字段替换为实际服务商约定。params 是整组替换的公开 JSON 对象，读取时是 config.params 字符串。让用户在设置的通知渠道编辑器里绑定手机号、令牌等私密字段。Agent 只能查看绑定名，不要在代码、公开参数、URL、聊天或日志中写凭据。已绑密钥的地址锁定，更换服务商请另建渠道。只运行信任的脚本，审核其传出字段和收件人。
+
+- 每条消息独立运行同步 build(event,params,secrets)。event 有 projectId、project、severity、title、message、at（Unix 秒）和 test。可按业务条件返回 null 跳过。函数应返回 method（默认 POST，也可 GET、PUT、PATCH）、headers、body（对象自动编码为 JSON，字符串原样发送）以及可选 query（编码后不带问号）。运行环境不能导入模块或直接联网，每次限时 300 毫秒。只向指定的公网 HTTPS 地址发一次请求，不跟随重定向。
+- base64(text) 编码 UTF-8，sha256(text) 返回十六进制。hmac("sha256",key,text,"hex") 也支持 sha1 和 base64 输出。多级签名时可在下一次的 key 前加 hex: 解析上次的十六进制结果。对精确字节签名时让 body 直接返回参与签名的字符串。
+- 仅 HTTP 2xx 进入可选的 accept(status,data)，data 为解析后的 JSON 或文本。这个函数在新的执行环境中运行，只有返回 true 才算受理。请检查服务商业务码，受理不代表送达。
+- 先预演，检查 skipped 和 method。预演不发请求，也不能证明服务商已批准模板。用户明确授权且已核对号码、签名和通知模板，才可对单个渠道传 send=true 真实测试一次（即使关闭也会发送，可能计费）。超时先查发送记录，不要盲目重发。经用户确认后用 ph_upsert_channel 传 id 和 enabled=true 启用。暂停传 false。删除前确认后使用 ph_delete，entity 填 channel。ph_notify 会发往所有符合条件的已启用渠道，返回 sent 和 failed 的数量。
 <!-- endops -->
 ### 交付与错误恢复
 

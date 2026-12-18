@@ -21,10 +21,12 @@ export function healthStatus(queries:PulseQuery[],now:number) {
     if (!live) { fallback++; continue; }
     total+=live.total;
     fresh+=live.fresh;
-    if (live.fresh) latest=Math.max(latest,Date.parse(live.lastRun)||0);
+    if (live.total) latest=Math.max(latest,Date.parse(live.lastRun)||0);
   }
-  const label=failed ? (fresh?"部分中断":"连接中断") : loading ? "采集中" :
-    fallback ? (fresh?"部分实时":"定时采集") : !total ? "无主动采集" : fresh<total ? "采样延迟" : "LIVE";
+  // A pulse counts probes younger than 12s, a shorter window than this page's 15s tick.
+  const recent = latest>0 && Math.abs(now-latest)<=2*healthInterval;
+  const label=failed ? (fresh?"部分中断":"连接中断") : fresh || recent ? "LIVE" :
+    loading ? "采集中" : fallback ? "定时采集" : !total ? "无主动采集" : "等待采样";
   return {label,latest,fresh,total};
 }
 
@@ -80,6 +82,17 @@ function storageTarget(entry:Resource,list:Resource[],projectName:string) {
   if (matches.length===1) return matches[0];
   // A standalone domain + bucket project also identifies a unique pair.
   if (stores.length===1 && list.length===2 && domain && hostname(projectName)===domain) return stores[0];
+}
+
+// Legacy project boards have no saved topology. Use the same origin matching
+// as the overview without overriding an explicit upstream or a reverse link.
+export function legacyProjectLinks(list:Resource[],projectName:string):TopologyConfig["links"] {
+  return list.flatMap(r=>{
+    if (r.upstream) return [{from:r.id,to:r.upstream}];
+    if (!["domain","cdn","origin"].includes(r.kind)) return [];
+    const target=storageTarget(r,list,projectName);
+    return target && target.upstream!==r.id ? [{from:r.id,to:target.id}] : [];
+  });
 }
 
 export function systemResources(rows:OverviewRow[], maps:(ProjectMap|undefined)[], samples:Collector[]) {

@@ -1,0 +1,129 @@
+.sk-loading {
+  --sk-base: color-mix(in srgb, var(--text) 7%, transparent);
+  --sk-light: color-mix(in srgb, var(--text) 12%, transparent);
+  min-width: 0;
+  pointer-events: none;
+  user-select: none;
+}
+.sk-loading .sk-bar, .sk-plot > span {
+  display: block;
+  max-width: 100%;
+  border-radius: 5px;
+  background: linear-gradient(100deg, var(--sk-base) 30%, var(--sk-light) 50%, var(--sk-base) 70%) 0 0/200% 100%;
+  animation: shimmer 1.75s linear infinite;
+}
+.sk-inset, .sk-chat, .sk-tasks, .sk-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.sk-inset { padding: 12px 18px 18px; }
+.sk-widget { display: grid; align-content: center; gap: 14px; min-height: 36px; max-height: 1200px; overflow: hidden; }
+.sk-fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(220px,100%),1fr)); }
+.sk-pair { flex: 1; gap: 9px; }
+.sk-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sk-rows > div { display: flex; align-items: center; gap: 14px; padding: 15px 18px; }
+.sk-rows > div + div, .sk-ranking + .sk-ranking { border-top: 1px solid var(--line); }
+.sk-chat > span:first-child { align-self: flex-end; border-radius: 18px; margin-bottom: 16px; }
+.sk-tasks .task-summary > div { padding: 16px; }
+.sk-tasks .task-grid > div { gap: 22px; padding-top: 18px; }
+.sk-meters { display: flex; gap: 14px; padding-block: 10px; }
+.sk-chart {
+  height: 168px;
+  display: grid;
+  grid-template-columns: 26px minmax(0,1fr);
+  grid-template-rows: 1fr auto;
+  gap: 12px 9px;
+  padding-block: 6px;
+}
+.sk-axis { display: flex; flex-direction: column; justify-content: space-between; }
+.sk-chart > .sk-between { grid-column: 2; }
+.sk-plot {
+  position: relative;
+  display: flex;
+  gap: 1.4%;
+  align-items: end;
+  background: linear-gradient(var(--sk-base) 1px,transparent 1px) 0 0/100% 33.333%;
+  border-bottom: 1px solid var(--sk-base);
+}
+.sk-plot > span { flex: 1; border-radius: 3px 3px 0 0; }
+.sk-plot > svg { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--sk-light); }
+.sk-trend > .row { height: 52px; }
+.sk-trend .sk-chart { margin-block: 18px 10px; height: clamp(189px, calc(19cqw + 34px), 259px); }
+.sk-ranking { min-height: 35px; }
+.sk-loading .health-mobile-link { min-height: 47px; }
+@container (max-width: 500px) {
+  .sk-ranking { min-height: 39px; }
+}
+@container (max-width: 355px) {
+  .sk-loading .usage-trend .dash-title > span:last-child { flex-basis: 100%; min-height: 37px; }
+  .sk-trend .sk-chart { margin-top: 36px; }
+}
+.sk-dial { display: grid; place-items: center; aspect-ratio: 1; }
+.sk-dial::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-conic-gradient(var(--sk-light) 0 3deg, transparent 3deg 6deg);
+  mask-image: radial-gradient(closest-side, transparent 74%, #000 75% 92%, transparent 93%);
+}
+.health-facts .sk-between { min-height: 29px; }
+.sk-loading .lane { animation: none; }
+.sk-loading .lane .mini { gap: 14px; justify-content: center; min-height: 134px; }
+.sk-loading .lane-latest .sk-bar { margin-left: auto; }
+.sk-lane-action { padding-block: 6px; }
+.sk-loading .page-head > .sk-pair { max-width: 530px; padding-block: 5px; gap: 12px; }
+.sk-agent { width: 115px; }
+.sk-loading .sk-tabs { align-items: center; gap: 28px; min-height: 45px; overflow: hidden; mask-image: linear-gradient(90deg,black calc(100% - 20px),transparent); }
+.sk-tabs > span { flex: none; }
+.project-facts .sk-between { min-height: 39px; }
+.project-facts .sk-between + .sk-between { border-top: 1px solid var(--line); }
+.sk-map { display: grid; gap: 16px; padding: 4px; min-height: 165px; }
+.architecture-body > .sk-map { min-height: clamp(188px, 22vw, 310px); }
+.sk-map > span { justify-self: end; }
+.sk-map > div {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 7%;
+  align-self: start;
+  margin-inline: auto;
+  width: min(95%, 590px);
+  background: linear-gradient(var(--sk-light),var(--sk-light)) center/80% 2px no-repeat;
+}
+.sk-map > div > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 15px 10px;
+}
+.wall-map > .sk-map { padding: 20px; min-height: min(420px,50vh); align-content: center; }
+@media (max-width: 880px) {
+  .project-facts .sk-between { flex-direction: column-reverse; justify-content: center; gap: 7px; }
+  .project-facts .sk-between + .sk-between { border: 0; border-left: 1px solid var(--line); }
+}
+@media (max-width: 760px) {
+  .sk-agent { width: 36px; }
+  .sk-loading .project-head > .sk-pair { gap: 7px; }
+  .sk-loading .project-facts .sk-between { min-height: 44px; }
+  .sk-loading .sk-tabs { gap: 20px; }
+  .sk-map { min-height: 130px; }
+  .sk-map > div > div { padding: 11px 7px; flex-direction: column; align-items: start; }
+  .sk-map .sk-pair { width: 100%; gap: 5px; }
+  .sk-map .sk-pair > span { height: 6px !important; }
+  .sk-tasks .task-summary > div { padding: 12px; }
+  .sk-rows > div { padding-inline: 12px; }
+}
+@media (max-width: 600px) {
+  .sk-loading .lane .mini { min-height: 116px; gap: 11px; }
+  .sk-loading .lane-id { gap: 11px; padding-bottom: 6px; }
+  .sk-loading .lane-title { min-height: 38px; }
+  .sk-loading .lane-latest .sk-bar { margin: 4px 0; }
+  .sk-lane-action { border-top: 1px solid var(--line); padding: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk-loading .sk-bar, .sk-plot > span { animation: none; }
+}

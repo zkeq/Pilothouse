@@ -1,3 +1,4 @@
+import { ServerSkeleton } from "../components/Skeletons";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -8,7 +9,7 @@ import type { Collector, CollectorBrief, Resource, ServerInfo, Status } from "..
 import { MonitorHistory } from "../components/MonitorHistory";
 import { LiveIndicator } from "../components/LiveIndicator";
 import { TopologyView } from "../components/Topology";
-import { Skel, StatusPill } from "../components/ui";
+import { StatusPill } from "../components/ui";
 import { Monitor } from "./Servers";
 import "../server-page.css";
 
@@ -28,7 +29,7 @@ export default function ServerPage() {
     refetchInterval:()=>qc.getQueryData(["live-server",id]) ? false : 30000,
   });
   const back=<Link className="host-back" to="/servers"><ArrowLeft size={14}/>服务器</Link>;
-  if(isLoading)return <Skel h={330}/>;
+  if(isLoading)return <ServerSkeleton/>;
   if(!data?.server)return <>{back}<button className="btn" onClick={()=>refetch()}>服务器详情读取失败，重试</button></>;
   const {server:s,projects,samples}=data;
   const focus=projects.find(p=>p.id===project);

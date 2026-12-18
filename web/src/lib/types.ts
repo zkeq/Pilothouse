@@ -209,6 +209,8 @@ export interface ProjectDetail {
 
 export interface Channel {
   id: string;
+  projectId?: string;
+  secrets?: Record<string, string>;
   name: string;
   type: string;
   config: Record<string, string>;

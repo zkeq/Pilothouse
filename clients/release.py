@@ -86,7 +86,8 @@ for binary, target in [(exe, "windows-amd64"), (app / "Contents/MacOS/Pilothouse
         if marker.encode() not in data:
             raise ValueError(f"Missing update configuration for {target}")
 shutil.copyfile(android / package["outputFile"], out / apk)
-manifest("android", dict(versionCode=package["versionCode"], sha256=digest(out / apk).hex()))
+manifest("android", dict(versionCode=package["versionCode"], sha256=digest(out / apk).hex(),
+                         size=(out / apk).stat().st_size, notes=os.getenv("PH_RELEASE_NOTES", "")))
 shutil.copyfile(win / installer, out / installer)
 bundle("windows-amd64", [(exe, exe.name, 0o755), (win / ".mygo-files", ".mygo-files", 0o644)])
 mac_files = []

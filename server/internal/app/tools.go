@@ -47,6 +47,7 @@ func pFreeObj(desc string) map[string]any {
 func init() {
 	hostTools = append(hostTools, topologyTools...)
 	hostTools = append(hostTools, widgetTools()...)
+	hostTools = append(hostTools, channelTools()...)
 }
 
 var hostTools = []ToolDef{
@@ -109,7 +110,7 @@ var hostTools = []ToolDef{
 	{Name: "ph_notify", Label: "推送通知", Description: "立即向用户已配置的通知渠道（Bark、飞书、钉钉、企业微信、Telegram 等）推送一条消息。",
 		Parameters: obj(map[string]any{"title": pStr("标题"), "message": pStr("内容"), "severity": pEnum("级别", "info", "warning", "critical"), "project_id": pStr("关联项目")}, "title", "message")},
 	{Name: "ph_delete", Label: "删除对象", Description: "删除一个对象。",
-		Parameters: obj(map[string]any{"entity": pEnum("类型", "project", "resource", "server", "collector", "widget", "rule", "action"), "id": pStr("ID")}, "entity", "id")},
+		Parameters: obj(map[string]any{"entity": pEnum("类型", "project", "resource", "server", "collector", "widget", "rule", "action", "channel"), "id": pStr("ID")}, "entity", "id")},
 }
 
 // Arg helpers -------------------------------------------------------------------
@@ -672,20 +673,10 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 
 	case "ph_notify":
 		pid := orDefault(aStr(args, "project_id"), ls.effectiveProject())
-		a.Alerts.Notify(pid, orDefault(aStr(args, "severity"), "info"), aStr(args, "title"), aStr(args, "message"))
-		var n int
-		st.Read(func(s *State) {
-			for _, c := range s.Channels {
-				if c.Enabled {
-					n++
-				}
-			}
-		})
-		if n == 0 {
-			return "当前没有启用的通知渠道。请提示用户在「设置 → 通知渠道」中添加 Bark / 飞书 / 钉钉 / 企业微信 / Telegram 等。", nil
-		}
-		return fmt.Sprintf("已推送到 %d 个渠道", n), nil
-
+		sent, failed := a.Alerts.Notify(pid, orDefault(aStr(args, "severity"), "info"), aStr(args, "title"), aStr(args, "message"))
+		return toJSON(map[string]int{"sent": sent, "failed": failed}), nil
+	case "ph_get_channel", "ph_upsert_channel", "ph_test_channel":
+		return a.channelTool(ctx, name, args)
 	case "ph_delete":
 		return a.DeleteEntity(aStr(args, "entity"), aStr(args, "id"))
 	}
@@ -1021,6 +1012,16 @@ func (a *App) DeleteEntity(entity, id string) (string, error) {
 				out = append(out, x)
 			}
 			s.Servers = out
+		case "channel":
+			out := s.Channels[:0]
+			for _, ch := range s.Channels {
+				if ch.ID == id {
+					found = true
+					continue
+				}
+				out = append(out, ch)
+			}
+			s.Channels = out
 		case "collector":
 			delete(s.ProbeLogs, id)
 			out := s.Collectors[:0]

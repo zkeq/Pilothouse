@@ -1,5 +1,32 @@
-.topo-scroll { min-width:0; max-height:630px; overflow:auto; padding-block:5px; scrollbar-width:thin; }
-.topo-graph { position:relative; margin-inline:auto; }
+.topo-scroll {
+  min-width:0; position:relative; height:var(--sheet-height); min-height:150px; max-height:min(65dvh,630px);
+  overflow:clip; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none;
+  border-radius:9px;
+}
+.topo-scroll[data-panning], .topo-scroll[data-panning] * { cursor:grabbing!important; }
+.topo-graph { position:absolute; top:0; left:0; transform-origin:0 0; }
+.topo-toolbar { display:flex; align-items:center; gap:10px; min-width:0; margin-bottom:6px; }
+.topo-tip { color:var(--muted); font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.topo-tip.touch { display:none; }
+.topo-tools {
+  display:flex; flex:none; align-items:center; margin-left:auto;
+  padding:2px; border-radius:9px; background:var(--panel); border:1px solid var(--line);
+  box-shadow:var(--shadow); align-self:center;
+}
+.topo-tools button {
+  display:grid; place-items:center; width:29px; height:26px; border:none; border-radius:6px;
+  background:none; color:var(--text-2); cursor:pointer; padding:0; touch-action:manipulation;
+}
+.topo-tools button.topo-scale { width:49px; font:12px var(--font-mono); }
+.topo-tools button:last-child { margin-left:5px; position:relative; }
+.topo-tools button:last-child::before { content:""; position:absolute; left:-3px; height:14px; border-left:1px solid var(--line); }
+.topo-tools button:hover:not(:disabled) { background:var(--panel-3); color:var(--text); }
+.topo-tools button:disabled { opacity:.38; cursor:default; }
+@media (pointer:coarse) {
+  .topo-tip { display:none; }
+  .topo-tip.touch { display:inline; }
+  .topo-tools button { width:36px; height:34px; }
+}
 .topo-wires { position:absolute; inset:0; color:color-mix(in srgb,var(--faint) 62%,var(--line-2)); pointer-events:none; }
 .topo-graph .topo-node { position:absolute; justify-content:center; cursor:pointer; overflow:hidden; }
 .topo-graph .topo-node:is(:hover,:focus-visible) { border-color:var(--s1); }

@@ -1,18 +1,19 @@
 .health-mobile-link { display:none; }
 .health-shell { --wall-pad:clamp(12px,1.1vw,24px); min-height:100dvh; padding:calc(var(--wall-pad) + var(--safe-t)) var(--wall-pad) calc(var(--wall-pad) + var(--safe-b)); }
 .wall { display:grid; grid-template-columns:minmax(0,1fr) clamp(336px,25vw,540px); gap:var(--wall-pad); align-items:start; }
-.wall-map { min-width:0; }
+.wall-map { min-width:0; display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto 1fr; align-self:stretch; gap:10px; }
+.wall-map > :not(.wall-tools,.topo-toolbar) { grid-column:1/-1; }
+.wall-map .topo-toolbar { margin-bottom:0; }
 .wall-tools, .wall-tools a, .wall aside header, .wall-host-label, .wall-host-label small, .wall-gauge, .wall-card footer, .wall-card footer span { display:flex; align-items:center; gap:8px; }
-.wall-tools { height:34px; margin:0 4px 8px; }
+.wall-tools { min-height:34px; margin:0 4px; flex-wrap:wrap; }
 .wall-tools a { color:var(--text-2); font-size:14px; font-weight:600; }
 .wall-tools a:hover { color:var(--s1); }
 .wall-tools .project-live { margin-left:8px; white-space:nowrap; }
-.wall-tools .btn { width:32px; height:32px; }
-.wall-fit { margin-left:auto; color:var(--muted); background:none; border:none; font-size:12px; cursor:pointer; padding:6px; }
-.wall-fit:hover { color:var(--text); }
+.wall-tools .btn { width:32px; height:32px; margin-left:auto; }
+.wall-tools .project-live[data-live=true] span { width:7px; height:7px; box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 13%,transparent); }
 [data-client="desktop"] .health-shell { padding-top:42px; }
 [data-client="desktop"] .health-shell::before { content:""; position:fixed; inset:0 0 auto; height:32px; background:var(--bg); --app-region:drag; z-index:5; }
-.wall-map .topo-scroll { max-height:none; padding:6px; }
+.wall-map .topo-scroll { height:auto; max-height:none; min-height:var(--sheet-height); }
 .wall-layer { position:absolute; top:0; color:var(--text-2); font-size:12px; font-weight:600; letter-spacing:.04em; }
 .wall-map .topo-graph .topo-node { max-width:none; font-size:13px; line-height:1.3; gap:3px; padding:5px 10px; }
 .wall-map .topo-node .topo-name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:none; }
@@ -40,8 +41,8 @@
 .wall aside .pill { flex-shrink:0; font-size:11px; padding:3px 8px; }
 .wall-host-label span, .wall aside header strong { white-space:nowrap; text-overflow:ellipsis; min-width:0; overflow:hidden; }
 .wall .wall-card { align-self:start; }
-.wall aside { position:sticky; top:var(--wall-pad); display:grid; gap:14px; min-width:0; max-height:calc(100dvh - 2 * var(--wall-pad)); overflow:auto; grid-template-columns:minmax(0,1fr); overscroll-behavior:contain; }
-[data-client="desktop"] .wall aside { top:42px; max-height:calc(100dvh - 42px - var(--wall-pad)); }
+.wall aside { position:sticky; top:var(--wall-pad); display:grid; gap:14px; min-width:0; grid-template-columns:minmax(0,1fr); }
+[data-client="desktop"] .wall aside { top:42px; }
 .wall aside .panel { padding:clamp(15px,1.1vw,22px); min-width:0; border-radius:14px; }
 .wall-card:hover { border-color:var(--line-2); background:var(--card-node); }
 .wall aside header strong { flex:1; font-size:16px; }
@@ -71,11 +72,6 @@
 @media (min-width:1650px) {
   .wall-gauge { margin:12px 0; }
 }
-@media (min-width:1081px) {
-  .wall-map { display:flex; flex-direction:column; height:calc(100dvh - 2 * var(--wall-pad) - var(--safe-t) - var(--safe-b)); }
-  [data-client="desktop"] .wall-map { height:calc(100dvh - 42px - var(--wall-pad)); }
-  .wall-map .topo-scroll { flex:1; min-height:0; }
-}
 @media (min-width:1081px) and (max-height:850px) {
   .wall aside { gap:10px; }
   .wall aside .panel { padding:12px 14px; }
@@ -92,12 +88,13 @@
   .wall-map .topo-node .topo-caption, .wall-map .topo-node .tiny-stats { font-size:12px; }
 }
 @media (max-width:1080px) {
-  .wall-fit { display:none; }
-  .wall-tools .btn { margin-left:auto; }
   .wall { grid-template-columns:minmax(0,1fr); }
   .wall aside, [data-client="desktop"] .wall aside { position:static; max-height:none; overflow:visible; grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr)); }
-  .wall-map .topo-scroll { max-height:72dvh; }
+  .wall-map .topo-scroll { min-height:0; height:min(var(--sheet-height),65dvh); }
   .wall-trend { grid-column:1/-1; }
+}
+@media (max-width:640px) {
+  .wall-map { grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto 1fr; gap:5px; }
 }
 @media (max-width:760px) {
   .wall-tools { height:auto; min-height:34px; flex-wrap:wrap; gap:4px; }

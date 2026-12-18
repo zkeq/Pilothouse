@@ -167,7 +167,9 @@ type AlertRule struct {
 type Channel struct {
 	ID          string            `json:"id"`
 	Name        string            `json:"name"`
-	Type        string            `json:"type"` // bark | ntfy | telegram | webhook | feishu | dingtalk | wecom | serverchan | pushplus
+	Type        string            `json:"type"` // built-in delivery channel or script
+	ProjectID   string            `json:"projectId,omitempty"`
+	Secrets     map[string]string `json:"secrets,omitempty"`
 	Config      map[string]string `json:"config,omitempty"`
 	MinSeverity string            `json:"minSeverity"`
 	Enabled     bool              `json:"enabled"`

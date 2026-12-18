@@ -1,3 +1,4 @@
+import { TrendSkeleton } from "./Skeletons";
 import { useId, useMemo, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -67,7 +68,8 @@ export function UsageTrend({chart, projects}: {chart: Widget; projects: Overview
       : perProject && chartData && groups.length ? <ProjectUsage chart={{...chart,data:chartData}} groups={groups} range={range}
           focus={project} setFocus={setProject} />
       : data && groups.length ? <StackedUsage key={range} lines={aggregate} lineLabel={lineLabel} height={chart.config.view?.height} data={data} groups={groups} unit={chart.config.unit ?? ""} />
-      : <div className="usage-empty" role="status">{query.isError ? <>用量加载失败 <button onClick={() => query.refetch()}>重试</button></> : "正在加载用量…"}</div>}
+      : query.isLoading ? <TrendSkeleton bars={overlay || !perProject} height={chart.config.view?.height}/>
+      : <div className="usage-empty" role="status">{query.isError ? <>用量加载失败 <button onClick={() => query.refetch()}>重试</button></> : "该时段暂无用量记录"}</div>}
   </section>;
 }
 

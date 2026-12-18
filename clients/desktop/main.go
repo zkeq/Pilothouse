@@ -7,7 +7,6 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/updater"
 )
 
 // Only expose appearance and the built-in, signed updater to the web UI.
@@ -20,8 +19,6 @@ func (Client) SetDark(dark bool) {
 		mygo.Theme.SetSource(mygo.ThemeLight)
 	}
 }
-
-func (Client) CheckUpdate() { updater.CheckForUpdates() }
 
 func (Client) SetZoom(ctx context.Context, percent int) {
 	if page := mygo.CallerPage(ctx); page != nil && percent >= 80 && percent <= 150 {
@@ -50,7 +47,6 @@ func openWindow() {
 }
 
 func main() {
-	mygo.Use(updater.New(updater.Options{Language: "zh-CN"}))
 	mygo.Bind(Client{})
 	mygo.App.WhenReady(openWindow)
 	if runtime.GOOS == "darwin" {

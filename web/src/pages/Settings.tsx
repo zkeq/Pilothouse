@@ -1,17 +1,19 @@
+import { FieldsSkeleton, RowsSkeleton } from "../components/Skeletons";
 import { BoardStudio } from "../components/WidgetStudio";
 import { ServerUpdate } from "../components/ServerUpdate";
-import { checkClientUpdate, clientVersion, clientZoom, setClientZoom, watchZoom, maxZoom } from "../lib/native";
+import { clientVersion, clientZoom, setClientZoom, watchZoom, maxZoom } from "../lib/native";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ZoomIn, Minus } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Bot, BellRing, Cpu, Download, Loader2, LogOut, Pencil, Plus, RefreshCw, Send, Trash2, Check, ChevronDown, Link2 } from "lucide-react";
-import { useAgentStatus, useChannels, useSettings, useInvalidate } from "../lib/queries";
+import { useAgentStatus, useChannels, useSettings, useInvalidate, useOverview } from "../lib/queries";
 import { del, patch, post } from "../lib/api";
 import { activeConnection, addConnection, setActive } from "../lib/conn";
 import { relTime, cx, usageBucketLabel } from "../lib/format";
-import { Field, Modal, Skel, Toggle, toast } from "../components/ui";
-import { usageBucketOptions, type Settings } from "../lib/types";
+import { Field, Modal, Toggle, toast } from "../components/ui";
+import { usageBucketOptions, type Settings, type Channel } from "../lib/types";
+import { ScriptFields, defaultScript, secretChanges, type Binding } from "../components/ScriptFields";
 
 function ClientScale() {
   const scale = useSyncExternalStore(watchZoom, clientZoom);
@@ -56,8 +58,9 @@ const modelProtocols = {
 const endpoint = (url: string) => url.trim().replace(/\/+$/, "").replace(/\/v1$/, "");
 
 function ModelSection() {
-  const { data } = useSettings();
-  if (!data) return <Skel h={200} />;
+  const { data, error } = useSettings();
+  if (!data && error) return <div className="notice error">{error.message}</div>;
+  if (!data) return <FieldsSkeleton/>;
   return <ModelForm key={JSON.stringify([data.modelProtocol, data.modelBaseUrl, data.model])} saved={data} />;
 }
 
@@ -209,10 +212,10 @@ function ModelForm({ saved }: { saved: Settings }) {
 }
 
 function EngineSection() {
-  const { data: s } = useSettings();
+  const { data: s, error: settingsError } = useSettings();
   const [starting, setStarting] = useState(false);
   const [waiting, setWaiting] = useState(false);
-  const { data: st, refetch } = useAgentStatus(waiting);
+  const { data: st, refetch, error: statusError } = useAgentStatus(waiting);
   const inv = useInvalidate();
   const [mirror, setMirror] = useState(true);
   useEffect(() => {
@@ -240,7 +243,9 @@ function EngineSection() {
     await patch("/api/settings", body).catch((e) => toast(e.message, "error"));
     inv("settings", "agent-status");
   };
-  if (!s || !st) return <Skel h={140} />;
+  if (!s && settingsError) return <div className="notice error">{settingsError.message}</div>;
+  if (!st && statusError) return <div className="notice error">{statusError.message}</div>;
+  if (!s || !st) return <RowsSkeleton count={2}/>;
   return (
     <div className="stack">
       <div className="row wrap" style={{ gap: 10 }}>
@@ -283,6 +288,7 @@ function EngineSection() {
 }
 
 const CHANNEL_TYPES: Record<string, { label: string; fields: { key: string; label: string; placeholder?: string }[]; hint?: string }> = {
+  script: { label: "自定义通知 · JavaScript", fields: [], hint: "新建渠道默认关闭。保存后可先预演，再单独测试。" },
   bark: { label: "Bark（iOS 推送）", fields: [{ key: "key", label: "Device Key", placeholder: "Bark App 里的 key" }, { key: "server", label: "服务器（可选）", placeholder: "https://api.day.app" }], hint: "严重告警会以「时效性通知」响铃" },
   feishu: { label: "飞书机器人", fields: [{ key: "webhook", label: "Webhook 地址", placeholder: "https://open.feishu.cn/open-apis/bot/v2/hook/…" }] },
   dingtalk: { label: "钉钉机器人", fields: [{ key: "webhook", label: "Webhook 地址", placeholder: "https://oapi.dingtalk.com/robot/send?access_token=…" }], hint: "关键词安全设置请包含「Pilothouse」或项目名" },
@@ -294,44 +300,58 @@ const CHANNEL_TYPES: Record<string, { label: string; fields: { key: string; labe
   webhook: { label: "通用 Webhook", fields: [{ key: "url", label: "URL" }, { key: "authorization", label: "Authorization 头（可选）" }], hint: "POST JSON {title, message, source, at}" },
 };
 
-function AddChannel({ onClose }: { onClose: () => void }) {
+function AddChannel({ channel, onClose }: { channel?: Channel; onClose: () => void }) {
   const inv = useInvalidate();
-  const [type, setType] = useState("bark");
-  const [name, setName] = useState("");
-  const [cfg, setCfg] = useState<Record<string, string>>({});
-  const [sev, setSev] = useState("warning");
+  const { data } = useOverview();
+  const [type, setType] = useState(channel?.type ?? "script");
+  const [name, setName] = useState(channel?.name ?? "");
+  const [projectId, setProject] = useState(channel?.projectId ?? "");
+  const [cfg, setCfg] = useState<Record<string, string>>(channel?.config ?? defaultScript);
+  const [bindings, setBindings] = useState<Binding[]>(() => Object.keys(channel?.secrets ?? {}).map(key => ({ key, value: "", saved: true })));
+  const [sev, setSev] = useState(channel?.minSeverity ?? "warning");
+  const [saving, setSaving] = useState(false);
+  const script = type === "script";
   const save = async () => {
+    if (saving) return;
+    setSaving(true);
     try {
-      const r = await post<{ id: string }>("/api/channels", { type, name: name || CHANNEL_TYPES[type].label, config: cfg, minSeverity: sev });
+      const input = { type, name: name.trim() || CHANNEL_TYPES[type].label, projectId, config: cfg, minSeverity: sev,
+        secrets: script ? secretChanges(bindings, channel?.secrets) : undefined };
+      if (channel) await patch(`/api/channels/${channel.id}`, input);
+      else await post("/api/channels", input);
       inv("channels");
       onClose();
-      await post(`/api/channels/${r.id}/test`).then(
-        () => toast("已发送测试通知"),
-        (e) => toast("测试通知失败：" + e.message, "error"),
-      );
+      toast(!channel && script ? "已保存，渠道暂未启用" : "已保存通知渠道");
     } catch (e) {
       toast((e as Error).message, "error");
+    } finally {
+      setSaving(false);
     }
   };
   const def = CHANNEL_TYPES[type];
   return (
     <Modal
-      title="添加通知渠道"
+      title={channel ? "编辑通知渠道" : "添加通知渠道"}
+      wide={script}
       onClose={onClose}
       footer={
         <>
           <button className="btn ghost" onClick={onClose}>
             取消
           </button>
-          <button className="btn primary" onClick={save}>
-            保存并发送测试
+          <button className="btn primary" disabled={saving} onClick={save}>
+            {saving ? "保存中…" : "保存渠道"}
           </button>
         </>
       }
     >
       <div className="stack">
         <Field label="类型">
-          <select className="select" value={type} onChange={(e) => (setType(e.target.value), setCfg({}))}>
+          <select className="select" disabled={!!channel} value={type} onChange={(e) => {
+            setType(e.target.value);
+            setCfg(e.target.value === "script" ? defaultScript : {});
+            setBindings([]);
+          }}>
             {Object.entries(CHANNEL_TYPES).map(([k, v]) => (
               <option key={k} value={k}>
                 {v.label}
@@ -341,6 +361,12 @@ function AddChannel({ onClose }: { onClose: () => void }) {
         </Field>
         <Field label="名称">
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={def.label} />
+        </Field>
+        <Field label="关联项目">
+          <select className="select" value={projectId} onChange={e => setProject(e.target.value)}>
+            <option value="">所有项目</option>
+            {data?.projects?.map(({project}) => <option key={project.id} value={project.id}>{project.name}</option>)}
+          </select>
         </Field>
         {def.fields.map((f) => (
           <Field key={f.key} label={f.label}>
@@ -354,16 +380,37 @@ function AddChannel({ onClose }: { onClose: () => void }) {
             <option value="critical">仅严重</option>
           </select>
         </Field>
+        {script && <ScriptFields config={cfg} onChange={setCfg} locked={!!Object.keys(channel?.secrets ?? {}).length} bindings={bindings} setBindings={setBindings} />}
       </div>
     </Modal>
   );
 }
 
 function ChannelsSection() {
-  const { data, isLoading } = useChannels();
+  const { data, isLoading, error } = useChannels();
   const inv = useInvalidate();
-  const [adding, setAdding] = useState(false);
-  if (isLoading) return <Skel h={80} />;
+  const [editing, setEditing] = useState<Channel | "new" | null>(null);
+  const [busy, setBusy] = useState("");
+  const { data: overview } = useOverview();
+  const test = async (channel: Channel, preview: boolean) => {
+    if (busy || (!preview && !confirm(`向「${channel.name}」发送一条真实测试通知？即使渠道关闭也会发送，可能产生费用。`))) return;
+    setBusy(channel.id);
+    try {
+      const result = await post<{ sent?: boolean; skipped?: boolean; preview?: boolean; demo?: boolean; method?: string }>(`/api/channels/${channel.id}/test${preview ? "?preview=1" : ""}`);
+      if (result.demo) toast("演示模式不执行脚本，也不会发出通知");
+      else if (result.skipped) toast("脚本选择跳过本次通知");
+      else if (result.preview) toast(`预演通过 · 已构造 ${result.method} 请求，未发送`);
+      else if (result.sent || channel.type !== "script") toast("服务商已受理测试请求");
+      else toast("服务商未确认受理", "error");
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setBusy("");
+      inv("channels");
+    }
+  };
+  if (!data && error) return <div className="notice error">{error.message}</div>;
+  if (isLoading) return <RowsSkeleton count={1}/>;
   return (
     <div className="stack">
       {data?.length ? (
@@ -375,22 +422,20 @@ function ChannelsSection() {
                 <div>{c.name}</div>
                 <div className="muted" style={{ fontSize: 12 }}>
                   {CHANNEL_TYPES[c.type]?.label ?? c.type} · {c.minSeverity === "critical" ? "仅严重" : c.minSeverity === "info" ? "全部" : "警告及以上"}
+                  {c.projectId && ` · ${overview?.projects?.find(row => row.project.id === c.projectId)?.project.name ?? "指定项目"}`}
                   {c.lastSentAt && ` · 上次推送 ${relTime(c.lastSentAt)}`}
                 </div>
                 {c.lastError && <div style={{ color: "var(--down)", fontSize: 12 }}>{c.lastError}</div>}
               </div>
-              <button
-                className="btn sm"
-                onClick={() =>
-                  post(`/api/channels/${c.id}/test`).then(
-                    () => toast("已发送测试通知"),
-                    (e) => toast(e.message, "error"),
-                  )
-                }
-              >
+              <button className="btn sm" onClick={() => setEditing(c)}><Pencil size={12} /> 编辑</button>
+              {c.type === "script" && <button className="btn sm" disabled={!!busy} onClick={() => test(c, true)}>预演</button>}
+              <button className="btn sm" disabled={!!busy} onClick={() => test(c, false)}>
                 <Send size={12} /> 测试
               </button>
-              <Toggle on={c.enabled} onChange={async (v) => (await patch(`/api/channels/${c.id}`, { enabled: v }), inv("channels"))} label="启用" />
+              <Toggle on={c.enabled} onChange={async (v) => {
+                try { await patch(`/api/channels/${c.id}`, { enabled: v }); inv("channels"); }
+                catch (e) { toast((e as Error).message, "error"); }
+              }} label="启用" />
               <button
                 className="btn ghost sm icon"
                 aria-label="删除"
@@ -411,23 +456,24 @@ function ChannelsSection() {
         </div>
       )}
       <div>
-        <button className="btn" onClick={() => setAdding(true)}>
+        <button className="btn" onClick={() => setEditing("new")}>
           <Plus size={14} /> 添加渠道
         </button>
       </div>
-      {adding && <AddChannel onClose={() => setAdding(false)} />}
+      {editing && <AddChannel channel={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
 function GeneralSection() {
-  const { data: s } = useSettings();
+  const { data: s, error } = useSettings();
   const inv = useInvalidate();
   const qc = useQueryClient();
   const [saving, setSaving] = useState(false);
   // A background settings refresh must not replace a newer edit.
   const [draft, setV] = useState<Pick<Settings, "instanceName" | "publicUrl" | "defaultInterval" | "usageCurve" | "usageBucketMinutes"> | null>(null);
-  if (!s) return <Skel h={100} />;
+  if (!s && error) return <div className="notice error">{error.message}</div>;
+  if (!s) return <FieldsSkeleton/>;
   const v = draft ?? { instanceName: s.instanceName, publicUrl: s.publicUrl, defaultInterval: s.defaultInterval, usageCurve: s.usageCurve ?? "cumulative", usageBucketMinutes: s.usageBucketMinutes ?? 5 };
   return (
     <div className="stack">
@@ -547,7 +593,7 @@ export default function SettingsPage() {
       </div>
       {clientVersion && <ClientScale/>}
       {clientVersion && <Section icon={<Download size={18} />} title="客户端更新" desc={`Pilothouse ${clientVersion} · 启动后自动检查新版本`}>
-        <button className="btn" onClick={() => checkClientUpdate().catch(() => toast("无法检查客户端更新，请稍后重试", "error"))}>
+        <button className="btn" onClick={() => window.dispatchEvent(new Event("ph.checkUpdate"))}>
           <RefreshCw size={14} /> 检查更新
         </button>
       </Section>}

@@ -1,3 +1,4 @@
+import { WidgetSkeleton } from "./Skeletons";
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { MoreHorizontal, Pin, PinOff, Trash2, Maximize2, ExternalLink, Pencil } from "lucide-react";
@@ -47,7 +48,7 @@ function taskSummary(d: any) {
 export function WidgetBody({ w, compact }: { w: Widget; compact?: boolean }) {
   const c = w.config ?? {};
   const d = w.data ?? {};
-  if (c.view?.code) return <Suspense fallback={<div className="skel" style={{height:90}}/>}>
+  if (c.view?.code) return <Suspense fallback={<WidgetSkeleton height={c.view.height}/>}>
     <CustomWidget code={c.view.code} data={d} title={w.title} unit={c.unit} height={c.view.height}/>
   </Suspense>;
   switch (w.type) {
@@ -241,7 +242,7 @@ export function WidgetBody({ w, compact }: { w: Widget; compact?: boolean }) {
       return <Topology projectId={w.projectId} />;
     case "custom":
       return (
-        <Suspense fallback={<div className="skel" style={{ height: 80 }} />}>
+        <Suspense fallback={<WidgetSkeleton height={c.view?.height ?? c.height}/>}>
           <CustomWidget code={c.code ?? ""} data={d} unit={c.unit} title={w.title} height={c.view?.height ?? c.height} />
         </Suspense>
       );
@@ -317,7 +318,7 @@ export function MiniMetric({ w, to, color }: { w: Widget; to: string; color?: st
   if (c.view?.miniCode) return <div className="mini">
     <Link to={to} className="mini-label">{w.title}</Link>
     <div style={{maxHeight:110,overflow:"auto"}}>
-      <Suspense fallback={<div className="skel" style={{height:54}}/>}>
+      <Suspense fallback={<WidgetSkeleton height={72}/>}>
         <CustomWidget code={c.view.miniCode} data={d} title={w.title} unit={c.unit} height={72}/>
       </Suspense>
     </div>

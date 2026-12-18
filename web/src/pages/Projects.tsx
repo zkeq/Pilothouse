@@ -1,3 +1,4 @@
+import { LanesSkeleton } from "../components/Skeletons";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Plus, Siren, Search, Sparkles, ChevronRight, Pin, FolderKanban } from "lucide-react";
@@ -5,7 +6,7 @@ import { useOverview, useInvalidate } from "../lib/queries";
 import { post } from "../lib/api";
 import { relTime, statusLabel, cx } from "../lib/format";
 import type { OverviewRow } from "../lib/types";
-import { Lamp, Empty, Field, Modal, Skel, toast } from "../components/ui";
+import { Lamp, Empty, Field, Modal, toast } from "../components/ui";
 import { MiniMetric } from "../components/Widget";
 import { ChainLine } from "../components/Topology";
 
@@ -131,7 +132,7 @@ export default function Projects() {
   return (
     <>
       <div className="page-head">
-        <h1>项目 <span className="project-count">{data?.projects.length ?? 0}</span></h1>
+        <h1>项目 {data && <span className="project-count">{data.projects.length}</span>}</h1>
         <ProjectActions />
       </div>
       <div className="project-filters">
@@ -144,7 +145,7 @@ export default function Projects() {
         </select>
         <button className="btn" aria-pressed={issuesFirst} onClick={() => setIssuesFirst(!issuesFirst)}>异常优先</button>
       </div>
-      {isLoading ? <Skel h={150} /> : rows.length ? (
+      {isLoading ? <LanesSkeleton/> : rows.length ? (
         <div className="lanes">{rows.map((r,i) => <Lane key={r.project.id} row={r} i={i} />)}</div>
       ) : <Empty icon={<FolderKanban size={26}/>} title={data?.projects.length ? "没有匹配的项目" : "还没有项目"}>
         {data?.projects.length ? "试试其他关键词或项目状态。" : "新建项目，或让 Agent 帮你接入。"}

@@ -4,7 +4,7 @@ import type { Resource } from "./types";
 type Slot = {r:Resource; column:number; y:number; height:number};
 type Group = {key:string; provider:string; kind:string; items:Resource[]};
 const layers=["数据与存储","后端与容器","后端域名","用户入口"];
-const inset=9, gap=10, heading=26, channel=54;
+const inset=9, gap=10, heading=26;
 const cardHeight=(r:Resource)=>r.container || r.kind==="container" || (r.kind==="database" && r.serverId) ? 92 : 66;
 
 // A CDN can front an API, serve the site itself, or deliver static assets.
@@ -41,7 +41,7 @@ function groupBy(items:Resource[], keyOf:(r:Resource)=>string) {
 
 // Adjacent columns keep the original curved arrow. Longer wires run in the
 // channels between columns and step through the nearest free row gap.
-function wire(a:Slot,b:Slot,tracks:Slot[][],x:(column:number)=>number,width:number) {
+function wire(a:Slot,b:Slot,tracks:Slot[][],x:(column:number)=>number,width:number,channel:number) {
   const ay=a.y+a.height/2, by=b.y+b.height/2;
   if (a.column===b.column) {
     const side=a.column===tracks.length-1?-1:1;
@@ -65,7 +65,7 @@ function wire(a:Slot,b:Slot,tracks:Slot[][],x:(column:number)=>number,width:numb
   return d+` V${by} H${bx}`;
 }
 
-export function layoutHealthGraph(graph:Graph,width:number,availableHeight:number,disks=0):DiagramLayout {
+export function layoutHealthGraph(graph:Graph,width:number,disks=0):DiagramLayout {
   const positions:DiagramLayout["positions"]=new Map(), frames:DiagramLayout["frames"]=[];
   const all=[...graph.nodes.values()];
   if (!all.length) return {canvas:0,height:0,nodeWidth:0,nodeHeight:0,arrows:[],frames,positions};
@@ -154,16 +154,22 @@ export function layoutHealthGraph(graph:Graph,width:number,availableHeight:numbe
   }
 
   const height=extent();
-  const scale=Math.min(1,Math.max(360,availableHeight)/height);
-  const gaps=(keys.length-1)*channel+2*inset;
-  const nodeWidth=Math.max(186,Math.min(360,Math.floor((width/scale-gaps)/keys.length)));
-  const canvas=keys.length*nodeWidth+gaps;
+  // Keep the columns readable as the inventory grows. Only the camera scales the drawing.
+  const count=keys.length;
+  const inner=width-2*inset;
+  // Narrow the wire lanes before shrinking cards. On ultrawide displays
+  // distribute the extra room between the columns, not inside each card.
+  const laneFor=(card:number)=>(inner-card*count)/(count-1);
+  const channel=count===1 ? 0 : Math.max(30,laneFor(420),Math.min(54,laneFor(186)));
+  const gaps=(count-1)*channel+2*inset;
+  const nodeWidth=Math.max(150,Math.min(count===1?380:420,Math.floor((width-gaps)/count)));
+  const canvas=count*nodeWidth+gaps;
   const x=(i:number)=>inset+i*(nodeWidth+channel);
   for (const f of pending) frames.push({serverId:f.key,provider:f.provider,kind:f.kind,
     x:x(f.start)-inset,y:f.top,width:x(f.end)-x(f.start)+nodeWidth+2*inset,height:f.bottom-f.top,
     cut:f.cut ? {x:x(f.end)-x(f.start),y:f.cut-f.top} : undefined});
   for (const p of placed.values()) positions.set(p.r.id,{r:p.r,x:x(p.column),y:p.y,cardHeight:p.height});
-  const arrows=graph.edges.map(e=>({...e,d:wire(placed.get(e.to)!,placed.get(e.from)!,tracks,x,nodeWidth)}));
+  const arrows=graph.edges.map(e=>({...e,d:wire(placed.get(e.to)!,placed.get(e.from)!,tracks,x,nodeWidth,channel)}));
   const headings=keys.map((key,i)=>({name:layers[key],x:x(i)}));
   return {canvas,height,nodeWidth,nodeHeight:92,positions,frames,arrows,headings};
 }

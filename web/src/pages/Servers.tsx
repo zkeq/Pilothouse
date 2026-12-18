@@ -1,3 +1,4 @@
+import { RowsSkeleton, ServerListSkeleton } from "../components/Skeletons";
 import { MonitorDialog } from "../components/MonitorHistory";
 import { ServerUsage } from "../components/Usage";
 import { useEffect, useState, type ChangeEvent } from "react";
@@ -7,7 +8,7 @@ import { useOverview, useServers, useInvalidate } from "../lib/queries";
 import { del, patch, post } from "../lib/api";
 import { relTime, statusLabel, cx } from "../lib/format";
 import type { ServerInfo } from "../lib/types";
-import { Empty, Field, Lamp, Modal, Skel, StatusIcon, toast } from "../components/ui";
+import { Empty, Field, Lamp, Modal, StatusIcon, toast } from "../components/ui";
 
 function AddServer({ onClose }: { onClose: () => void }) {
   const inv = useInvalidate();
@@ -89,10 +90,7 @@ function Discover({ s, onClose }: { s: ServerInfo; onClose: () => void }) {
       {err ? (
         <div className="notice error">{err}</div>
       ) : !data ? (
-        <div className="stack">
-          <Skel h={16} w="40%" />
-          <Skel h={120} />
-        </div>
+        <RowsSkeleton/>
       ) : (
         <div className="stack" style={{ gap: 16 }}>
           <dl className="kv">
@@ -337,7 +335,7 @@ function ServerCard({ s, projectNames }: { s: ServerInfo; projectNames: Record<s
 }
 
 export default function Servers() {
-  const { data, isLoading } = useServers();
+  const { data, isLoading, error } = useServers();
   const { data: ov } = useOverview();
   const [adding, setAdding] = useState(false);
   const nav = useNavigate();
@@ -361,14 +359,8 @@ export default function Servers() {
         </div>
       </div>
       {isLoading ? (
-        <div className="grid">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="w-md">
-              <Skel h={220} r={10} />
-            </div>
-          ))}
-        </div>
-      ) : !data?.length ? (
+        <ServerListSkeleton/>
+      ) : error ? <div className="notice error">{error.message}</div> : !data?.length ? (
         <Empty title="还没有服务器">添加服务器后，Agent 可以 SSH 上去查看容器、日志，配置健康采集。</Empty>
       ) : (
         <div className="server-tiles">
