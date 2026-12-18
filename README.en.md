@@ -15,7 +15,7 @@
   <a href="./server/go.mod"><img alt="Go 1.26" src="https://img.shields.io/badge/Go-1.26-007d9c?logo=go&amp;logoColor=white" /></a>
   <a href="./web/package.json"><img alt="React 18" src="https://img.shields.io/badge/React-18-16759b?logo=react&amp;logoColor=white" /></a>
   <a href="./web/src"><img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&amp;logoColor=white" /></a>
-  <a href="./web/public/install.sh"><img alt="Linux amd64 and arm64" src="https://img.shields.io/badge/Linux-amd64%20%7C%20arm64-3c4553?logo=linux&amp;logoColor=white" /></a>
+  <a href="./web/public/install.sh"><img alt="Linux · 15 builds" src="https://img.shields.io/badge/Linux-15%20builds-3c4553?logo=linux&amp;logoColor=white" /></a>
   <a href="https://github.com/zkeq/Pilothouse"><img alt="GitHub · zkeq/Pilothouse" src="https://img.shields.io/badge/GitHub-zkeq%2FPilothouse-b46c29?logo=github" /></a>
 </p>
 
@@ -44,18 +44,18 @@ Start with system health and drill down to a single container. To add a service,
 
 [Try the live demo](https://server.dev-tool.cool/?demo=1) with sample data in your browser. No server or model key required. The app interface is currently in Simplified Chinese.
 
-Run the [installer](./web/public/install.sh) on a Linux server with **systemd**. Both x86_64 and ARM64 are supported.
+Run the [installer](./web/public/install.sh) on a Linux server with **systemd**. The installer detects the CPU and selects one of [15 Linux builds](./docs/guide.md#安装服务端). It fetches the latest release from [CNB](https://cnb.cool/onmicrosoft/Pilothouse/-/releases) in mainland China or [GitHub](https://github.com/zkeq/Pilothouse/releases/latest) elsewhere. It falls back to the official mirror if the repository is private or unreachable.
 
 ```bash
 curl -fsSL https://server.dev-tool.cool/install.sh | sudo bash
 ```
 
-1. **Connect.** Open the URL printed by the installer or download the [Windows, macOS or Android app](https://server.dev-tool.cool/clients/). Paste the full `ph1:` connection code.
+1. **Connect.** Open the **single-use link** in the terminal within 10 minutes to sign in to the embedded dashboard. Run `sudo pilothouse info` for a fresh link. The [desktop and Android apps](https://server.dev-tool.cool/clients/) accept the `ph1:` connection code.
 2. **Choose a model.** In Settings (设置), enter your endpoint and API key, then fetch available models. Pilothouse supports OpenAI Chat Completions, Responses, Anthropic Messages and Gemini.
 3. **Add a project.** Tell the agent about your domains and services. To monitor a host, enter SSH credentials through the Servers (服务器) form.
 
 > [!IMPORTANT]
-> Use the default HTTP setup only on a trusted network or VPN. For public deployments, [configure HTTPS](./docs/guide.md#安装服务端). The connection code contains a secret. Keep it out of chats, issues and source control.
+> Use the default HTTP setup only on a trusted network or VPN. For public deployments, [configure HTTPS](./docs/guide.md#安装服务端). Keep both the login link and connection code private. They grant administrator access.
 
 ## 🛠️ Local development
 

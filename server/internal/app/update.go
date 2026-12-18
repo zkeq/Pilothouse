@@ -4,7 +4,6 @@ import (
 	"context"
 	_ "embed"
 	"errors"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -20,7 +19,6 @@ import (
 var upgradeScript string
 
 const installPath = "/usr/local/bin/pilothouse"
-const releaseURL = "https://server.dev-tool.cool/releases/VERSION"
 
 var validRelease = regexp.MustCompile(`^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}-[0-9]{12}$`)
 
@@ -49,18 +47,15 @@ func newerRelease(latest, current string) bool {
 	return false
 }
 
+// The service only offers upgrades on Linux/systemd. Run the same read-only
+// resolver used by the CLI so checks and downloads agree on the mirror.
 func latestRelease(ctx context.Context) (string, error) {
-	c := http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, releaseURL, nil)
-	req.Header.Set("Cache-Control", "no-cache")
-	resp, err := c.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 128))
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/bin/bash", "-c", strings.ReplaceAll(upgradeScript, "\r\n", "\n"), "upgrade.sh", "--latest")
+	data, err := cmd.Output()
 	version := strings.TrimSpace(string(data))
-	if err != nil || resp.StatusCode != 200 || !validRelease.MatchString(version) {
+	if err != nil || !validRelease.MatchString(version) {
 		return "", errors.New("无效的发布版本")
 	}
 	return version, nil
@@ -148,7 +143,7 @@ func (a *App) update(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	latest, err := latestRelease(r.Context())
 	if err != nil {
-		return nil, apiError{502, "检查更新失败，请确认服务器能访问 server.dev-tool.cool"}
+		return nil, apiError{502, "无法获取最新 Release 或官方镜像版本"}
 	}
 	s.Latest = latest
 	s.Available = newerRelease(latest, a.Version)

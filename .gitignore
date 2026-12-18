@@ -10,6 +10,7 @@ clients/desktop/dist/
 clients/desktop/icon.png
 clients/desktop/mygo.ts
 clients/out/
+/release/
 *.jks
 *.keystore
 *.p12

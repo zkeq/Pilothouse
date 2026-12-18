@@ -84,7 +84,7 @@ esac
 			}
 			cmd := exec.Command(bash, args...)
 			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), "BASH_ENV=", "MODE="+mode, "NEXT="+next)
+			cmd.Env = append(os.Environ(), "BASH_ENV=", "MODE="+mode, "NEXT="+next, "PILOTHOUSE_RELEASE_SOURCE=github")
 			out, err := cmd.CombinedOutput()
 			data, _ := os.ReadFile(filepath.Join(dir, "pilothouse"))
 			calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
@@ -100,7 +100,7 @@ esac
 				phase, n = "rolled_back", 2
 			}
 			if (err == nil) != (phase == "done") || !strings.Contains(string(data), want) || !strings.HasPrefix(string(status), phase+"\t") || strings.Count(string(calls), "restart") != n {
-				t.Fatalf("upgrade: %v, %s %s %s", err, out[max(0,len(out)-1100):], data, status)
+				t.Fatalf("upgrade: %v, %s %s %s", err, out[max(0, len(out)-1100):], data, status)
 			}
 		})
 	}

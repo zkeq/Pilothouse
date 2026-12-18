@@ -28,7 +28,7 @@ const usage = `Pilothouse — 自部署 AI 运维与项目监控服务端
 用法:
   pilothouse setup [flags]       初始化：生成密钥、安装 oh-my-pi、注册 systemd 服务并启动
   pilothouse serve [flags]       前台运行服务
-  pilothouse info                打印连接地址、密钥与连接码
+  pilothouse info                生成一次性直达链接，打印地址、密钥与连接码
   pilothouse token rotate        重新生成连接密钥
   pilothouse install-agent       安装 / 更新 oh-my-pi (omp)
   pilothouse upgrade             更新服务端并重启，保留配置与数据
@@ -179,7 +179,7 @@ func setup(o opts) {
 	}
 	var cfg app.Settings
 	st.Read(func(s *app.State) { cfg = s.Settings })
-	app.PrintConnectionInfo(os.Stdout, cfg.PublicURL, st.Token(), cfg.InstanceName)
+	st.PrintConnectionInfo(os.Stdout, cfg.PublicURL, cfg.InstanceName)
 	if cfg.PublicURL != cfg.ListenURL {
 		fmt.Println("  连接码使用自定义外部地址。请确认反向代理指向", cfg.ListenURL)
 	}
@@ -203,7 +203,7 @@ func info(o opts) {
 	if url == "" {
 		check(errors.New("尚未生成连接地址，请先运行 pilothouse setup 或 serve"))
 	}
-	app.PrintConnectionInfo(os.Stdout, url, st.Token(), name)
+	st.PrintConnectionInfo(os.Stdout, url, name)
 }
 
 func serve(o opts, _ []string) {

@@ -15,7 +15,7 @@
   <a href="./server/go.mod"><img alt="Go 1.26" src="https://img.shields.io/badge/Go-1.26-007d9c?logo=go&amp;logoColor=white" /></a>
   <a href="./web/package.json"><img alt="React 18" src="https://img.shields.io/badge/React-18-16759b?logo=react&amp;logoColor=white" /></a>
   <a href="./web/src"><img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&amp;logoColor=white" /></a>
-  <a href="./web/public/install.sh"><img alt="Linux amd64 and arm64" src="https://img.shields.io/badge/Linux-amd64%20%7C%20arm64-3c4553?logo=linux&amp;logoColor=white" /></a>
+  <a href="./web/public/install.sh"><img alt="Linux · 15 builds" src="https://img.shields.io/badge/Linux-15%20builds-3c4553?logo=linux&amp;logoColor=white" /></a>
   <a href="https://github.com/zkeq/Pilothouse"><img alt="GitHub · zkeq/Pilothouse" src="https://img.shields.io/badge/GitHub-zkeq%2FPilothouse-b46c29?logo=github" /></a>
 </p>
 
@@ -44,18 +44,18 @@
 
 只想先看看？[打开演示看板](https://server.dev-tool.cool/?demo=1)，示例数据在浏览器中运行，无需安装或配置模型。
 
-在使用 **systemd** 的 Linux 服务器上运行[安装脚本](./web/public/install.sh)，支持 x86_64 和 ARM64。
+在使用 **systemd** 的 Linux 服务器上运行[安装脚本](./web/public/install.sh)，自动识别 [15 种 Linux 构建目标](./docs/guide.md#安装服务端)。中国大陆优先下载 [CNB 最新 Release](https://cnb.cool/onmicrosoft/Pilothouse/-/releases)，其他地区优先下载 [GitHub 最新 Release](https://github.com/zkeq/Pilothouse/releases/latest)。私有仓库或下载不可用时使用官网镜像。
 
 ```bash
 curl -fsSL https://server.dev-tool.cool/install.sh | sudo bash
 ```
 
-1. **连接服务端**　打开终端输出的地址，或下载 [Windows、macOS、Android 客户端](https://server.dev-tool.cool/clients/)，粘贴完整的 `ph1:` 连接码。
+1. **连接服务端**　点击终端输出的**一次性链接**，直接进入内置看板。链接 10 分钟内有效。运行 `sudo pilothouse info` 可生成新链接。[桌面和 Android 客户端](https://server.dev-tool.cool/clients/)可继续使用 `ph1:` 连接码。
 2. **配置模型**　在「设置」中填写接口地址和 API Key，获取可用模型。支持 OpenAI Chat Completions、Responses、Anthropic Messages 和 Gemini。
 3. **接入项目**　打开 Agent，描述你的域名和服务。需要监控主机时，通过「服务器」表单填写 SSH 凭据。
 
 > [!IMPORTANT]
-> 默认 HTTP 仅适合可信内网或 VPN。公网部署请[启用 HTTPS](./docs/guide.md#安装服务端)。连接码包含密钥，请勿粘贴到聊天、Issue 或仓库。
+> 默认 HTTP 仅适合可信内网或 VPN。公网部署请[启用 HTTPS](./docs/guide.md#安装服务端)。直达链接和连接码都能授予管理员权限，请勿分享。
 
 ## 🛠️ 本地开发
 

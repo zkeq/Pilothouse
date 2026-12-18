@@ -1,0 +1,28 @@
+"v*.*.*":
+  tag_push:
+    - name: Pilothouse release
+      docker:
+        image: node:22-bookworm
+      stages:
+        - name: Web and native assets
+          script: bash scripts/release.sh web
+        - name: Embedded Linux servers and desktop apps
+          image: golang:1.27.3-bookworm
+          script: bash scripts/release.sh go
+        - name: Android
+          image: ghcr.io/cirruslabs/android-sdk:36
+          script: bash scripts/release.sh android
+        - name: Package and verify
+          script: bash scripts/release.sh package
+        - name: Create or update release
+          type: git:release
+          options:
+            overlying: true
+            latest: true
+            title: "Pilothouse ${CNB_BRANCH}"
+            description: "Linux 服务端内置网页，下载前请核对 SHA256SUMS。标有 unsigned 的 APK 需要自行签名。"
+        - name: Attach binaries and checksums
+          image: cnbcool/attachments:latest
+          settings:
+            attachments:
+              - "release/*"

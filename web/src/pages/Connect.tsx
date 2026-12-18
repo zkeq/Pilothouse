@@ -31,7 +31,8 @@ export default function Connect() {
   const [token, setToken] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(new URLSearchParams(location.search).get("login") === "failed"
+    ? "直达链接不可用。请运行 pilothouse info 获取新链接，或使用连接码。" : "");
   const [saved, setSaved] = useState(listConnections());
   const [mode, setMode] = useState<"code" | "manual">("code");
 
@@ -118,7 +119,7 @@ export default function Connect() {
           <div className="setup-guide">
             <h2><Terminal size={16} />在 Linux 服务器安装</h2>
             <CopyLine cmd={"curl -fsSL " + PUBLIC_SITE + "/install.sh | sudo bash -s -- --mirror"} />
-            <p>放行所选端口，打开输出的地址，粘贴 <span className="mono">ph1:</span> 连接码。用 <span className="mono">pilothouse info</span> 可再次查看。</p>
+            <p>放行所选端口，点击安装完成后的一次性链接即可进入看板。运行 <span className="mono">pilothouse info</span> 可生成新链接或查看连接码。</p>
             <details><summary><ShieldCheck size={14} />随机端口与 HTTPS</summary>
               默认使用 6000–7999 内的可用端口。HTTP 不加密。公网建议配置反向代理或用 --tls-cert 和 --tls-key 指定证书。使用 --sslip 或 --domain 自动签发证书需开放 80 和 443。
             </details>

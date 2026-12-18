@@ -115,8 +115,17 @@ func ConnectionCode(url, token, name string) string {
 	return "ph1:" + base64.RawURLEncoding.EncodeToString(b)
 }
 
-func PrintConnectionInfo(w io.Writer, url, token, name string) {
+func (s *Store) PrintConnectionInfo(w io.Writer, url, name string) {
+	token := s.Token()
 	fmt.Fprintln(w, "")
+	if link, err := s.loginLink(url); err == nil {
+		fmt.Fprintln(w, "  一键进入看板（仅限本人使用，10 分钟内有效，仅可使用一次）")
+		fmt.Fprintln(w, " ", link)
+		fmt.Fprintln(w, "  登录有效期 7 天。需要新链接时运行 pilothouse info。")
+		fmt.Fprintln(w, "")
+	} else {
+		fmt.Fprintln(w, "  无法创建直达链接，请使用连接码。", err)
+	}
 	fmt.Fprintln(w, "  ┌─ Pilothouse 连接信息 ───────────────────────────────────────")
 	fmt.Fprintf(w, "  │ 地址   %s\n", url)
 	fmt.Fprintf(w, "  │ 密钥   %s\n", token)
@@ -126,7 +135,7 @@ func PrintConnectionInfo(w io.Writer, url, token, name string) {
 	fmt.Fprintln(w, "  └────────────────────────────────────────────────────────────")
 	fmt.Fprintln(w, "")
 	if strings.HasPrefix(url, "http://") {
-		fmt.Fprintln(w, "  可直接打开上面的地址，粘贴连接码。HTTP 连接不加密。")
+		fmt.Fprintln(w, "  HTTP 传输未加密，仅限可信网络或 VPN 使用。公网请启用 HTTPS。")
 		fmt.Fprintln(w, "")
 	}
 }

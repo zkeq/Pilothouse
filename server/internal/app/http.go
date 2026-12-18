@@ -81,6 +81,7 @@ func (a *App) Handler() http.Handler {
 	}
 	api := func(pattern string, h handlerFunc) { route(pattern, h, true) }
 	a.registerExternalAgent(route)
+	route("POST /api/login/exchange", a.exchangeLogin, false)
 
 	route("GET /api/ping", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var name string
@@ -1095,7 +1096,8 @@ func (a *App) authorized(r *http.Request) bool {
 		tok = r.URL.Query().Get("token")
 	}
 	want := a.Store.Token()
-	return tok != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(want)) == 1
+	return tok != "" && (subtle.ConstantTimeCompare([]byte(tok), []byte(want)) == 1 ||
+		(strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") && validBrowserSession(tok, want)))
 }
 
 func (a *App) rememberOrigin(r *http.Request) {
@@ -1128,7 +1130,7 @@ func (a *App) ingestAuth(r *http.Request) (string, error) {
 	if realID == "" {
 		return "", notFound("项目不存在")
 	}
-	if tok != "" && (subtle.ConstantTimeCompare([]byte(tok), []byte(want)) == 1 || subtle.ConstantTimeCompare([]byte(tok), []byte(a.Store.Token())) == 1) {
+	if tok != "" && (subtle.ConstantTimeCompare([]byte(tok), []byte(want)) == 1 || a.authorized(r)) {
 		return realID, nil
 	}
 	return "", apiError{401, "ingest token 错误"}
@@ -1136,6 +1138,10 @@ func (a *App) ingestAuth(r *http.Request) (string, error) {
 
 func withCORS(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/login/exchange" {
+			h.ServeHTTP(w, r)
+			return
+		}
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")

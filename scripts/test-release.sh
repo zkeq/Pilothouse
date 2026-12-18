@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Exercise the standalone installer with inert commands and a local test payload.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+for script in web/public/install.sh server/internal/app/upgrade.sh; do
+  bash -n "$script"
+  sed -n '/^release_arch()/,/^fetch_release()/p; /^fetch_release()/,/^}/ { /^fetch_release()/!p; }' "$script" > "$work/$(basename "$script")"
+done
+cmp "$work/install.sh" "$work/upgrade.sh"
+source "$work/install.sh"
+for pair in x86_64:amd64 i686:386 armv5tel:arm armv6l:armv6 armv7l:armv7 aarch64:arm64 \
+  loongarch64:loong64 mips:mips mipsel:mipsle mips64:mips64 mips64el:mips64le \
+  powerpc64:ppc64 ppc64le:ppc64le riscv64:riscv64 s390x:s390x; do
+  [[ $(PILOTHOUSE_ARCH="${pair%:*}" release_arch) == "${pair#*:}" ]]
+done
+if PILOTHOUSE_ARCH=unknown release_arch; then exit 1; fi
+export PILOTHOUSE_BIN_DIR="$work/bin" PILOTHOUSE_ARCH=amd64 PILOTHOUSE_RELEASE_SOURCE=auto
+unset PILOTHOUSE_BASE_URL
+export work
+cat > "$work/payload" <<'PAYLOAD'
+#!/bin/bash
+case "$1" in
+  version) echo 'pilothouse 0.1.3-202612180000' ;;
+  setup) echo "$2" > "$work/setup" ;;
+esac
+PAYLOAD
+uname() { echo Linux; }
+id() { echo 0; }
+systemctl() { return 1; }
+curl() {
+  echo "$*" >> "$work/requests"
+  case "$*" in
+    *cdn-cgi*) echo "loc=$country" ;;
+    *VERSION*) if [[ $mode == private && $* != *server.dev-tool.cool* ]]; then return 22; fi; echo '0.1.3-202612180000' ;;
+    *SHA256SUMS*) if [[ $mode == missing && $* != *server.dev-tool.cool* ]]; then return 22; fi; sha256sum "$work/payload" | awk '{print $1 "  pilothouse-linux-amd64"}' ;;
+    *pilothouse-linux-amd64*) if [[ $mode == corrupt ]]; then echo invalid > "${!#}"; else cp "$work/payload" "${!#}"; fi ;;
+    *) return 1 ;;
+  esac
+}
+export -f uname id systemctl curl
+for scenario in CN:cnb.cool US:github.com XX:cnb.cool CN:private US:missing US:corrupt; do
+  export country="${scenario%:*}" mode="${scenario#*:}"
+  : > "$work/requests"
+  : > "$work/setup"
+  if bash web/public/install.sh --no-agent > "$work/output" 2>&1; then
+    [[ $mode != corrupt && $(cat "$work/setup") == --no-agent ]]
+  else
+    [[ $mode == corrupt && ! -s "$work/setup" ]]
+  fi
+  case "$mode" in
+    private|missing) grep -q 'server.dev-tool.cool/releases/pilothouse-linux-amd64' "$work/requests" ;;
+    corrupt) grep -q '校验失败' "$work/output" ;;
+    *) grep -q "$mode/.*/latest/download/VERSION" "$work/requests"
+       grep -q "$mode/.*/download/v0.1.3/pilothouse-linux-amd64" "$work/requests" ;;
+  esac
+done
+echo "Release sources, fallback, checksums and CPU aliases verified"

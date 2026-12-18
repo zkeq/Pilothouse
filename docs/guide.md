@@ -6,20 +6,41 @@ Pilothouse 的 Go 服务负责采集、存储、告警和 Agent 工具调用。�
 
 ## 安装服务端
 
-以下命令适用于使用 systemd 的 Linux x86_64 或 ARM64 服务器。示例使用国内镜像，使用默认安装源时可去掉 `-s -- --mirror`。
+在使用 systemd 的 Linux 服务器上运行以下命令。安装脚本和升级程序按公网出口选择最新稳定版。中国大陆优先使用 CNB，其他地区优先使用 GitHub。仓库私有、网络不可达或发布附件缺失时回退到 `server.dev-tool.cool/releases`。安装前会检查 SHA-256 和程序版本，校验不符时停止。
 
 ```bash
 curl -fsSL https://server.dev-tool.cool/install.sh | sudo bash -s -- --mirror
 ```
 
+自动选源会向 Cloudflare 的 `/cdn-cgi/trace` 请求出口地区，只读取地区代码。3 秒内无法判断时优先尝试 CNB。代理可能影响结果。要跳过探测，可指定 `PILOTHOUSE_RELEASE_SOURCE=cnb`、`github` 或 `mirror`。例如在私有仓库环境直接使用官网镜像并指定 ARMv7 架构，可执行
+
+```bash
+curl -fsSL https://server.dev-tool.cool/install.sh | sudo env PILOTHOUSE_RELEASE_SOURCE=mirror PILOTHOUSE_ARCH=armv7 bash
+```
+
+默认按 CPU 自动选择。以下每个目标都有独立的 Linux 二进制文件，均内嵌网页端。
+
+| CPU | `PILOTHOUSE_ARCH` |
+| --- | --- |
+| x86 | `386`、`amd64` |
+| ARM | `arm`（v5）、`armv6`、`armv7`、`arm64` |
+| LoongArch、RISC-V | `loong64`、`riscv64` |
+| MIPS | `mips`、`mipsle`、`mips64`、`mips64le` |
+| PowerPC、IBM Z | `ppc64`、`ppc64le`、`s390x` |
+
+部分平台可能没有 Bun 或 oh-my-pi 构建，可以加 `--no-agent` 并使用内置引擎。
+
 - 加上 `--sslip` 可用 `<公网IP>.sslip.io` 自动申请 Let's Encrypt 证书。自动申请证书需要放行 80 和 443 端口。
 - 使用自己的域名申请证书时加上 `--domain ops.example.com`，将示例替换为指向本机的域名。已有证书可通过 `--tls-cert` 和 `--tls-key` 指定。
 - 加上 `--mirror` 可使用 npmmirror 安装 Bun 和 oh-my-pi。
 - 默认随机选择 6000–7999 内可用且浏览器允许的 TCP 端口，重启优先复用，冲突时重新选择。需要固定时指定 `--listen :7241`。使用现有证书也支持随机端口。
-- 默认 HTTP 只适合可信内网或 VPN。在手机上打开服务端输出的地址，使用内置网页端。连接页会尝试直连，浏览器拦截时会打开服务端的连接页，请重新粘贴连接码。公网请配置已有证书或 HTTPS 反向代理，限制防火墙来源。HTTPS 网页端无法直连 HTTP 服务端。
-- 连接码包含地址、实际端口和密钥。端口变化后可用 `sudo pilothouse info` 读取新码。如在设置中手动指定反向代理的外部地址，连接码会优先使用该地址。
+- 默认 HTTP 只适合可信内网或 VPN。公网请启用 HTTPS 并限制防火墙来源。
 
-安装脚本会下载程序、生成连接密钥、安装 Bun 和 oh-my-pi，并注册 `pilothouse` systemd 服务。把终端输出的 `ph1:` 连接码粘贴到网页端「连接服务端」即可。
+### 点击链接进入看板
+
+安装后点击终端中「一键进入看板」下面的链接，浏览器会打开服务端实际端口上的内置网页并自动登录。手动指定了外部地址时，终端优先打印该地址。链接包含一次性票据，有效期 10 分钟，登录后会话有效期 7 天。运行 `sudo pilothouse info` 可生成新链接。轮换密钥并重启服务后，旧会话和未使用的链接会失效。
+
+请勿公开链接、密钥或 `ph1:` 连接码。客户端或其他设备仍可使用连接码。
 
 如果旧版安装程序提示 `bun: command not found`，可以在同一台服务器上使用原安装账户单独修复 Agent。下方命令用于默认的 root 服务，无需停止 Pilothouse。脚本会检查 Bun 和 omp 的可执行文件及版本。
 
@@ -30,7 +51,7 @@ curl -fsSL https://server.dev-tool.cool/install-agent.sh | sudo -H bash -s -- --
 ### 常用命令
 
 ```bash
-sudo pilothouse info              # 再次查看地址、密钥、连接码
+sudo pilothouse info              # 生成新链接，查看地址、密钥、连接码
 sudo pilothouse token rotate      # 重新生成密钥
 sudo pilothouse install-agent --mirror   # 安装 / 更新 oh-my-pi
 systemctl status pilothouse
@@ -128,4 +149,15 @@ curl -X POST "${PILOTHOUSE_URL}/api/ingest/${PROJECT_ID}/tasks" \
 
 ## 从源码构建
 
-从仓库根目录执行 `bash scripts/build-release.sh`。脚本会构建网页端，嵌入 Go 程序，并将 Linux amd64 和 arm64 的二进制、版本号及校验文件写入 `web/dist/releases/`。发布前请检查 [构建脚本](../scripts/build-release.sh) 和 [站点配置](../netlify.toml)。如需更换下载源，可在运行安装脚本时指定 `PILOTHOUSE_BASE_URL`。
+### 发版
+
+[GitHub Actions](../.github/workflows/release.yml) 和 [CNB 云原生构建](../.cnb.yml) 在各自仓库收到 `v主版本.次版本.修订号` 标签时运行[同一套构建脚本](../scripts/release.sh)。GitHub 还支持发布正式 Release 或手动选择标签运行。普通分支推送不会发版。
+
+1. 修改 `clients/desktop/mygo.json` 的版本号，按[客户端发布指南](../clients/README.md)在本机完成签名和官网更新。确认新版本已能下载。
+2. 在经过验证的提交上创建对应版本标签。将同一标签分别推送到 `github` 和 `cnb` 两个远端。不要移动已发布的标签。
+3. 两边独立构建网页、15 个 Linux 二进制、Windows x64 安装包、macOS 通用应用和 Android APK，并将安装脚本、版本号和校验清单一起发布。服务端版本使用标签版本加提交日期（UTC），如 `0.1.3-202612180000`。
+4. CI 不持有签名私钥。流水线编译 Android 后，优先附上官网中同版本、同应用、生产证书匹配的签名 APK。若尚未上传，附件名会带 `-unsigned`，须先签名再安装。桌面更新清单仍由本地密钥签名。
+
+仓库私有时，匿名安装依赖官网镜像。构建流水线不会自动修改官网或仓库可见性。请将对应版本的 `VERSION`、`SHA256SUMS` 和全部 Linux 文件同步发布到官网 `/releases/`，并保留 `/clients/`。
+
+从仓库根目录执行 `bash scripts/build-release.sh`。脚本会构建网页端，嵌入 Go 程序，并将 15 个 Linux 目标的二进制、版本号及校验文件写入 `web/dist/releases/`。发布前请检查 [构建脚本](../scripts/build-release.sh) 和 [站点配置](../netlify.toml)。如需更换下载源，可在运行安装脚本时指定 `PILOTHOUSE_BASE_URL`。
