@@ -1,0 +1,18 @@
+// Cover plugin classpaths and libraries, including generated Capacitor projects.
+// Register before the root build script adds repositories to all subprojects.
+def mirrors = [
+    aliyun: 'https://maven.aliyun.com/repository/central',
+    tencent: 'https://mirrors.cloud.tencent.com/nexus/repository/maven-public/',
+    google: 'https://maven-central.storage-download.googleapis.com/maven2/'
+]
+def mirror = mirrors[System.getenv('PH_MAVEN_MIRROR')]
+if (!mirror) throw new GradleException('Unknown Android build mirror')
+gradle.projectsLoaded {
+    gradle.rootProject.allprojects { project ->
+        [project.buildscript.repositories, project.repositories].each { repos ->
+            // Keep Android packages on Google's original repository.
+            repos.google()
+            repos.maven { url = mirror }
+        }
+    }
+}

@@ -742,8 +742,8 @@ func (a *App) Handler() http.Handler {
 			return nil, err
 		}
 		minutes := aNum(in, "usageBucketMinutes", 0)
-		if aHas(in, "usageBucketMinutes") && minutes != 5 && minutes != 15 {
-			return nil, badRequest("分时合并周期请选择 5 分钟或 15 分钟")
+		if aHas(in, "usageBucketMinutes") && !validUsageBucketMinutes(minutes) {
+			return nil, badRequest("分时合并周期请选择 5 分钟、15 分钟、30 分钟或 1 小时")
 		}
 		if mode := aStr(in, "usageCurve"); aHas(in, "usageCurve") && mode != "interval" && mode != "cumulative" {
 			return nil, badRequest("请选择分时或累计曲线")

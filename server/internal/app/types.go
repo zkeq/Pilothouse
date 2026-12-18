@@ -12,7 +12,7 @@ const (
 
 // Settings holds server-wide configuration. Secrets are never serialized to clients.
 type Settings struct {
-	UsageBucketMinutes int      `json:"usageBucketMinutes,omitempty"` // 5 or 15 minutes, independent of sampling
+	UsageBucketMinutes int      `json:"usageBucketMinutes,omitempty"` // Display window, independent of sampling
 	UsageCurve         string   `json:"usageCurve,omitempty"`         // interval | cumulative
 	Engine             string   `json:"engine"`                       // auto | omp | builtin
 	ModelProtocol      string   `json:"modelProtocol"`                // openai | responses | anthropic | gemini

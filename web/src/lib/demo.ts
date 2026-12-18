@@ -1,5 +1,5 @@
 import { boardRange, rangeHours, type BoardRange } from "./boardRange";
-import type { ChatItem } from "./types";
+import { usageBucketOptions, type ChatItem } from "./types";
 // In-browser mock of the Pilothouse API. Used by "演示数据" mode so the UI can
 // be explored without a server. Data is generated deterministically per load.
 import type { StreamEvent } from "./api";
@@ -792,7 +792,7 @@ export async function demoRequest(method: string, path: string, body: any): Prom
     ];
   if (p === "/api/settings") {
     if (mutation && body?.usageCurve) demoCurve=body.usageCurve;
-    if (mutation && [5,15].includes(body?.usageBucketMinutes)) demoBucketMinutes=body.usageBucketMinutes;
+    if (mutation && usageBucketOptions.includes(body?.usageBucketMinutes)) demoBucketMinutes=body.usageBucketMinutes;
     if (mutation && body?.modelProtocol) {
       const { modelProtocol, modelBaseUrl, model, models, thinkingLevel } = body;
       const hasApiKey = !!body.modelApiKey || (demoModel.hasApiKey && demoModel.modelBaseUrl === modelBaseUrl);

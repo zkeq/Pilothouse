@@ -15,7 +15,7 @@
             bash scripts/release.sh go
         - name: Android
           image: ghcr.io/cirruslabs/android-sdk:36
-          script: bash scripts/release.sh android
+          script: PH_ANDROID_REGION=cn bash scripts/release.sh android
         - name: Package and verify
           script: bash scripts/release.sh package
         - name: Create or update release

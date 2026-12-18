@@ -25,6 +25,8 @@ func TestUsageFixedWindows(t *testing.T) {
 		{0, []Point{{start, 4}, {start + 300, 4}, {start + 600, 4}, {start + 900, 2}, {start + 1800, 0}}},
 		{5, []Point{{start, 4}, {start + 300, 4}, {start + 600, 4}, {start + 900, 2}, {start + 1800, 0}}},
 		{15, []Point{{start, 12}, {start + 900, 2}, {start + 1800, 0}}},
+		{30, []Point{{start, 14}, {start + 1800, 0}}},
+		{60, []Point{{start, 14}}},
 	} {
 		display := Settings{UsageCurve: "interval", UsageBucketMinutes: tc.minutes}.usageDisplay()
 		for _, limit := range []int{0, 1, 48, 400} {
@@ -106,7 +108,7 @@ func TestUsageBucketSettings(t *testing.T) {
 	if settings := a.publicSettings(); settings["usageCurve"] != "cumulative" || settings["usageBucketMinutes"] != 5 {
 		t.Fatal("incorrect default")
 	}
-	for _, bad := range []string{"0", "-1", "5.5", "7", "null", "true"} {
+	for _, bad := range []string{"0", "-1", "5.5", "7", "30.5", "45", "61", "null", "true"} {
 		topologyRequest(t, a, "PATCH", path, fmt.Sprintf(`{"usageCurve":"interval","usageBucketMinutes":%s}`, bad), 400)
 	}
 	if a.publicSettings()["usageCurve"] != "cumulative" {
@@ -132,6 +134,13 @@ func TestUsageBucketSettings(t *testing.T) {
 	}
 	topologyRequest(t, a, "PATCH", path, `{"usageCurve":"interval"}`, 200)
 	check(5, []Point{{now.Unix(), 4}, {now.Unix() + 300, 5}, {now.Unix() + 600, 5}}, 5)
+	for _, minutes := range []int{30, 60} {
+		topologyRequest(t, a, "PATCH", path, fmt.Sprintf(`{"usageBucketMinutes":%d}`, minutes), 200)
+		if a.publicSettings()["usageBucketMinutes"] != minutes {
+			t.Fatalf("setting did not persist: %d", minutes)
+		}
+		check(minutes, []Point{{now.Truncate(time.Duration(minutes) * time.Minute).Unix(), 14}}, 14)
+	}
 	topologyRequest(t, a, "PATCH", path, `{"usageBucketMinutes":15}`, 200)
 	check(15, []Point{{now.Unix(), 14}}, 14)
 	topologyRequest(t, a, "PATCH", path, `{"usageCurve":"cumulative"}`, 200)

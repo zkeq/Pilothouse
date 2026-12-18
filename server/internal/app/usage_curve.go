@@ -10,9 +10,13 @@ type usageDisplay struct {
 	minutes int
 }
 
+func validUsageBucketMinutes(minutes float64) bool {
+	return minutes == 5 || minutes == 15 || minutes == 30 || minutes == 60
+}
+
 func (s Settings) usageDisplay() usageDisplay {
 	minutes := s.UsageBucketMinutes
-	if minutes != 15 {
+	if !validUsageBucketMinutes(float64(minutes)) {
 		minutes = 5
 	}
 	return usageDisplay{mode: orDefault(s.UsageCurve, "cumulative"), minutes: minutes}
@@ -71,7 +75,7 @@ func (d usageDisplay) points(raw []Point, counter string, sampleLimit int) []Poi
 		} else if counter == "daily" {
 			continue
 		}
-		// Both supported periods divide an hour, including in UTC+8.
+		// All supported periods divide an hour, including in UTC+8.
 		p.T -= p.T % step
 		if n := len(pts); n > 0 && pts[n-1].T == p.T {
 			pts[n-1].V += p.V

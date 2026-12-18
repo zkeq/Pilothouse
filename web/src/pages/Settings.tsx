@@ -9,9 +9,9 @@ import { Bot, BellRing, Cpu, Download, Loader2, LogOut, Pencil, Plus, RefreshCw,
 import { useAgentStatus, useChannels, useSettings, useInvalidate } from "../lib/queries";
 import { del, patch, post } from "../lib/api";
 import { activeConnection, addConnection, setActive } from "../lib/conn";
-import { relTime, cx } from "../lib/format";
+import { relTime, cx, usageBucketLabel } from "../lib/format";
 import { Field, Modal, Skel, Toggle, toast } from "../components/ui";
-import type { Settings } from "../lib/types";
+import { usageBucketOptions, type Settings } from "../lib/types";
 
 function ClientScale() {
   const scale = useSyncExternalStore(watchZoom, clientZoom);
@@ -423,11 +423,12 @@ function ChannelsSection() {
 function GeneralSection() {
   const { data: s } = useSettings();
   const inv = useInvalidate();
-  const [v, setV] = useState({ instanceName: "", publicUrl: "", defaultInterval: 300, usageCurve: "cumulative", usageBucketMinutes: 5 });
-  useEffect(() => {
-    if (s) setV({ instanceName: s.instanceName, publicUrl: s.publicUrl, defaultInterval: s.defaultInterval, usageCurve: s.usageCurve ?? "cumulative", usageBucketMinutes: s.usageBucketMinutes ?? 5 });
-  }, [s]);
+  const qc = useQueryClient();
+  const [saving, setSaving] = useState(false);
+  // A background settings refresh must not replace a newer edit.
+  const [draft, setV] = useState<Pick<Settings, "instanceName" | "publicUrl" | "defaultInterval" | "usageCurve" | "usageBucketMinutes"> | null>(null);
   if (!s) return <Skel h={100} />;
+  const v = draft ?? { instanceName: s.instanceName, publicUrl: s.publicUrl, defaultInterval: s.defaultInterval, usageCurve: s.usageCurve ?? "cumulative", usageBucketMinutes: s.usageBucketMinutes ?? 5 };
   return (
     <div className="stack">
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
@@ -445,12 +446,12 @@ function GeneralSection() {
               </button>)}
           </div>
           {v.usageCurve==="interval" ? (
-            <div className="row">
-              <span className="muted" style={{fontSize:12,whiteSpace:"nowrap"}}>合并周期</span>
-              <div className="arch-switch curve-setting grow" role="group" aria-label="分时合并周期">
-                {[5,15].map(minutes=>
+            <div className="usage-period">
+              <span className="muted" style={{fontSize:12}}>合并周期</span>
+              <div className="arch-switch curve-setting" role="group" aria-label="分时合并周期">
+                {usageBucketOptions.map(minutes=>
                   <button type="button" key={minutes} aria-pressed={v.usageBucketMinutes===minutes}
-                    onClick={()=>setV({...v,usageBucketMinutes:minutes})}>{minutes} 分钟</button>)}
+                    onClick={()=>setV({...v,usageBucketMinutes:minutes})}>{usageBucketLabel(minutes)}</button>)}
               </div>
             </div>
           ) : null}
@@ -468,12 +469,18 @@ function GeneralSection() {
       <div>
         <button
           className="btn primary"
+          disabled={saving}
           onClick={async () => {
+            setSaving(true);
             try {
-              await patch("/api/settings", v);
-              inv("settings","overview","project");
+              const saved = await patch<Settings>("/api/settings", v);
+              await qc.cancelQueries({queryKey:["settings"]});
+              qc.setQueryData(["settings"], saved);
+              setV(current => current === v ? null : current);
+              inv("overview","project");
               toast("已保存");
             } catch(e) { toast((e as Error).message,"error") }
+            finally { setSaving(false); }
           }}
         >
           <Check size={14} /> 保存

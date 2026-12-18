@@ -126,7 +126,7 @@ Pilothouse 通过 RPC 向 [oh-my-pi](https://github.com/can1357/oh-my-pi) 注册
 
 在 Pilothouse 服务端环境中配置 `DOGECLOUD_ACCESS_KEY` 和 `DOGECLOUD_SECRET_KEY`。已有采集脚本的安装也可复用服务端的 `~/.pilothouse-scripts/doge.py`。两项环境变量均未设置时通过 python3 调用该脚本，参数为 `--get /cdn/stat/traffic.json domains=example.com start_date=YYYY-MM-DD end_date=YYYY-MM-DD area=china granularity=5min`，另三项使用 bandwidth、request、flux_hitrate，标准输出为多吉云 API 原始 JSON。参考[多吉云统计分析](https://docs.dogecloud.com/cdn/manual-stat-data)。
 
-总控台、项目看板的流量和请求数使用本地采样。「设置 → 通用 → 流量与请求数曲线」可选累计（默认）或分时。分时模式下「合并周期」可选 5 分钟（默认）或 15 分钟。按整点对齐，把每次采样发现的增量相加，例如 10:00 至 10:05 之间的增量合成一点，10:05 整进入下一段。当前时段会随采样更新，无样本的时段不会补零。合并只影响展示，后台采集和 LIVE 刷新保持原频率。首个累计读数只作为基线，日累计不跨北京时间零点做差。切换不改变统计卡片的合计、原始历史或厂商查询。图表可在 config 或 series 内明确指定 `counter` 为 daily、total 或 gauge，分别代表每日累计、持续计数和普通读数。
+总控台、项目看板的流量和请求数使用本地采样。「设置 → 通用 → 流量与请求数曲线」可选累计（默认）或分时。分时模式下「合并周期」可选 5 分钟（默认）、15 分钟、30 分钟或 1 小时。按整点对齐，把每次采样发现的增量相加，例如 10:00 至 10:05 之间的增量合成一点，10:05 整进入下一段。当前时段会随采样更新，无样本的时段不会补零。合并只影响展示，后台采集和 LIVE 刷新保持原频率。首个累计读数只作为基线，日累计不跨北京时间零点做差。切换不改变统计卡片的合计、原始历史或厂商查询。图表可在 config 或 series 内明确指定 `counter` 为 daily、total 或 gauge，分别代表每日累计、持续计数和普通读数。
 
 ## 定制组件与 Agent 维护
 

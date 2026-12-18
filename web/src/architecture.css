@@ -122,6 +122,12 @@
 @media(max-width:680px){.server-tile{max-width:none;}}
 .arch-info { grid-template-columns: minmax(0,1fr); }
 .arch-switch.curve-setting button { flex: 1; padding-block: 7px; }
+.usage-period { container-type: inline-size; }
+.usage-period .curve-setting { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); margin-top: 5px; }
+.usage-period .curve-setting button { padding-inline: 4px; min-height: 34px; }
+@container (min-width: 280px) {
+  .usage-period .curve-setting { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
 .curve-mode { color: var(--muted); font-size: 11.5px; font-weight: 400; white-space: nowrap; }
 .widget .curve-mode { display: block; margin-bottom: 7px; }
 .arch-series .curve-mode { margin-left: auto; }

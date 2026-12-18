@@ -95,7 +95,7 @@ ph_upsert_widget {"project_id":"<项目ID>","title":"仓库趋势","type":"stat"
 
 ### CDN 详情
 
-多吉云详情按单个域名实时查询今日数据。资源要设 kind 为 cdn、provider 为 dogecloud、endpoint 为加速域名，境外节点设 meta.area 为 oversea。省略 metric 获取四项汇总。选择 traffic（字节）、bandwidth（bit/s）、request（次数）或 flux_hitrate（百分比）获取该项北京时间五分钟明细。缺项表示尚未取得数据。查询不会写入本地采样。主页和项目看板用本地指标，chart 的 series 项可用 counter 指定 daily（每日累计）、total（连续计数器）或 gauge（瞬时或已经分段）。「设置 → 通用」的分时与累计选项只切换累计数据的曲线，默认显示累计值。分时模式按整点对齐，以 usageBucketMinutes 指定的 5 或 15 分钟汇总增量，时间戳表示起点。当前时段数据仍在增加。采集频率独立设置，原始数据仍可用 ph_query_metrics 查询。
+多吉云详情按单个域名实时查询今日数据。资源要设 kind 为 cdn、provider 为 dogecloud、endpoint 为加速域名，境外节点设 meta.area 为 oversea。省略 metric 获取四项汇总。选择 traffic（字节）、bandwidth（bit/s）、request（次数）或 flux_hitrate（百分比）获取该项北京时间五分钟明细。缺项表示尚未取得数据。查询不会写入本地采样。主页和项目看板用本地指标，chart 的 series 项可用 counter 指定 daily（每日累计）、total（连续计数器）或 gauge（瞬时或已经分段）。「设置 → 通用」的分时与累计选项只切换累计数据的曲线，默认显示累计值。分时模式按整点对齐，按 usageBucketMinutes 汇总增量，可选 5、15、30 或 60 分钟（1 小时），时间戳表示起点。当前时段数据仍在增加。采集频率独立设置，原始数据仍可用 ph_query_metrics 查询。
 
 按 lastRun、enabled 和指标 at 核实新鲜度，缺数不等于零。服务器内存用 mem_used_mb，容器内存用 mem_mb，CPU 用 cpu_pct。容器 net_rx_mb_total、net_tx_mb_total 是累计量，服务器 net_rx_kbps、net_tx_kbps 是速率，分开绘制。历史 series 用于趋势，logs 是采集日志，不能当成当前告警。只请求查询时无需新建采集器。
 

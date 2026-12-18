@@ -218,9 +218,11 @@ export interface Channel {
   lastSentAt?: string;
 }
 
+export const usageBucketOptions = [5, 15, 30, 60] as const;
+
 export interface Settings {
   usageCurve?: "interval" | "cumulative";
-  usageBucketMinutes?: 5 | 15;
+  usageBucketMinutes?: (typeof usageBucketOptions)[number];
   engine: string;
   modelProtocol?: "openai" | "responses" | "anthropic" | "gemini";
   modelBaseUrl: string;

@@ -15,9 +15,13 @@ export function fmtNum(v: number | undefined | null, decimals?: number): string 
   return v.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
+export function usageBucketLabel(minutes: number) {
+  return minutes === 60 ? "1 小时" : minutes + " 分钟";
+}
+
 export function usageCurveLabel(mode?: string, minutes?: number) {
   if (mode !== "interval") return "累计曲线";
-  return minutes ? "分时 · " + minutes + " 分钟" : "分时曲线";
+  return minutes ? "分时 · " + usageBucketLabel(minutes) : "分时曲线";
 }
 
 export function relTime(iso?: string | number | null): string {
