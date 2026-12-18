@@ -20,8 +20,8 @@
 </p>
 
 <p align="center">
-  <a href="https://server-management-cli.netlify.app/?demo=1"><strong>在线体验</strong></a>　·　
-  <a href="https://server-management-cli.netlify.app/clients/">下载客户端</a>　·　
+  <a href="https://server.dev-tool.cool/?demo=1"><strong>在线体验</strong></a>　·　
+  <a href="https://server.dev-tool.cool/clients/">下载客户端</a>　·　
   <a href="./docs/guide.md">使用指南</a>　·　
   <a href="./server/internal/app/external-guide.md">Agent 手册</a>
 </p>
@@ -42,15 +42,15 @@
 
 ## 🚀 快速开始
 
-只想先看看？[打开演示看板](https://server-management-cli.netlify.app/?demo=1)，示例数据在浏览器中运行，无需安装或配置模型。
+只想先看看？[打开演示看板](https://server.dev-tool.cool/?demo=1)，示例数据在浏览器中运行，无需安装或配置模型。
 
 在使用 **systemd** 的 Linux 服务器上运行[安装脚本](./web/public/install.sh)，支持 x86_64 和 ARM64。
 
 ```bash
-curl -fsSL https://server-management-cli.netlify.app/install.sh | sudo bash
+curl -fsSL https://server.dev-tool.cool/install.sh | sudo bash
 ```
 
-1. **连接服务端**　打开终端输出的地址，或下载 [Windows、macOS、Android 客户端](https://server-management-cli.netlify.app/clients/)，粘贴完整的 `ph1:` 连接码。
+1. **连接服务端**　打开终端输出的地址，或下载 [Windows、macOS、Android 客户端](https://server.dev-tool.cool/clients/)，粘贴完整的 `ph1:` 连接码。
 2. **配置模型**　在「设置」中填写接口地址和 API Key，获取可用模型。支持 OpenAI Chat Completions、Responses、Anthropic Messages 和 Gemini。
 3. **接入项目**　打开 Agent，描述你的域名和服务。需要监控主机时，通过「服务器」表单填写 SSH 凭据。
 

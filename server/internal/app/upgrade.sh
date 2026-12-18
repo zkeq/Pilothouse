@@ -2,7 +2,7 @@
 # Used both for the first migration and by the detached upgrade service.
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
-base=https://server-management-cli.netlify.app/releases
+base=https://server.dev-tool.cool/releases
 bin=/usr/local/bin/pilothouse
 run=/run/pilothouse-upgrade
 unit=pilothouse.service
@@ -56,7 +56,7 @@ main() {
     aarch64|arm64) arch=arm64 ;;
     *) reason="暂不支持此架构"; return 1 ;;
   esac
-  reason="获取版本失败，请检查服务器到 Netlify 的网络"
+  reason="获取版本失败，请确认服务器能访问 server.dev-tool.cool"
   report checking "正在检查版本"
   local latest current pattern file expected actual
   latest=$(download "$base/VERSION")

@@ -9,7 +9,7 @@ Pilothouse 的 Go 服务负责采集、存储、告警和 Agent 工具调用。�
 以下命令适用于使用 systemd 的 Linux x86_64 或 ARM64 服务器。示例使用国内镜像，使用默认安装源时可去掉 `-s -- --mirror`。
 
 ```bash
-curl -fsSL https://server-management-cli.netlify.app/install.sh | sudo bash -s -- --mirror
+curl -fsSL https://server.dev-tool.cool/install.sh | sudo bash -s -- --mirror
 ```
 
 - 加上 `--sslip` 可用 `<公网IP>.sslip.io` 自动申请 Let's Encrypt 证书。自动申请证书需要放行 80 和 443 端口。
@@ -24,7 +24,7 @@ curl -fsSL https://server-management-cli.netlify.app/install.sh | sudo bash -s -
 如果旧版安装程序提示 `bun: command not found`，可以在同一台服务器上使用原安装账户单独修复 Agent。下方命令用于默认的 root 服务，无需停止 Pilothouse。脚本会检查 Bun 和 omp 的可执行文件及版本。
 
 ```bash
-curl -fsSL https://server-management-cli.netlify.app/install-agent.sh | sudo -H bash -s -- --mirror
+curl -fsSL https://server.dev-tool.cool/install-agent.sh | sudo -H bash -s -- --mirror
 ```
 
 ### 常用命令
@@ -46,7 +46,7 @@ journalctl -u pilothouse -f
 旧版本首次升级，在服务器终端运行一次以下命令。
 
 ```bash
-curl -fsSL https://server-management-cli.netlify.app/upgrade.sh | sudo bash
+curl -fsSL https://server.dev-tool.cool/upgrade.sh | sudo bash
 ```
 
 升级后刷新内置网页。之后也可以在终端运行 `sudo pilothouse upgrade`。

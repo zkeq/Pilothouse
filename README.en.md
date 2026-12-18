@@ -20,8 +20,8 @@
 </p>
 
 <p align="center">
-  <a href="https://server-management-cli.netlify.app/?demo=1"><strong>Try the demo</strong></a>　·　
-  <a href="https://server-management-cli.netlify.app/clients/">Download apps</a>　·　
+  <a href="https://server.dev-tool.cool/?demo=1"><strong>Try the demo</strong></a>　·　
+  <a href="https://server.dev-tool.cool/clients/">Download apps</a>　·　
   <a href="./docs/guide.md">User guide (中文)</a>　·　
   <a href="./server/internal/app/external-guide.md">Agent guide (中文)</a>
 </p>
@@ -42,15 +42,15 @@ Start with system health and drill down to a single container. To add a service,
 
 ## 🚀 Quick start
 
-[Try the live demo](https://server-management-cli.netlify.app/?demo=1) with sample data in your browser. No server or model key required. The app interface is currently in Simplified Chinese.
+[Try the live demo](https://server.dev-tool.cool/?demo=1) with sample data in your browser. No server or model key required. The app interface is currently in Simplified Chinese.
 
 Run the [installer](./web/public/install.sh) on a Linux server with **systemd**. Both x86_64 and ARM64 are supported.
 
 ```bash
-curl -fsSL https://server-management-cli.netlify.app/install.sh | sudo bash
+curl -fsSL https://server.dev-tool.cool/install.sh | sudo bash
 ```
 
-1. **Connect.** Open the URL printed by the installer or download the [Windows, macOS or Android app](https://server-management-cli.netlify.app/clients/). Paste the full `ph1:` connection code.
+1. **Connect.** Open the URL printed by the installer or download the [Windows, macOS or Android app](https://server.dev-tool.cool/clients/). Paste the full `ph1:` connection code.
 2. **Choose a model.** In Settings (设置), enter your endpoint and API key, then fetch available models. Pilothouse supports OpenAI Chat Completions, Responses, Anthropic Messages and Gemini.
 3. **Add a project.** Tell the agent about your domains and services. To monitor a host, enter SSH credentials through the Servers (服务器) form.
 

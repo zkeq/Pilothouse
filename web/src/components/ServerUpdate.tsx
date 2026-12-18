@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpCircle, RefreshCw, Loader2 } from "lucide-react";
 import { get, post, ApiError } from "../lib/api";
-import { activeConnection } from "../lib/conn";
+import { activeConnection, PUBLIC_SITE } from "../lib/conn";
 import { useSettings } from "../lib/queries";
 import { copyText } from "./AgentSteps";
 
-const bootstrap = "curl -fsSL https://server-management-cli.netlify.app/upgrade.sh | sudo bash";
+const bootstrap = "curl -fsSL " + PUBLIC_SITE + "/upgrade.sh | sudo bash";
 type Update = {current:string; latest?:string; available:boolean; phase:string; message?:string; target?:string; reason?:string};
 const running = (s?: Update) => !!s && ["starting","checking","downloading","verifying","restarting"].includes(s.phase);
 

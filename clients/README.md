@@ -1,6 +1,6 @@
 # Pilothouse 客户端
 
-[下载 Android、Windows 和 macOS 客户端](https://server-management-cli.netlify.app/clients/)。客户端内置本地网页资源，首次打开时用已有连接码或地址与密钥登录。建议通过 HTTPS 连接。登录凭据不会打包进客户端。
+[下载 Android、Windows 和 macOS 客户端](https://server.dev-tool.cool/clients/)。客户端内置本地网页资源，首次打开时用已有连接码或地址与密钥登录。建议通过 HTTPS 连接。登录凭据不会打包进客户端。
 
 「总控台 → 系统健康总览」展示各项目的资源依赖、服务器用量和流量趋势。总览可见时每 15 秒刷新服务器和容器读数，离开页面后停止。若不支持实时采样，显示最近采集的数值和时间。
 

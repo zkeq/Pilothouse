@@ -32,7 +32,7 @@ for arch in amd64 arm64; do
 done
 (cd "$ROOT/web/dist/releases" && sha256sum pilothouse-linux-amd64 pilothouse-linux-arm64 > SHA256SUMS)
 echo "$VERSION" > "$ROOT/web/dist/releases/VERSION"
-if [[ "${URL:-}" == "https://server-management-cli.netlify.app" ]]; then
+if [[ "${URL:-}" == "https://server.dev-tool.cool" ]]; then
   node "$ROOT/scripts/retain-clients.mjs"
 fi
 # keep the repo's placeholder page for source builds

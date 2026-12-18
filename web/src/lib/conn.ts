@@ -6,6 +6,8 @@ export interface Connection {
   kind: "server" | "demo";
 }
 
+export const PUBLIC_SITE = "https://server.dev-tool.cool";
+
 const KEY = "ph.connections";
 const ACTIVE = "ph.active";
 

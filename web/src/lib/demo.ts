@@ -550,7 +550,7 @@ async function continueDemo(sid: string, answer: any) {
 // --- router -----------------------------------------------------------------------
 
 const demoKeys: import("./externalAgent").ExternalKey[] = [];
-let demoCurve = "cumulative";
+let demoCurve = "interval";
 let demoBucketMinutes = 5;
 
 // Demo metrics are already increments, so group directly without differencing.

@@ -20,7 +20,7 @@ import (
 var upgradeScript string
 
 const installPath = "/usr/local/bin/pilothouse"
-const releaseURL = "https://server-management-cli.netlify.app/releases/VERSION"
+const releaseURL = "https://server.dev-tool.cool/releases/VERSION"
 
 var validRelease = regexp.MustCompile(`^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}-[0-9]{12}$`)
 
@@ -148,7 +148,7 @@ func (a *App) update(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	latest, err := latestRelease(r.Context())
 	if err != nil {
-		return nil, apiError{502, "检查更新失败，请确认服务器能连接 Netlify"}
+		return nil, apiError{502, "检查更新失败，请确认服务器能访问 server.dev-tool.cool"}
 	}
 	s.Latest = latest
 	s.Available = newerRelease(latest, a.Version)

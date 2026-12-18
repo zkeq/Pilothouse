@@ -2,12 +2,12 @@
   "name": "Pilothouse",
   "slug": "pilothouse",
   "identifier": "cool.devtool.pilothouse",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "frontendDist": "dist",
   "icon": "icon.png",
   "out": "build",
   "updates": {
-    "url": "https://server-management-cli.netlify.app/clients",
+    "url": "https://server.dev-tool.cool/clients",
     "publicKey": "q2T2RuQyGSDZcEw3xRGExNNvilv8QtoKxXuPqhyAJOk=",
     "deltas": 0
   },
