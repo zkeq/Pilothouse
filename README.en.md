@@ -113,15 +113,6 @@ pilothouse uninstall --help      # Show options without uninstalling
 sudo pilothouse upgrade          # Upgrade the server and keep data
 ```
 
-Choose one uninstall command and enter `y` to confirm.
-
-| Command | Effect |
-| --- | --- |
-| `sudo pilothouse uninstall` | Stop and remove the systemd service and binaries. Keep settings, keys and history. |
-| `sudo pilothouse uninstall --purge` | Also permanently delete Pilothouse settings, keys, monitoring history, managed certificates and agent workspaces. |
-
-The default data directory is `/var/lib/pilothouse`. For a user installation, omit `sudo` and stop the foreground process first. User data defaults to `~/.pilothouse`. Use `--data DIR` for a custom location. Shared oh-my-pi installations and application containers are left intact.
-
 ## 🛠️ Local development
 
 Start the web app with Node.js 22, then [open the local demo](http://localhost:5173/?demo=1) to explore it without a backend.
