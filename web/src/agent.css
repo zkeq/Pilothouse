@@ -77,6 +77,7 @@
   .shell:has(.agent-page) {position:fixed;inset:0;min-height:0;grid-template-rows:minmax(0,1fr) auto;}
   .shell:has(.agent-page) .tabbar {position:static;}
   .workspace-main:has(.agent-page) {display:flex;flex-direction:column;min-height:0;}
+  .workspace-main:has(.agent-page) > .topbar {width:100%;flex:none;}
   .main:has(.agent-page) {padding:0;flex:1;min-height:0;width:100%;}
   .agent-page {height:100%;min-height:0;}
   .agent-page>.panel {border-radius:0;border-inline:0;box-shadow:none;}

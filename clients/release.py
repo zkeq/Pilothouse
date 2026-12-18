@@ -9,6 +9,7 @@ import plistlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import tarfile
 import zipfile
@@ -123,6 +124,30 @@ with zipfile.ZipFile(out / mac_zip, "w") as z:
         z.writestr(entry, file.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
 bundle("darwin-universal", mac_files)
 
+# Keep ZIP for older clients and Linux builders. A Mac can build the disk
+# image directly, or another host can import the matching versioned DMG.
+mac_download = mac_zip
+mac_dmg = f"pilothouse-{version}-darwin-universal.dmg"
+if sys.platform == "darwin":
+    with tempfile.TemporaryDirectory() as tmp:
+        image = Path(tmp) / mac_dmg
+        subprocess.run(["bash", root / "macos-dmg.sh", app, image], check=True)
+        shutil.copyfile(image, out / mac_dmg)
+    mac_download = mac_dmg
+elif source := os.environ.get("PH_MAC_DMG"):
+    image = Path(source).resolve()
+    if image.name != mac_dmg:
+        raise ValueError(f"Expected {mac_dmg}")
+    with image.open("rb") as stream:
+        stream.seek(-512, os.SEEK_END)
+        if stream.read(4) != b"koly":
+            raise ValueError("Invalid UDIF disk image")
+    if image != (out / mac_dmg).resolve():
+        shutil.copyfile(image, out / mac_dmg)
+    mac_download = mac_dmg
+if mac_download == mac_dmg:
+    shutil.copyfile(out / mac_dmg, out / "pilothouse-macos-universal.dmg")
+
 # Keep direct links stable without exposing a partially uploaded new version.
 for filename, alias in [(installer, "pilothouse-windows-x64.exe"),
                         (mac_zip, "pilothouse-macos-universal.zip"),
@@ -130,7 +155,8 @@ for filename, alias in [(installer, "pilothouse-windows-x64.exe"),
     shutil.copyfile(out / filename, out / alias)
 
 html = (root / "downloads.html").read_text(encoding="utf-8")
-for field, value in {"version": version, "android": apk, "windows": installer, "mac": mac_zip}.items():
+for field, value in {"version": version, "android": apk, "windows": installer,
+                     "mac": mac_download, "mac_format": Path(mac_download).suffix[1:].upper()}.items():
     html = html.replace("{{" + field + "}}", value)
 (out / "index.html").write_text(html, encoding="utf-8")
 files = [p for p in sorted(out.iterdir()) if p.is_file() and p.name != "SHA256SUMS"]

@@ -10,6 +10,14 @@ import { Field, Logo, toast } from "../components/ui";
 import { cx } from "../lib/format";
 import { isIOS } from "../lib/native";
 
+const downloadsBase = import.meta.env.VITE_CLIENT_DOWNLOAD_BASE || PUBLIC_SITE + "/clients";
+const platforms = [
+  { id: "windows", name: "Windows", detail: "x64 · EXE", file: "pilothouse-windows-x64.exe" },
+  { id: "macos", name: "macOS", detail: "通用版 · DMG", file: "pilothouse-macos-universal.dmg" },
+  { id: "android", name: "Android", detail: "安卓 · APK", file: "pilothouse-android.apk" },
+  { id: "ios", name: "iOS", detail: "TestFlight", url: "https://testflight.apple.com/join/T81B5MzK" },
+];
+
 function CopyLine({ cmd }: { cmd: string }) {
   return (
     <div className="code-block row" style={{ justifyContent: "space-between", gap: 8, padding: "8px 8px 8px 12px" }}>
@@ -128,19 +136,14 @@ export default function Connect() {
           <p>从流量变化到任务告警，滑动查看示例。连接后，直接告诉 Agent 你想看什么。</p>
           <MonitorShowcase />
           {!isIOS && <nav className="client-downloads" aria-label="下载客户端">
-            <h2>下载客户端</h2>
-            <a href={PUBLIC_SITE + "/clients/pilothouse-windows-x64.exe"} download>
-              <span>Windows<small>x64 · EXE</small></span><Download size={16} aria-hidden="true" />
-            </a>
-            <a href={PUBLIC_SITE + "/clients/pilothouse-macos-universal.zip"} download>
-              <span>macOS<small>通用版 · ZIP</small></span><Download size={16} aria-hidden="true" />
-            </a>
-            <a href={PUBLIC_SITE + "/clients/pilothouse-android.apk"} download>
-              <span>Android<small>安卓 · APK</small></span><Download size={16} aria-hidden="true" />
-            </a>
-            <a href="https://testflight.apple.com/join/T81B5MzK" target="_blank" rel="noopener noreferrer">
-              <span>iOS<small>TestFlight</small></span><ArrowUpRight size={16} aria-hidden="true" />
-            </a>
+            <h2><Download size={16} aria-hidden="true" />下载客户端</h2>
+            {platforms.map(({id, name, detail, file, url}) => (
+              <a key={id} href={url ?? downloadsBase + "/" + file} download={file ? true : undefined}
+                 target={url ? "_blank" : undefined} rel={url ? "noopener noreferrer" : undefined}>
+                <svg width="26" height="26" aria-hidden="true"><use href={"/platforms.svg#" + id} /></svg>
+                <span>{name}</span><small>{detail}</small>
+              </a>
+            ))}
           </nav>}
           <div className="setup-guide">
             <h2><Terminal size={16} />在 Linux 服务器安装</h2>

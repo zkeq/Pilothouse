@@ -19,7 +19,7 @@ case "${1:-}" in
     node -e 'const fs=require("node:fs"), f="./clients/desktop/mygo.json", c=require(f); c.version=process.argv[1]; fs.writeFileSync(f,JSON.stringify(c,null,2)+"\n")' "$version"
     (cd web && npm ci --no-audit --no-fund && npm run typecheck && node --test *.test.mjs && npm run build)
     (cd clients && npm ci --no-audit --no-fund && npm run assets && ./node_modules/.bin/cap sync android)
-    cp web/dist/{install.sh,install-agent.sh,upgrade.sh} "$out/"
+    cp LICENSE web/dist/{install.sh,install-agent.sh,upgrade.sh} "$out/"
     ;;
   go)
     # MyGo skips the installer on Linux if makensis is absent.
@@ -84,7 +84,7 @@ case "${1:-}" in
     cp clients/out/pilothouse-"$version"{.apk,-windows-amd64.tar.gz,-darwin-universal.tar.gz,-darwin-universal.zip} "$out/"
     cd "$out"
     test -s "pilothouse-$version.apk"
-    sha256sum VERSION *.sh pilothouse-* update-*.json > SHA256SUMS
+    sha256sum LICENSE VERSION *.sh pilothouse-* update-*.json > SHA256SUMS
     sha256sum -c SHA256SUMS
     ;;
   *) echo "Usage: release.sh web|go|android|package|sign" >&2; exit 2 ;;

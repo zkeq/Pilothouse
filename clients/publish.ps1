@@ -38,11 +38,11 @@ foreach ($f in $existing) { $files[$f.path]=$f.sha }
 if(!$files['/index.html'] -or !$files['/netlify.toml']){throw 'Missing SPA or config'}
 $upload=@{}
 foreach($name in $Names){
-    if ($name -cnotmatch '^(pilothouse-[0-9a-z.-]+\.(apk|zip|exe|tar\.gz)|update-(android|darwin-universal|windows-amd64)\.json|index\.html|SHA256SUMS)$'){throw "Unexpected release file: $name"}
+    if ($name -cnotmatch '^(pilothouse-[0-9a-z.-]+\.(apk|zip|dmg|exe|tar\.gz)|update-(android|darwin-universal|windows-amd64)\.json|index\.html|SHA256SUMS)$'){throw "Unexpected release file: $name"}
     $file=Get-Item -LiteralPath "$PSScriptRoot/out/$name"
     $sha=(Get-FileHash $file.FullName -Algorithm SHA1).Hash.ToLowerInvariant()
     $path="/clients/$name"
-    $alias=$name -cin @('pilothouse-windows-x64.exe','pilothouse-macos-universal.zip','pilothouse-android.apk')
+    $alias=$name -cin @('pilothouse-windows-x64.exe','pilothouse-macos-universal.zip','pilothouse-macos-universal.dmg','pilothouse-android.apk')
     if($files[$path] -and $files[$path] -ne $sha -and $name -like 'pilothouse-*' -and !$alias){throw "Bump version before replacing $path"}
     $files[$path]=$sha
     $upload[$sha]=@{source=$file.FullName;path=$path}

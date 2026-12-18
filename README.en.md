@@ -18,6 +18,7 @@
   <a href="./web/public/install.sh"><img alt="Linux · 15 builds" src="https://img.shields.io/badge/Linux-15%20builds-3c4553?logo=linux&amp;logoColor=white" /></a>
   <a href="https://github.com/zkeq/Pilothouse"><img alt="GitHub · zkeq/Pilothouse" src="https://img.shields.io/badge/GitHub-zkeq%2FPilothouse-b46c29?logo=github" /></a>
   <a href="https://cnb.cool/onmicrosoft/Pilothouse"><img alt="CNB · onmicrosoft/Pilothouse" src="https://img.shields.io/badge/CNB-onmicrosoft%2FPilothouse-2766bd" /></a>
+  <a href="./LICENSE"><img alt="License · AGPL-3.0-only" src="https://img.shields.io/badge/License-AGPL--3.0--only-397657" /></a>
 </p>
 
 <p align="center">
@@ -29,7 +30,7 @@
 
 <p align="center">
   <strong>📥 Direct downloads</strong>　<a href="https://server.dev-tool.cool/clients/pilothouse-windows-x64.exe">Windows x64 · EXE</a>　·　
-  <a href="https://server.dev-tool.cool/clients/pilothouse-macos-universal.zip">macOS Universal · ZIP</a>　·　
+  <a href="https://server.dev-tool.cool/clients/pilothouse-macos-universal.dmg">macOS Universal · DMG</a>　·　
   <a href="https://server.dev-tool.cool/clients/pilothouse-android.apk">Android · APK</a>　·　
   <a href="https://testflight.apple.com/join/T81B5MzK">iOS · TestFlight</a>
 </p>
@@ -123,3 +124,11 @@ go run ./cmd/pilothouse serve --listen 127.0.0.1:8848
 Run `go run ./cmd/pilothouse info` in a separate terminal from the same directory to get the connection code. See the [client build guide (中文)](./clients/README.md) and [release script](./scripts/build-release.sh).
 
 Found a bug? [Open an issue](https://github.com/zkeq/Pilothouse/issues). Contributions to collectors, dashboard widgets and documentation are welcome.
+
+## ⚖️ License
+
+Pilothouse is licensed under the [GNU Affero General Public License, version 3 only](./LICENSE) (`AGPL-3.0-only`). Commercial use is permitted.
+
+If you distribute a modified version, license it under the same terms and provide recipients with the corresponding source as the license requires. If you run a modified version as a network service, prominently offer all users who interact with it remotely a way to obtain that version’s corresponding source free of charge.
+
+For separate commercial terms for proprietary derivatives, contact [Zkeq](https://github.com/zkeq). Third-party components retain their own licenses.

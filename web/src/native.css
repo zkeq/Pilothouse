@@ -74,6 +74,18 @@
 :root[data-client="ios"] {
   padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
 }
+/* The fixed chat bypasses the shell's padding. Keep system insets in screen
+   points even when the user scales the client UI. */
+[data-client="ios"] .conversation.chat-full {
+  --chat-left: calc(env(safe-area-inset-left, 0px) / var(--ios-zoom, 1));
+  --chat-right: calc(env(safe-area-inset-right, 0px) / var(--ios-zoom, 1));
+  --chat-top: calc(var(--safe-t) / var(--ios-zoom, 1));
+  --chat-bottom: calc(var(--safe-b) / var(--ios-zoom, 1));
+  padding: var(--chat-top) var(--chat-right) var(--chat-bottom) var(--chat-left);
+}
+[data-client="ios"] .conversation.chat-full .history-pane {
+  inset: var(--chat-top) auto var(--chat-bottom) var(--chat-left);
+}
 :root[data-client="android"] {
   --safe-b: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
   --safe-t: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));

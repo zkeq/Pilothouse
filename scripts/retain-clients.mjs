@@ -19,7 +19,7 @@ const download = name => {
 const list = download("SHA256SUMS");
 const entries = new Map();
 for (const line of list.toString("utf8").trimEnd().split(/\r?\n/)) {
-  const match = /^([0-9a-f]{64})  (pilothouse-[0-9a-z.-]+\.(?:apk|zip|exe|tar\.gz)|update-(?:android|darwin-universal|windows-amd64)\.json|index\.html)$/.exec(line);
+  const match = /^([0-9a-f]{64})  (pilothouse-[0-9a-z.-]+\.(?:apk|zip|dmg|exe|tar\.gz)|update-(?:android|darwin-universal|windows-amd64)\.json|index\.html)$/.exec(line);
   if (!match || entries.has(match[2])) throw new Error("Invalid client release index");
   entries.set(match[2],match[1]);
 }

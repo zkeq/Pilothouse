@@ -3,22 +3,37 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pilothouse · 下载客户端</title>
+<link rel="icon" href="/favicon.svg">
 <style>
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(#28282b 1px,transparent 1px) 0 0/22px 22px #111112;color:#f6f6f7;font:16px/1.65 system-ui,sans-serif}
-main{width:min(560px,92%);margin:clamp(36px,10vh,150px) auto}header,section a{display:flex;justify-content:space-between;align-items:center;gap:12px}
-header{font-size:22px;font-weight:650}span{color:#54d4a0;font-size:14px}h1{font-size:clamp(28px,6vw,40px);margin:36px 0 6px}p,small{color:#aaaab5;font-size:14px;margin:0}small{display:block;font-weight:400}section{margin:26px 0}a{color:inherit}section a{background:#19191c;padding:16px 20px;border:1px solid #323236;border-radius:14px;margin:10px 0;text-decoration:none}section a:hover{border-color:#999}section a:first-child{background:#f5f5f6;color:#121215}section a:first-child small{color:#505058}em{font:500 14px monospace}footer{margin-top:20px;color:#b2b2bc;font-size:13px}
+* {box-sizing:border-box}
+body {margin:0;background:radial-gradient(#29292b .8px,transparent 1px) 0 0/21px 21px #111112;color:#f6f6f7;font:15px/1.65 system-ui,sans-serif}
+main {width:min(660px,92%);margin:clamp(36px,12vh,150px) auto}
+header {display:flex;align-items:center;gap:10px;font-size:22px;font-weight:650}
+header span {margin-left:auto;font:14px monospace;color:#b2b2bc}
+h1 {font-size:clamp(26px,5vw,34px);margin:38px 0 6px}
+p,footer {margin:0;color:#b2b2bc;font-size:14px}
+nav {margin:28px 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(6px,1.6vw,12px)}
+a {color:inherit}
+nav a {display:flex;align-items:center;flex-direction:column;padding-block:clamp(14px,3vw,22px);line-height:1.4;text-decoration:none;font-weight:600;font-size:clamp(13px,3vw,16px);border:1px solid #343436;border-radius:12px;background:#19191c}
+nav svg {fill:currentColor;width:clamp(24px,6vw,32px);height:clamp(24px,6vw,32px);margin-bottom:10px}
+nav small {font-size:clamp(10px,2.8vw,13px);margin-top:4px;font-weight:400;color:#b2b2bc}
+nav a:is(:hover,:focus-visible) {color:#78b8ff;border-color:#49648a}
+p+p,footer {margin-top:12px}
+footer {font-size:13px}
+footer a {text-underline-offset:4px}
 </style>
 <main>
-<header>Pilothouse <span>v{{version}}</span></header>
+<header><img src="/favicon.svg" width="36" height="36" alt="">Pilothouse <span>v{{version}}</span></header>
 <h1>下载客户端</h1>
-<p>安装后，使用已有的连接码或服务端地址与密钥登录。</p>
-<section>
-<a href="./{{android}}" download><b>Android<small>Android 7.0 及以上</small></b><em>APK ↓</em></a>
-<a href="./{{windows}}" download><b>Windows<small>x64 · 需要 WebView2</small></b><em>EXE ↓</em></a>
-<a href="./{{mac}}" download><b>macOS<small>13 及以上 · Apple 芯片与 Intel</small></b><em>ZIP ↓</em></a>
-<a id="ios" href="https://testflight.apple.com/join/T81B5MzK" target="_blank" rel="noopener noreferrer"><b>iOS · TestFlight<small>iPhone 和 iPad · iOS 15 及以上</small></b><em>加入测试 ↗</em></a>
-</section>
-<p>桌面端和安卓可在「设置 → 客户端更新」检查新版。iOS 测试版通过 TestFlight 更新。</p>
-<footer>Windows 安装包尚未签名，macOS 应用采用临时签名，尚未公证。系统可能会提示或阻止安装。<br><a href="./SHA256SUMS">查看 SHA-256 校验值</a></footer>
+<p>选择设备，安装后使用连接码或服务端地址与密钥登录。</p>
+<nav aria-label="下载客户端">
+<a href="./{{windows}}" download><svg aria-hidden="true"><use href="/platforms.svg#windows"/></svg>Windows<small>x64 · EXE</small></a>
+<a href="./{{mac}}" download><svg aria-hidden="true"><use href="/platforms.svg#macos"/></svg>macOS<small>通用版 · {{mac_format}}</small></a>
+<a href="./{{android}}" download><svg aria-hidden="true"><use href="/platforms.svg#android"/></svg>Android<small>安卓 · APK</small></a>
+<a id="ios" href="https://testflight.apple.com/join/T81B5MzK" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="/platforms.svg#ios"/></svg>iOS<small>TestFlight</small></a>
+</nav>
+<p>Windows 需要 WebView2。macOS 13 及以上支持 Apple 芯片和 Intel，打开安装包后将 Pilothouse 拖入「应用程序」。</p>
+<p>Android 需要 7.0 及以上版本。iPhone 和 iPad 通过 TestFlight 安装和更新。</p>
+<footer>Windows 安装包尚未签名，macOS 应用使用临时签名，尚未公证。系统可能会提示或阻止安装。<br><a href="./SHA256SUMS">查看 SHA-256 校验值</a></footer>
 </main>
 </html>

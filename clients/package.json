@@ -1,20 +1,26 @@
 {
   "name": "pilothouse-clients",
+  "license": "AGPL-3.0-only",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "assets": "node prepare.mjs",
+    "capacitor:copy:after": "node ios-config.mjs",
+    "ios:sync": "npm run assets && node ios-assets.mjs && cap sync ios",
+    "ios:open": "cap open ios",
     "desktop": "npm run assets && cd desktop && go tool mygo build -platform windows/amd64,darwin/universal",
     "android:sync": "npm run assets && cap sync android",
     "android": "npm run android:sync && node android-build.mjs"
   },
   "dependencies": {
     "@capacitor/android": "8.7.1",
-    "@capacitor/core": "8.7.1"
+    "@capacitor/core": "8.7.1",
+    "@capacitor/ios": "8.7.1"
   },
   "devDependencies": {
     "@capacitor/cli": "8.7.1",
-    "@resvg/resvg-js": "2.6.2"
+    "@resvg/resvg-js": "2.6.2",
+    "pngjs": "7.0.0"
   }
 }

@@ -24,6 +24,7 @@ import {
   ServerCog,
 } from "lucide-react";
 import { get, post, subscribe, patch, del } from "../lib/api";
+import { isIOS } from "../lib/native";
 import type { ChatItem, SessionBrief } from "../lib/types";
 import { cx, relTime } from "../lib/format";
 import { Markdown } from "./Markdown";
@@ -683,7 +684,8 @@ export function AgentChat({ projectId = "", projectName, onClose, compactHead, i
     // Wide layouts already show the permanent sidebar. Never open the
     // narrow history drawer as a side effect of entering fullscreen.
     setShowHistory(false);
-    if(!full && document.fullscreenEnabled && !document.fullscreenElement){
+    // Keep the iOS WebView in its window so iPadOS keeps reporting safe insets.
+    if(!isIOS && !full && document.fullscreenEnabled && !document.fullscreenElement){
       nativeFull.current=true;
       document.documentElement.requestFullscreen().catch(()=>{nativeFull.current=false});
     }

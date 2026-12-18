@@ -18,6 +18,7 @@
   <a href="./web/public/install.sh"><img alt="Linux · 15 builds" src="https://img.shields.io/badge/Linux-15%20builds-3c4553?logo=linux&amp;logoColor=white" /></a>
   <a href="https://github.com/zkeq/Pilothouse"><img alt="GitHub · zkeq/Pilothouse" src="https://img.shields.io/badge/GitHub-zkeq%2FPilothouse-b46c29?logo=github" /></a>
   <a href="https://cnb.cool/onmicrosoft/Pilothouse"><img alt="CNB · onmicrosoft/Pilothouse" src="https://img.shields.io/badge/CNB-onmicrosoft%2FPilothouse-2766bd" /></a>
+  <a href="./LICENSE"><img alt="许可证 · AGPL-3.0-only" src="https://img.shields.io/badge/License-AGPL--3.0--only-397657" /></a>
 </p>
 
 <p align="center">
@@ -29,7 +30,7 @@
 
 <p align="center">
   <strong>📥 直接下载</strong>　<a href="https://server.dev-tool.cool/clients/pilothouse-windows-x64.exe">Windows x64 · EXE</a>　·　
-  <a href="https://server.dev-tool.cool/clients/pilothouse-macos-universal.zip">macOS 通用版 · ZIP</a>　·　
+  <a href="https://server.dev-tool.cool/clients/pilothouse-macos-universal.dmg">macOS 通用版 · DMG</a>　·　
   <a href="https://server.dev-tool.cool/clients/pilothouse-android.apk">Android · APK</a>　·　
   <a href="https://testflight.apple.com/join/T81B5MzK">iOS · TestFlight</a>
 </p>
@@ -123,3 +124,11 @@ go run ./cmd/pilothouse serve --listen 127.0.0.1:8848
 在同一目录另开终端执行 `go run ./cmd/pilothouse info` 获取连接码。详见[客户端构建](./clients/README.md)和[发布脚本](./scripts/build-release.sh)。
 
 欢迎通过 [Issues](https://github.com/zkeq/Pilothouse/issues) 反馈问题，也欢迎提交采集器、看板组件和文档改进。
+
+## ⚖️ 许可证
+
+Pilothouse 采用 [GNU Affero 通用公共许可证第 3 版](./LICENSE)（`AGPL-3.0-only`），允许商业使用。
+
+分发修改版时，须按同一许可证授权，并按条款向接收者提供对应源码。如果修改后通过网络提供服务，须在显著位置向所有与该版本远程交互的用户提供免费获取对应源码的入口。
+
+如需在其他授权条款下进行闭源二次开发，请联系 [Zkeq](https://github.com/zkeq) 洽谈商业授权。第三方组件遵循各自的许可证。
