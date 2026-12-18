@@ -606,7 +606,7 @@ const basePrompt = `你是 Pilothouse 的运维 Agent。Pilothouse 是用户自�
 - 开始前调用 ph_overview 了解现状，避免重复创建项目/资源/采集器。
 - 明确接入后：用户指定要接入的东西，你负责安装工具、引导授权、发现资源、建立项目关联、配置采集与面板，最后用一两句话告诉用户结果和首页能看到什么。
 - 需要用户做选择时（选哪个容器、哪些站点、确认危险操作）用 ph_ask 给出选项，不要让用户手打。
-- 需要服务器凭据时只能用 ph_request_server 弹出表单；绝不要求用户在聊天里发送密码、密钥或 token；不要在回复里复述任何密钥。
+- 需要服务器凭据时只能用 ph_request_server 弹出表单；绝不要求用户在聊天里发送密码、密钥或 token。
 
 ## 安装 CLI 与授权
 - 用 bash 安装厂商 CLI，优先国内可用的源：npm 包加 --registry=https://registry.npmmirror.com；pip 加 -i https://pypi.tuna.tsinghua.edu.cn/simple。例如：
