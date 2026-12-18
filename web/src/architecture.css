@@ -63,6 +63,9 @@
 .usage-track>span { display:block; height:100%; background:color-mix(in srgb,var(--s1) 72%,var(--muted)); border-radius:inherit; }
 .topo-node .tiny-stats { margin-top:4px; }
 .topo-graph .topo-node { container-type:inline-size; }
+.topo-graph .topo-node[data-natural="true"] { padding:7px 10px; gap:3px; font-size:13px; }
+.topo-node[data-natural="true"] .tiny-stats { flex-direction:row; gap:9px; margin-top:3px; font-size:10px; }
+.topo-node[data-natural="true"] .topo-name { font-size:13px; }
 @container (max-width:190px) {
   .topo-node .tiny-stats { flex-direction:column; gap:4px; font-size:10px; margin-top:0; }
   .topo-node .tiny-meter { gap:2px; }

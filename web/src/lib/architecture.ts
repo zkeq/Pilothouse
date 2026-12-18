@@ -60,6 +60,7 @@ export function nodeLabel(r: Resource) {
 
 export type DiagramLayout = {
   canvas:number; height:number; nodeWidth:number; nodeHeight:number;
+  naturalWidth?:boolean;
   positions:Map<string,{r:Resource;x:number;y:number;cardHeight?:number}>;
   headings?:{name:string;x:number}[];
   frames:{serverId:string;provider?:string;kind?:string;x:number;y:number;width:number;height:number;cut?:{x:number;y:number}}[];
@@ -84,6 +85,8 @@ export function layoutGraph({nodes,edges}: Graph, width: number, diskCount=0, on
     for (let i=0;i<grid;i++) columns.push(resources.filter((_,j)=>j%grid===i));
   }
   const count = columns.length || 1;
+  // Small project maps use a stable reading size, independent of the viewport.
+  const naturalWidth = !onServer && count <= 2;
   const rows = Math.max(1,...columns.map(c=>c.length));
   const preferredGap = Math.max(16,Math.min(100,width / count * .21));
   const hostOf = (r:Resource) => onServer || ["cdn","domain","origin"].includes(r.kind) ? undefined : r.serverId;
@@ -96,11 +99,11 @@ export function layoutGraph({nodes,edges}: Graph, width: number, diskCount=0, on
     return /^[\w-]+(?:\.[\w-]+)+$/.test(label) ? label.length : 0;
   }));
   const minNodeWidth = Math.max(width < 760 ? 152 : 81, Math.min(208, 28 + Math.ceil(longestHost * 6.4)));
-  const gap = Math.max(16, Math.min(preferredGap, (width - count * minNodeWidth) / Math.max(1, count - 1)));
-  const nodeWidth = Math.min(230,Math.max(minNodeWidth,(width-(count-1)*gap)/count));
+  const gap = naturalWidth ? 44 : Math.max(16, Math.min(preferredGap, (width - count * minNodeWidth) / Math.max(1, count - 1)));
+  const nodeWidth = naturalWidth ? Math.max(180,minNodeWidth) : Math.min(230,Math.max(minNodeWidth,(width-(count-1)*gap)/count));
   const small = nodeWidth<140;
   const hasUsage=[...nodes.values()].some(r=>r.container||r.kind==="database");
-  const nodeHeight = hasUsage ? small ? 146 : 126 : small ? 100 : 86;
+  const nodeHeight = naturalWidth ? (hasUsage ? 108 : 74) : hasUsage ? small ? 146 : 126 : small ? 100 : 86;
   const header=hostIds.length ? (nodeWidth<200 ? 56 : 45) + Math.max(0,diskCount-2)*6 : 0;
   const pitch = nodeHeight + (hostIds.length>1 ? header+gutter+14 : 16);
   const height = (rows-1)*pitch+nodeHeight+header+gutter;
@@ -155,7 +158,7 @@ export function layoutGraph({nodes,edges}: Graph, width: number, diskCount=0, on
       : ["M",x1,y1,"C",mid,y1,mid,y2,x2,y2];
     return {...edge,d:d.join(" ")};
   });
-  return {canvas,height,nodeWidth,nodeHeight,positions,arrows,frames};
+  return {canvas,height,nodeWidth,nodeHeight,positions,arrows,frames,naturalWidth};
 }
 
 export function trafficPoints(points: {t:number;v:number}[], daily: boolean, now: number) {

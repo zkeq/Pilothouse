@@ -121,7 +121,7 @@ function Architecture({resources, collectors, config,servers=[],samples=[],proje
   const {canvas,height,nodeWidth,nodeHeight,positions,arrows,frames}=layout;
   if (!positions.size) return <span className="muted">架构中的资源已移除</span>;
   return <>
-    <DiagramCanvas key={projectId} wall={globalView} alignWidth={!globalView && !onServer} width={canvas} height={height} onWidth={setWidth}>
+    <DiagramCanvas key={projectId} wall={globalView} alignWidth={!globalView && !onServer && !layout.naturalWidth} width={canvas} height={height} onWidth={setWidth}>
       {layout.headings?.map(h=><div className="wall-layer" key={h.name} style={{left:h.x,width:nodeWidth}}>{h.name}</div>)}
       {frames.map(f=>{
         if (f.provider && f.kind) return <div key={f.serverId} className="host-frame"
@@ -157,7 +157,7 @@ function Architecture({resources, collectors, config,servers=[],samples=[],proje
         const sample=samples.find(c=>c.enabled&&c.type==="docker"&&c.resourceId===r.id&&c.config?.serverId===r.serverId);
         const st=globalView && sample?.lastStatus || nodeStatus(r,collectors);
         const withUsage=globalView ? !!r.container || kind==="container" || !!sample : !!r.container||kind==="database";
-        const cardHeight=packedHeight ?? (withUsage ? nodeHeight : Math.min(nodeHeight,nodeWidth<140?98:86));
+        const cardHeight=packedHeight ?? (withUsage ? nodeHeight : layout.naturalWidth ? 74 : Math.min(nodeHeight,nodeWidth<140?98:86));
         const endpoint=r.endpoint?.replace(/^https?:\/\//,"").replace(/\/$/,"");
         const name=nodeLabel(r);
         const port=endpoint?.match(/:(\d+)$/)?.[1];
@@ -170,6 +170,7 @@ function Architecture({resources, collectors, config,servers=[],samples=[],proje
         const destination=wall && r.projectIds.length===1 ? projectPath(r.projectIds[0]) : undefined;
         const props={
           className:"topo-node",
+          "data-natural":layout.naturalWidth,
           style:{left:x,top:packedHeight?y:y+(nodeHeight-cardHeight)/2,width:nodeWidth,height:cardHeight},
           "data-compact":nodeWidth<140,"data-related":members?.has(r.id),
           title:[r.name,r.name!==endpoint && r.endpoint,related && "关联资源 "+related,wall && (destination?"查看项目详情":"选择要查看的项目")].filter(Boolean).join(" · "),

@@ -6,6 +6,19 @@ const resources=["cdn","api","bot","database"].map(id=>({id,kind:id,serverId:id=
 const groups=[{name:"Web",resource_ids:["cdn","api"]},{name:"Chat",resource_ids:["bot"]}];
 const links=[{from:"cdn",to:"api"},{from:"api",to:"database"},{from:"bot",to:"database"}];
 
+test("small project diagrams keep natural widths without stretching on desktop",()=>{
+  const pair = buildGraph(resources.slice(0,2),{groups:[groups[0]],links:[links[0]]});
+  for(const width of [340,810,1600]){
+    const layout=layoutGraph(pair,width);
+    assert.equal(layout.naturalWidth,true);
+    assert.equal(layout.nodeWidth,180);
+    assert.equal(layout.positions.get("cdn").x-layout.positions.get("api").x,224);
+    assert.equal(layout.arrows.length,1);
+    assert.equal(layoutGraph(pair,width,0,true).naturalWidth,false);
+  }
+  assert.equal(layoutGraph(buildGraph(resources,{groups,links}),1100).naturalWidth,false);
+});
+
 test("one shared dependency, two independent services, only one CDN",()=>{
   for(const width of [300,340,624,1050]){
     const {positions,arrows,frames,canvas,nodeWidth}=layoutGraph(buildGraph(resources,{groups,links}),width);
