@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { activeConnection, setActive } from "./lib/conn";
 
@@ -17,8 +17,10 @@ import ServerPage from "./pages/ServerPage";
 import Servers from "./pages/Servers";
 import Alerts from "./pages/Alerts";
 import AgentPage from "./pages/AgentPage";
-import ExternalAgent from "./pages/ExternalAgent";
-import SettingsPage from "./pages/Settings";
+import { FieldsSkeleton } from "./components/Skeletons";
+
+const ExternalAgent = lazy(() => import("./pages/ExternalAgent"));
+const SettingsPage = lazy(() => import("./pages/Settings"));
 
 export default function App() {
   const loc = useLocation();
@@ -48,8 +50,8 @@ export default function App() {
             <Route path="servers/:id" element={<ServerPage />} />
             <Route path="alerts" element={<Alerts />} />
             <Route path="agent" element={<AgentPage />} />
-            <Route path="external-agent" element={<ExternalAgent />} />
-            <Route path="settings" element={<SettingsPage />} />
+            <Route path="external-agent" element={<Suspense fallback={<FieldsSkeleton/>}><ExternalAgent /></Suspense>} />
+            <Route path="settings" element={<Suspense fallback={<FieldsSkeleton/>}><SettingsPage /></Suspense>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         ) : (

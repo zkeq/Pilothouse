@@ -4,7 +4,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { get } from "./api";
 import type { AgentStatus, Channel, Overview, ProjectDetail, ServerInfo, Settings, Alert, Task, Activity } from "./types";
 
-export const useOverview = (enabled=true) => useQuery({ queryKey: ["overview"], queryFn: () => get<Overview>("/api/overview"), refetchInterval: 60_000, enabled });
+export const useOverview = (enabled=true) => useQuery({ queryKey: ["overview"], queryFn: ({signal}) => get<Overview>("/api/overview", signal), refetchInterval: 60_000, enabled });
+export const useAlertCount = (enabled: boolean) => useQuery({
+  queryKey: ["alerts", "firing", "count"],
+  queryFn: async ({signal}) => {
+    const result = await get<Alert[] | {count:number}>("/api/alerts?status=firing&count=1", signal);
+    return Array.isArray(result) ? result.length : result.count;
+  },
+  enabled, refetchInterval: 60_000,
+});
 export function useBoardRange() {
   return boardRange(new URLSearchParams(useLocation().search).get("range"));
 }
@@ -12,7 +20,7 @@ export function useProject(id?: string) {
   const range = useBoardRange();
   return useQuery({
     queryKey: ["project", id, range],
-    queryFn: () => get<ProjectDetail>(`/api/projects/${id}?range=${range}`),
+    queryFn: ({signal}) => get<ProjectDetail>(`/api/projects/${id}?range=${range}`, signal),
     placeholderData: prev => prev?.summary.project.id === id ? prev : undefined,
     enabled: !!id, refetchInterval: 60_000,
   });

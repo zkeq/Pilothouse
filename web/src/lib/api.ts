@@ -1,5 +1,5 @@
 import { activeConnection, Connection } from "./conn";
-import { demoRequest, demoSubscribe } from "./demo";
+
 
 export class ApiError extends Error {
   status: number;
@@ -17,7 +17,7 @@ function conn(): Connection {
 
 export async function api<T = any>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const c = conn();
-  if (c.kind === "demo") return demoRequest(method, path, body) as Promise<T>;
+  if (c.kind === "demo") return (await import("./demo")).demoRequest(method, path, body) as Promise<T>;
   let res: Response;
   try {
     res = await fetch(c.url + path, {
@@ -40,7 +40,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   return data as T;
 }
 
-export const get = <T = any>(p: string) => api<T>("GET", p);
+export const get = <T = any>(p: string, signal?: AbortSignal) => api<T>("GET", p, undefined, signal);
 export const post = <T = any>(p: string, b?: unknown) => api<T>("POST", p, b ?? {});
 export const patch = <T = any>(p: string, b?: unknown) => api<T>("PATCH", p, b ?? {});
 export const del = <T = any>(p: string) => api<T>("DELETE", p);
@@ -72,8 +72,14 @@ export interface StreamEvent {
 export function subscribe(path: string, onEvent: (e: StreamEvent) => void, onState?: (live: boolean) => void): () => void {
   const c = activeConnection();
   if (!c) return () => {};
-  if (c.kind === "demo") return demoSubscribe(path, onEvent);
   let stopped = false;
+  if (c.kind === "demo") {
+    let off: (() => void) | undefined;
+    void import("./demo").then(({ demoSubscribe }) => {
+      if (!stopped) off = demoSubscribe(path, onEvent);
+    }).catch(() => onState?.(false));
+    return () => { stopped = true; off?.(); };
+  }
   let ctrl: AbortController | null = null;
   let retry = 1000;
 

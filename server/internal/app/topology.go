@@ -7,7 +7,6 @@ import (
 	"maps"
 	"net/http"
 	"strings"
-	"time"
 )
 
 // The diagram belongs to a project's resources widget. It never changes
@@ -199,7 +198,8 @@ func (a *App) writeTopology(id string, raw map[string]any) (any, error) {
 			cfg = map[string]any{}
 		}
 		cfg["topology"] = normalized
-		w.Config, w.UpdatedAt = cfg, time.Now()
+		w.Config = cfg
+		w.touch()
 		wid = w.ID
 		return nil
 	})

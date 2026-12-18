@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+// UpdatedAt is also the optimistic edit token. Two fast saves can land
+// on the same clock tick, especially on Windows.
+func (w *Widget) touch() {
+	now := time.Now().Round(0)
+	if !now.After(w.UpdatedAt) {
+		now = w.UpdatedAt.Add(time.Nanosecond)
+	}
+	w.UpdatedAt = now
+}
+
 // Views change rendering and layout independently from the original widget config.
 func validateWidgetView(value any) error {
 	v, ok := value.(map[string]any)
@@ -151,7 +161,7 @@ func (a *App) saveWidget(args map[string]any) (Widget, error) {
 					if old.ProjectID == pid && old.Type == "chart" && old.ID != x.ID && cfgStr(old.Config, "placement") == "traffic" {
 						old.Config = maps.Clone(old.Config)
 						delete(old.Config, "placement")
-						old.UpdatedAt = time.Now()
+						old.touch()
 					}
 				}
 			}
@@ -160,13 +170,13 @@ func (a *App) saveWidget(args map[string]any) (Widget, error) {
 					if old.ProjectID == pid && old.Type == "chart" && old.ID != x.ID && cfgBool(old.Config, "featured", false) {
 						old.Config = maps.Clone(old.Config)
 						delete(old.Config, "featured")
-						old.UpdatedAt = time.Now()
+						old.touch()
 					}
 				}
 			}
 			x.Config = cfg
 		}
-		x.UpdatedAt = time.Now()
+		x.touch()
 		w = *x
 		return nil
 	})

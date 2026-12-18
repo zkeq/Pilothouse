@@ -80,7 +80,7 @@ export function ProjectTraffic({config,project}:{config:TopologyConfig;project:s
   const daily=!!config.daily_totals;
   const queries=useQueries({queries:groups.map(g=>({
     queryKey:["project",project,"traffic",g[key],daily,range],
-    queryFn:()=>get<Point[] | TrafficCurve>("/api/metrics?"+new URLSearchParams({project,metric:g[key]!,range,points:"400",display:daily?"daily":"raw"})),
+    queryFn:({signal})=>get<Point[] | TrafficCurve>("/api/metrics?"+new URLSearchParams({project,metric:g[key]!,range,points:"400",display:daily?"daily":"raw"}),signal),
     refetchInterval:60000, staleTime:30000,
   }))});
   if(!groups.length)return null;

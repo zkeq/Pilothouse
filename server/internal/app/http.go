@@ -76,7 +76,7 @@ func (a *App) Handler() http.Handler {
 			if v == nil {
 				return // handler wrote the response itself
 			}
-			writeJSON(w, 200, v)
+			writeResult(w, r, pattern, v)
 		})
 	}
 	api := func(pattern string, h handlerFunc) { route(pattern, h, true) }
@@ -513,7 +513,7 @@ func (a *App) Handler() http.Handler {
 			if aHas(in, "pinned") {
 				x.Pinned = aBool(in, "pinned", false)
 			}
-			x.UpdatedAt = time.Now()
+			x.touch()
 			pid = x.ProjectID
 			return nil
 		})
@@ -553,14 +553,22 @@ func (a *App) Handler() http.Handler {
 		status := r.URL.Query().Get("status")
 		pid := r.URL.Query().Get("project")
 		out := []Alert{}
+		countOnly := r.URL.Query().Get("count") == "1"
+		count := 0
 		a.Store.Read(func(st *State) {
 			for i := len(st.Alerts) - 1; i >= 0 && len(out) < 300; i-- {
 				al := st.Alerts[i]
 				if (status == "" || al.Status == status || (status == "open" && al.Status != "resolved")) && (pid == "" || al.ProjectID == pid) {
-					out = append(out, *al)
+					count++
+					if !countOnly {
+						out = append(out, *al)
+					}
 				}
 			}
 		})
+		if countOnly {
+			return map[string]int{"count": count}, nil
+		}
 		return out, nil
 	})
 	api("POST /api/alerts/{id}/{op}", func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -1243,6 +1251,7 @@ func (a *App) webUI() http.Handler {
 		log.Fatal(err)
 	}
 	files := http.FileServer(http.FS(sub))
+	var assets sync.Map
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			writeJSON(w, 404, map[string]string{"error": "not found"})
@@ -1253,6 +1262,9 @@ func (a *App) webUI() http.Handler {
 			if _, err := fs.Stat(sub, p); err == nil {
 				if strings.HasPrefix(p, "assets/") {
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+					if serveCompressedAsset(w, r, sub, p, &assets) {
+						return
+					}
 				}
 				files.ServeHTTP(w, r)
 				return

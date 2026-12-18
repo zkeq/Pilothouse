@@ -38,8 +38,6 @@ export function LiveIndicator({ id, scope, range = "24h" }: { id: string; scope:
         setError("");
         qc.setQueryData(marker, true);
         qc.setQueryData(query, data);
-        if (scope === "project") qc.invalidateQueries({queryKey:["project", id, "traffic"]});
-        qc.invalidateQueries({queryKey:["monitor-history"]});
       } catch (e) {
         if (pending !== request) return;
         const unsupported = e instanceof ApiError && e.status === 404;

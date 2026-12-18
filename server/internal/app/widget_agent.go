@@ -99,7 +99,7 @@ func (a *App) agentWidget(name string, args map[string]any) (string, error) {
 			return errors.New("组件已更新，请重新读取后再编辑")
 		}
 		current.Config = cfg
-		current.UpdatedAt = time.Now()
+		current.touch()
 		w = *current
 		return nil
 	})

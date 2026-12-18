@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useMatch } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Gauge, Server, Bell, Settings, Sparkles, FolderKanban, RefreshCw, ChevronDown, PlugZap } from "lucide-react";
@@ -6,44 +6,60 @@ import { ThemeSwitch } from "./ThemeSwitch";
 import { ProjectActions } from "../pages/Projects";
 import { subscribe } from "../lib/api";
 import { activeConnection } from "../lib/conn";
-import { useOverview, useProject } from "../lib/queries";
+import { useAlertCount, useOverview, useProject } from "../lib/queries";
 import { AgentChat } from "./AgentChat";
 import { Lamp, Logo, toast } from "./ui";
 
 /** Listens to the global event stream and refreshes cached queries. */
 function useLiveUpdates(setLive: (v: boolean) => void) {
   const qc = useQueryClient();
-  const timer = useRef<number | null>(null);
   useEffect(() => {
-    const pending = new Set<string>();
-    const flush = () => {
-      timer.current = null;
-      pending.forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-      pending.clear();
-    };
-    const queue = (...keys: string[]) => {
-      keys.forEach((k) => pending.add(k));
-      if (timer.current === null) timer.current = window.setTimeout(flush, 600);
-    };
-    return subscribe(
+    // Batch scheduled samples separately so they cannot delay alert or task changes.
+    function batch(delay: number) {
+      const pending = new Map<string, string[]>();
+      let timer: number | undefined;
+      function flush() {
+        timer = undefined;
+        for (const queryKey of pending.values()) {
+          void qc.invalidateQueries({ queryKey }, { cancelRefetch: false });
+        }
+        pending.clear();
+      }
+      return {
+        queue(key: string, id?: string) {
+          const prefix = id ? [key, id] : [key];
+          pending.set(JSON.stringify(prefix), prefix);
+          timer ??= window.setTimeout(flush, delay);
+        },
+        cancel() { window.clearTimeout(timer); },
+      };
+    }
+    const samples = batch(5000);
+    const events = batch(600);
+    const queue = (...keys: string[]) => keys.forEach(k => events.queue(k));
+    const off = subscribe(
       "/api/stream",
       (ev) => {
+        const pid = ev.data?.projectId;
         switch (ev.type) {
           case "collector":
-            // A visible live page gets all its own probes in one response.
-            if (!document.hidden && (qc.getQueryData(["live-project", ev.data?.projectId]) ||
-                (["server", "docker"].includes(ev.data?.type) && qc.getQueryData(["live-server", ev.data?.serverId])))) break;
-            queue("monitor-history", "cpu-history");
-            queue("overview", "project", "servers");
-            break;
           case "metrics":
-            queue("overview", "project", "servers");
+            samples.queue("overview");
+            if (document.hidden || !qc.getQueryData(["live-project", pid])) samples.queue("project", pid);
+            if (ev.type === "collector") {
+              samples.queue("monitor-history", ev.data?.id);
+              samples.queue("cpu-history", pid);
+              if (ev.data?.serverId && !qc.getQueryData(["live-server", ev.data.serverId])) samples.queue("servers");
+            }
             break;
           case "task":
-            queue("overview", "project", "tasks");
+            events.queue("overview");
+            events.queue("project", pid);
+            events.queue("tasks", pid);
             break;
           case "alert":
-            queue("overview", "project", "alerts");
+            queue("overview", "alerts");
+            events.queue("project", pid);
             if (ev.data?.status === "firing" && ev.data?.count === 1) toast("告警：" + ev.data.title, "error");
             break;
           case "activity":
@@ -60,6 +76,7 @@ function useLiveUpdates(setLive: (v: boolean) => void) {
       },
       setLive,
     );
+    return () => { off(); samples.cancel(); events.cancel(); };
   }, [qc, setLive]);
 }
 
@@ -68,11 +85,12 @@ export function Shell() {
   const [dock, setDock] = useState(false);
   useLiveUpdates(setLive);
   const loc = useLocation();
-  const { data, isFetching } = useOverview(loc.pathname !== "/health");
   const pm = useMatch("/projects/:id/*");
   const projectId = pm?.params.id;
-  const { data: project } = useProject(projectId);
-  const alerts = data?.kpi.openAlerts ?? 0;
+  const { data, isFetching } = useOverview(!projectId && loc.pathname !== "/health");
+  const { data: count } = useAlertCount(!!projectId);
+  const { data: project, isFetching: fetchingProject } = useProject(projectId);
+  const alerts = (projectId ? count : undefined) ?? data?.kpi.openAlerts ?? 0;
   const conn = activeConnection();
 
   useEffect(() => setDock(false), [loc.pathname]);
@@ -117,7 +135,7 @@ export function Shell() {
           </NavLink>
           <div className="grow" />
           <button className="btn icon hide-sm" aria-label="刷新数据" title="刷新数据" onClick={() => qc.invalidateQueries()}>
-            <RefreshCw size={16} className={isFetching ? "spin" : ""} />
+            <RefreshCw size={16} className={(projectId ? fetchingProject : isFetching) ? "spin" : ""} />
           </button>
           <ThemeSwitch />
           <NavLink to="/settings" aria-label="设置" className="btn icon mobile-settings"><Settings size={18} /></NavLink>
