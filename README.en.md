@@ -30,7 +30,8 @@
 <p align="center">
   <strong>📥 Direct downloads</strong>　<a href="https://server.dev-tool.cool/clients/pilothouse-windows-x64.exe">Windows x64 · EXE</a>　·　
   <a href="https://server.dev-tool.cool/clients/pilothouse-macos-universal.zip">macOS Universal · ZIP</a>　·　
-  <a href="https://server.dev-tool.cool/clients/pilothouse-android.apk">Android · APK</a>
+  <a href="https://server.dev-tool.cool/clients/pilothouse-android.apk">Android · APK</a>　·　
+  <a href="https://testflight.apple.com/join/T81B5MzK">iOS · TestFlight</a>
 </p>
 
 ## 🖥️ Screenshots

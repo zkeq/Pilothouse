@@ -30,7 +30,8 @@
 <p align="center">
   <strong>📥 直接下载</strong>　<a href="https://server.dev-tool.cool/clients/pilothouse-windows-x64.exe">Windows x64 · EXE</a>　·　
   <a href="https://server.dev-tool.cool/clients/pilothouse-macos-universal.zip">macOS 通用版 · ZIP</a>　·　
-  <a href="https://server.dev-tool.cool/clients/pilothouse-android.apk">Android · APK</a>
+  <a href="https://server.dev-tool.cool/clients/pilothouse-android.apk">Android · APK</a>　·　
+  <a href="https://testflight.apple.com/join/T81B5MzK">iOS · TestFlight</a>
 </p>
 
 ## 🖥️ 界面预览

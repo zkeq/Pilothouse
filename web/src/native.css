@@ -71,16 +71,19 @@
   [data-client="desktop"] .topbar .agent-open,
   [data-client="desktop"] .new-project span { display: none; }
 }
+:root[data-client="ios"] {
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+}
 :root[data-client="android"] {
   --safe-b: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
   --safe-t: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
   padding-inline: var(--safe-area-inset-left, 0px) var(--safe-area-inset-right, 0px);
 }
-[data-client="android"] .connect-wrap { padding-bottom: var(--safe-b); }
+:is([data-client="android"],[data-client="ios"]) .connect-wrap { padding-bottom: var(--safe-b); }
 @media (max-width: 760px) {
   [data-client="desktop"] .topbar { padding-left: calc(var(--mygo-titlebar-inset-left, 0px) + 12px); }
 }
 @media (min-width: 761px) {
-  [data-client="android"] :is(.shell, .connect-wrap) { padding-top: var(--safe-t); }
-  [data-client="android"] .rail { top: var(--safe-t); height: calc(100dvh - var(--safe-t) - var(--safe-b)); }
+  :is([data-client="android"],[data-client="ios"]) :is(.shell, .connect-wrap) { padding-top: var(--safe-t); }
+  :is([data-client="android"],[data-client="ios"]) .rail { top: var(--safe-t); height: calc(100dvh - var(--safe-t) - var(--safe-b)); }
 }

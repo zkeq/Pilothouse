@@ -1,7 +1,7 @@
 import { FieldsSkeleton, RowsSkeleton } from "../components/Skeletons";
 import { BoardStudio } from "../components/WidgetStudio";
 import { ServerUpdate } from "../components/ServerUpdate";
-import { clientVersion, clientZoom, setClientZoom, watchZoom, maxZoom } from "../lib/native";
+import { clientVersion, clientZoom, setClientZoom, watchZoom, maxZoom, isIOS } from "../lib/native";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ZoomIn, Minus } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -592,7 +592,10 @@ export default function SettingsPage() {
         </div>
       </div>
       {clientVersion && <ClientScale/>}
-      {clientVersion && <Section icon={<Download size={18} />} title="客户端更新" desc={`Pilothouse ${clientVersion} · 启动后自动检查新版本`}>
+      {isIOS && <Section icon={<Download size={18} />} title="客户端更新" desc={`Pilothouse ${clientVersion} · iOS 测试版`}>
+        <p className="muted">请在 TestFlight 中查看和安装新版本。</p>
+      </Section>}
+      {clientVersion && !isIOS && <Section icon={<Download size={18} />} title="客户端更新" desc={`Pilothouse ${clientVersion} · 启动后自动检查新版本`}>
         <button className="btn" onClick={() => window.dispatchEvent(new Event("ph.checkUpdate"))}>
           <RefreshCw size={14} /> 检查更新
         </button>

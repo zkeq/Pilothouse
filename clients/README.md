@@ -1,6 +1,8 @@
 # Pilothouse 客户端
 
-[下载 Android、Windows 和 macOS 客户端](https://server.dev-tool.cool/clients/)。客户端内置本地网页资源，首次打开时用已有连接码或地址与密钥登录。建议通过 HTTPS 连接。登录凭据不会打包进客户端。
+[下载 Android、Windows 和 macOS 客户端](https://server.dev-tool.cool/clients/) · [iOS 通过 TestFlight 加入测试](https://testflight.apple.com/join/T81B5MzK)
+
+客户端内置本地网页资源，首次打开时用已有连接码或地址与密钥登录。建议通过 HTTPS 连接。登录凭据不会打包进客户端。
 
 直接下载 [Windows x64](https://server.dev-tool.cool/clients/pilothouse-windows-x64.exe)、[macOS 通用版](https://server.dev-tool.cool/clients/pilothouse-macos-universal.zip) 或 [Android APK](https://server.dev-tool.cool/clients/pilothouse-android.apk)。`release.py` 会在生成每个版本时更新这三个固定地址，同时保留带版本号的文件供校验和回退。
 

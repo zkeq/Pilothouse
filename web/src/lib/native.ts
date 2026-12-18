@@ -8,7 +8,7 @@ export type UpdateState = {
 
 type Host = Window & {
   mygo?: { call<T = void>(method: string, ...args: unknown[]): Promise<T> };
-  Capacitor?: { Plugins: {
+  Capacitor?: { getPlatform?: () => string; Plugins: {
     ClientUpdate: { update(options: {action: UpdateAction}): Promise<UpdateState> };
     SystemBars: { setStyle(options: { style: string }): Promise<void> };
   } };
@@ -17,7 +17,8 @@ type Host = Window & {
 const version: string | undefined = import.meta.env.VITE_CLIENT_VERSION;
 const { mygo, Capacitor } = window as Host;
 const plugins = Capacitor?.Plugins;
-export const clientVersion = version && (mygo || plugins?.ClientUpdate) ? version : undefined;
+export const isIOS = !!version && Capacitor?.getPlatform?.() === "ios";
+export const clientVersion = version && (mygo || isIOS || plugins?.ClientUpdate) ? version : undefined;
 export const maxZoom = mygo ? 150 : 120;
 const zoomKey = "ph.client.zoom";
 let zoom = 100;
@@ -37,12 +38,13 @@ export function setClientZoom(percent: number) {
 }
 
 export function clientUpdate(action: UpdateAction) {
+  if (isIOS) return Promise.resolve<UpdateState>({phase: "disabled"});
   return mygo ? mygo.call<UpdateState>("Client.Update", action) : plugins!.ClientUpdate.update({action});
 }
 
 if (clientVersion) {
   const root = document.documentElement;
-  root.dataset.client = mygo ? "desktop" : "android";
+  root.dataset.client = mygo ? "desktop" : isIOS ? "ios" : "android";
   setClientZoom(Number(localStorage.getItem(zoomKey)));
   window.addEventListener("keydown", e => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return;
@@ -56,7 +58,7 @@ if (clientVersion) {
   const syncTheme = () => {
     const dark = root.dataset.theme === "dark";
     const pending = mygo ? mygo.call("Client.SetDark", dark)
-      : plugins?.SystemBars.setStyle({ style: dark ? "DARK" : "LIGHT" });
+      : plugins?.SystemBars?.setStyle({ style: dark ? "DARK" : "LIGHT" });
     pending?.catch(() => console.warn("无法同步窗口主题"));
   };
   syncTheme();
