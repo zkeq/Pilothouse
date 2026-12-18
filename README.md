@@ -17,6 +17,7 @@
   <a href="./web/src"><img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&amp;logoColor=white" /></a>
   <a href="./web/public/install.sh"><img alt="Linux · 15 builds" src="https://img.shields.io/badge/Linux-15%20builds-3c4553?logo=linux&amp;logoColor=white" /></a>
   <a href="https://github.com/zkeq/Pilothouse"><img alt="GitHub · zkeq/Pilothouse" src="https://img.shields.io/badge/GitHub-zkeq%2FPilothouse-b46c29?logo=github" /></a>
+  <a href="https://cnb.cool/onmicrosoft/Pilothouse"><img alt="CNB · onmicrosoft/Pilothouse" src="https://img.shields.io/badge/CNB-onmicrosoft%2FPilothouse-2766bd" /></a>
 </p>
 
 <p align="center">
@@ -32,23 +33,60 @@
   <a href="https://server.dev-tool.cool/clients/pilothouse-android.apk">Android · APK</a>
 </p>
 
-## 🧭 一个项目，一张图
+## 🖥️ 界面预览
 
-从系统健康总览到单个容器，都能按项目查看。接入新服务时，直接告诉 Agent 你想监控什么。
+点击截图查看 2560 × 1440 原图，或[打开演示](https://server.dev-tool.cool/?demo=1)亲自试用。图中仅含演示数据。
 
-> 给「小店」加上前端域名和订单 API，标出 API 依赖的 PostgreSQL。对比前后端的流量和请求数，接口连续两次检查失败就通知我。
+<table>
+  <tr>
+    <td width="33%" align="center"><a href="./docs/screenshots/overview.png"><img src="./docs/screenshots/overview.png" alt="首页 · 亮色" width="100%" /></a><br /><strong>首页 · 亮色</strong></td>
+    <td width="33%" align="center"><a href="./docs/screenshots/overview-dark.png"><img src="./docs/screenshots/overview-dark.png" alt="首页 · 暗色" width="100%" /></a><br /><strong>首页 · 暗色</strong></td>
+    <td width="33%" align="center"><a href="./docs/screenshots/project.png"><img src="./docs/screenshots/project.png" alt="项目架构" width="100%" /></a><br /><strong>项目架构</strong></td>
+  </tr>
+  <tr>
+    <td width="33%" align="center"><a href="./docs/screenshots/resource.png"><img src="./docs/screenshots/resource.png" alt="前端资源详情" width="100%" /></a><br /><strong>前端资源详情</strong></td>
+    <td width="33%" align="center"><a href="./docs/screenshots/cdn.png"><img src="./docs/screenshots/cdn.png" alt="CDN 用量详情" width="100%" /></a><br /><strong>CDN 用量详情</strong></td>
+    <td width="33%" align="center"><a href="./docs/screenshots/servers.png"><img src="./docs/screenshots/servers.png" alt="服务器列表" width="100%" /></a><br /><strong>服务器列表</strong></td>
+  </tr>
+  <tr>
+    <td width="33%" align="center"><a href="./docs/screenshots/host.png"><img src="./docs/screenshots/host.png" alt="服务器资源监控" width="100%" /></a><br /><strong>服务器资源监控</strong></td>
+    <td width="33%" align="center"><a href="./docs/screenshots/status.png"><img src="./docs/screenshots/status.png" alt="运维分享看板" width="100%" /></a><br /><strong>运维分享看板</strong></td>
+    <td width="33%" align="center"><a href="./docs/screenshots/ticket.png"><img src="./docs/screenshots/ticket.png" alt="故障工单" width="100%" /></a><br /><strong>故障工单</strong></td>
+  </tr>
+</table>
 
-| 功能 | 你可以做什么 |
+## 🧭 从监控到排障
+
+| 功能 | 可以做什么 |
 | --- | --- |
-| 🗺️ 系统健康总览 | 按服务器和服务商归组，每 15 秒刷新。悬停高亮整个项目，点击进入详情。 |
-| 📈 自定义看板 | 用内置图表、排行和 Markdown 组合面板，或自己写 JSX 和 SVG。布局随服务端保存。 |
-| 🤖 Agent 运维 | 让 Agent 查日志、接入采集器、更新项目记忆。内置 Agent 默认在执行命令和写入配置前确认。 |
-| 🔑 外置 Agent | 给每个 Agent 单独发放密钥，分别授予面板编辑或服务器运维权限，随时撤销。 |
-| 🔔 告警与任务 | 跟踪业务任务进度，设置指标阈值，通过飞书、Telegram、Bark 或 Webhook 接收通知。 |
+| 🗺️ 系统健康总览 | 按服务器、云服务商和资源类型查看依赖，旁边同步显示主机负载和各项目流量。每 15 秒刷新，悬停高亮整个项目，点击进入详情。 |
+| 🔗 项目架构 | 拖动、缩放架构图，查看域名、CDN、容器和数据库的关系。点节点查资源详情，点 Git 图标直达仓库。 |
+| 📊 流量与用量 | 联动查看分项目堆叠柱、折线和排行。面板默认近 24 小时，可选 1 小时至 30 天。累计曲线可切换为分时增量，支持 5、15、30、60 分钟合并。 |
+| ☁️ 资源监控 | 查看服务器和 Docker 容器的 CPU、内存、磁盘及网络指标。CDN 详情按需查询服务商，首页用本地历史采样。可用指标和时间范围取决于数据源。 |
+| 🧩 自定义组件 | 组合数值卡、趋势图、排行和 Markdown，或用 React JSX、SVG 自绘。可分别调整桌面与手机布局，配置保存在服务端。 |
+| 📡 数据接入 | 使用 HTTP、SSH、Docker 和命令采集器，或由业务系统主动上报指标。自定义脚本可接入其他服务商和第三方 API。 |
+| 📋 业务任务 | 按任务卡片查看进度、耗时、状态、日志与错误。可按状态筛选，失败时关联告警。 |
+| 🔔 告警与通知 | 按项目、阈值和级别配置告警。支持飞书、企业微信、钉钉、Telegram、Bark、Webhook 等，也可以写 JavaScript 对接短信接口。 |
+| 🤖 内置与外置 Agent | 全屏对话支持流式回复、命令日志和操作确认。Agent 可维护采集器、看板、规则、通知和项目记忆。外置 Agent 使用独立密钥，可按权限授权和撤销。 |
+| 📱 多端使用 | 网页、Windows、macOS 和 Android 支持明暗切换。客户端可调界面缩放，发现新版后可查看说明、下载进度，或取消下载。 |
+
+### 📺 给运维团队分享看板
+
+在「看板 → 新建看板」中，选择单个项目或跨项目组合组件。可加入架构图、服务器状态、近 90 天的服务可用性和业务任务日志。页面每 30 秒刷新，可复制链接或 iframe 嵌入后台，也可以通过自定义域名访问。Agent 能调整单个组件或编写整页布局。
+
+> **分享前请核对内容。** 持有链接的人无需登录。服务器 IP 会打码，开启业务日志后，任务名称、编号、消息和错误对持链接者可见。可以随时更换链接或停用看板。[试用分享页](https://server.dev-tool.cool/status#demo_sample)
+
+### 🧑‍💻 从告警交给开发者处理
+
+在「仓库与工单」关联 Git 仓库和服务器上的源码目录。Agent 可只读检查提交、源码和差异，结合日志生成工单，点击 **复制给 Codex** 即可交给开发者。
+
+> 最近一次任务失败时，线上跑的是哪个版本？请对照告警和源码，列出可能原因、修复建议和验证步骤，生成工单。不要修改生产环境。
+
+开启跟踪后每 5 分钟自动检查 Git 提交变化，无需手动登记。CI 可[上报实际发布结果](./server/internal/app/external-guide.md#仓库与故障交接)，只有确认发布成功的版本才会标记为「最近确认上线」。
 
 ## 🚀 快速开始
 
-只想先看看？[打开演示看板](https://server.dev-tool.cool/?demo=1)，示例数据在浏览器中运行，无需安装或配置模型。
+**已有服务端？** [下载客户端](https://server.dev-tool.cool/clients/)或在「设置 → 客户端更新」检查新版。Android 请使用官网签名 APK，便于在原版本上直接升级。
 
 在使用 **systemd** 的 Linux 服务器上运行[安装脚本](./web/public/install.sh)，自动识别 [15 种 Linux 构建目标](./docs/guide.md#安装服务端)。中国大陆优先下载 [CNB 最新 Release](https://cnb.cool/onmicrosoft/Pilothouse/-/releases)，其他地区优先下载 [GitHub 最新 Release](https://github.com/zkeq/Pilothouse/releases/latest)。私有仓库或下载不可用时使用官网镜像。
 

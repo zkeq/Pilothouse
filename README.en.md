@@ -17,6 +17,7 @@
   <a href="./web/src"><img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&amp;logoColor=white" /></a>
   <a href="./web/public/install.sh"><img alt="Linux · 15 builds" src="https://img.shields.io/badge/Linux-15%20builds-3c4553?logo=linux&amp;logoColor=white" /></a>
   <a href="https://github.com/zkeq/Pilothouse"><img alt="GitHub · zkeq/Pilothouse" src="https://img.shields.io/badge/GitHub-zkeq%2FPilothouse-b46c29?logo=github" /></a>
+  <a href="https://cnb.cool/onmicrosoft/Pilothouse"><img alt="CNB · onmicrosoft/Pilothouse" src="https://img.shields.io/badge/CNB-onmicrosoft%2FPilothouse-2766bd" /></a>
 </p>
 
 <p align="center">
@@ -32,23 +33,60 @@
   <a href="https://server.dev-tool.cool/clients/pilothouse-android.apk">Android · APK</a>
 </p>
 
-## 🧭 One project, one map
+## 🖥️ Screenshots
 
-Start with system health and drill down to a single container. To add a service, tell the agent what you want to monitor.
+Open any screenshot at 2560 × 1440 or [explore the demo](https://server.dev-tool.cool/?demo=1). All screenshots use sample data. The interface is in Simplified Chinese.
 
-> Add the storefront domain and Orders API to my Shop project. Show the API’s PostgreSQL dependency. Compare frontend and backend traffic and requests. Alert me if the API fails two checks in a row.
+<table>
+  <tr>
+    <td width="33%" align="center"><a href="./docs/screenshots/overview.png"><img src="./docs/screenshots/overview.png" alt="Home · Light" width="100%" /></a><br /><strong>Home · Light</strong></td>
+    <td width="33%" align="center"><a href="./docs/screenshots/overview-dark.png"><img src="./docs/screenshots/overview-dark.png" alt="Home · Dark" width="100%" /></a><br /><strong>Home · Dark</strong></td>
+    <td width="33%" align="center"><a href="./docs/screenshots/project.png"><img src="./docs/screenshots/project.png" alt="Project topology" width="100%" /></a><br /><strong>Project topology</strong></td>
+  </tr>
+  <tr>
+    <td width="33%" align="center"><a href="./docs/screenshots/resource.png"><img src="./docs/screenshots/resource.png" alt="Frontend resource" width="100%" /></a><br /><strong>Frontend resource</strong></td>
+    <td width="33%" align="center"><a href="./docs/screenshots/cdn.png"><img src="./docs/screenshots/cdn.png" alt="CDN usage" width="100%" /></a><br /><strong>CDN usage</strong></td>
+    <td width="33%" align="center"><a href="./docs/screenshots/servers.png"><img src="./docs/screenshots/servers.png" alt="Server list" width="100%" /></a><br /><strong>Server list</strong></td>
+  </tr>
+  <tr>
+    <td width="33%" align="center"><a href="./docs/screenshots/host.png"><img src="./docs/screenshots/host.png" alt="Host metrics" width="100%" /></a><br /><strong>Host metrics</strong></td>
+    <td width="33%" align="center"><a href="./docs/screenshots/status.png"><img src="./docs/screenshots/status.png" alt="Shared dashboard" width="100%" /></a><br /><strong>Shared dashboard</strong></td>
+    <td width="33%" align="center"><a href="./docs/screenshots/ticket.png"><img src="./docs/screenshots/ticket.png" alt="Incident ticket" width="100%" /></a><br /><strong>Incident ticket</strong></td>
+  </tr>
+</table>
+
+## 🧭 Monitoring and troubleshooting
 
 | Feature | What you can do |
 | --- | --- |
-| 🗺️ System health | See resources grouped by server and provider. The overview refreshes every 15 seconds. Hover to highlight a project or click to open it. |
-| 📈 Custom dashboards | Combine charts, rankings and Markdown, or write your own JSX and SVG. The server stores layouts across devices. |
-| 🤖 AI operations | Ask the agent to inspect logs, set up collectors and update project notes. By default, the built-in agent asks before running commands or changing configuration. |
-| 🔑 External agents | Give each agent its own key for dashboard editing or server operations. Revoke individual keys at any time. |
-| 🔔 Alerts and jobs | Track job progress, set thresholds and receive notifications through Feishu, Telegram, Bark or webhooks. |
+| 🗺️ System health | See dependencies grouped by host, cloud provider and resource type alongside server load and per-project traffic. The view refreshes every 15 seconds. Hover to highlight a project or click to open it. |
+| 🔗 Project topology | Pan and zoom across domains, CDNs, containers and databases. Click a node for resource details or its Git icon to open the repository. |
+| 📊 Traffic and usage | Select a project in the stacked bars, trend lines or rankings to highlight it across all three. The default window is 24 hours, with options from 1 hour to 30 days. Switch from cumulative values to increments over 5, 15, 30 or 60 minutes. |
+| ☁️ Infrastructure | Inspect host and Docker metrics including CPU, memory, disk and network activity. CDN details query the provider on demand. Home charts use stored samples. Metrics and time ranges depend on the source. |
+| 🧩 Custom widgets | Combine stats, charts, rankings and Markdown or draw your own views with React JSX and SVG. Set desktop and mobile layouts separately and save them on the server. |
+| 📡 Data sources | Collect over HTTP or SSH, inspect Docker, run commands or push metrics from your application. Use scripts to query other providers and third-party APIs. |
+| 📋 Background jobs | Filter job cards by status and inspect progress, duration, logs and errors. Connect failures to alerts. |
+| 🔔 Notifications | Configure thresholds, project scope and severity. Send alerts to Feishu, WeCom, DingTalk, Telegram, Bark or webhooks. Write JavaScript for custom SMS gateways. |
+| 🤖 Built-in and external agents | Use full-screen chat with streamed replies, command output and approval prompts. Agents can maintain collectors, dashboards, rules, notifications and project notes. Give each external agent a scoped, revocable key. |
+| 📱 Apps and themes | Switch between light and dark on the web, Windows, macOS and Android. Native apps offer interface zoom, release notes, download progress and cancellation. |
+
+### 📺 Share a dashboard with your operations team
+
+Open **看板 → 新建看板** to select one project or combine widgets across projects. Include a topology map, host metrics, 90 days of service availability and job logs. Shared pages refresh every 30 seconds. Copy a link, embed an iframe or use a custom domain. An agent can customize individual widgets or write the entire layout.
+
+> **Check what you share.** Anyone with the link can view the page without signing in. Server IPs are masked. Enabling job logs exposes job names, IDs, messages and errors to link holders. Rotate the link or disable the dashboard at any time. [Open a sample dashboard](https://server.dev-tool.cool/status#demo_sample)
+
+### 🧑‍💻 Hand an incident to a developer
+
+Link a Git repository and its source directory on the server under **仓库与工单**. The agent can inspect commits, source and diffs in read-only mode, then create a ticket with evidence from the logs. Click **复制给 Codex** to copy the handoff prompt.
+
+> Which version was running when the last job failed? Review the alert and source, then create a ticket with likely causes, a suggested fix and verification steps. Leave production unchanged.
+
+Optional tracking checks Git HEAD every five minutes. No manual registration is required. CI can [report deployment results](./server/internal/app/external-guide.md#仓库与故障交接). Only confirmed successful releases appear as the last known deployment.
 
 ## 🚀 Quick start
 
-[Try the live demo](https://server.dev-tool.cool/?demo=1) with sample data in your browser. No server or model key required. The app interface is currently in Simplified Chinese.
+**Already running a server?** [Download the apps](https://server.dev-tool.cool/clients/) or check for updates under Settings → Client updates (设置 → 客户端更新). On Android, use the signed APK from the official site for in-place upgrades.
 
 Run the [installer](./web/public/install.sh) on a Linux server with **systemd**. The installer detects the CPU and selects one of [15 Linux builds](./docs/guide.md#安装服务端). It fetches the latest release from [CNB](https://cnb.cool/onmicrosoft/Pilothouse/-/releases) in mainland China or [GitHub](https://github.com/zkeq/Pilothouse/releases/latest) elsewhere. It falls back to the official mirror if the repository is private or unreachable.
 
