@@ -8,7 +8,7 @@ interface Group {
   traffic_metric?: string;
   requests_metric?: string;
 }
-type Link = {from: string; to: string; label?: string};
+type Link = {from: string; to: string; label?: string; showOrigin?:boolean};
 export interface TopologyConfig {
   groups: Group[];
   links: Link[];
@@ -36,13 +36,14 @@ export function buildGraph(resources: Resource[], config: TopologyConfig) {
     if (!r || !byId.has(link.to)) continue;
     add(link.from);
     add(link.to);
-    const source = config.show_origins && r.kind === "cdn" && r.meta?.source;
+    const source = (config.show_origins || link.showOrigin) && r.kind === "cdn" && r.meta?.source;
     if (!source) {
       edges.push(link);
       continue;
     }
     const id = "origin:" + source;
-    nodes.set(id, {...r, id, name:"回源地址", endpoint:source, provider:"", kind:"origin", meta:null, notes:""});
+    const projectIds=[...new Set([...(nodes.get(id)?.projectIds ?? []),...(r.projectIds ?? [])])];
+    nodes.set(id, {...r, id, projectIds, name:"回源地址", endpoint:source, provider:"", kind:"origin", meta:null, notes:""});
     for (const e of [{from:r.id, to:id, label:link.label}, {from:id, to:link.to}]) {
       if (!edges.some(x => x.from === e.from && x.to === e.to)) edges.push(e);
     }
@@ -51,6 +52,14 @@ export function buildGraph(resources: Resource[], config: TopologyConfig) {
 }
 
 export type Graph = ReturnType<typeof buildGraph>;
+
+export type DiagramLayout = {
+  canvas:number; height:number; nodeWidth:number; nodeHeight:number;
+  positions:Map<string,{r:Resource;x:number;y:number;cardHeight?:number}>;
+  headings?:{name:string;x:number}[];
+  frames:{serverId:string;provider?:string;kind?:string;x:number;y:number;width:number;height:number;cut?:{x:number;y:number}}[];
+  arrows:(Link & {d:string})[];
+};
 
 // Links are stored caller -> dependency. Lay out dependencies first, then
 // fan out to their consumers, keeping each resource in exactly one column.

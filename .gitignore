@@ -5,3 +5,11 @@ web/dist/
 server/pilothouse
 *.log
 .DS_Store
+clients/desktop/build/
+clients/desktop/dist/
+clients/desktop/icon.png
+clients/desktop/mygo.ts
+clients/out/
+*.jks
+*.keystore
+*.p12

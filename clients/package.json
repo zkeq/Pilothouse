@@ -1,0 +1,20 @@
+{
+  "name": "pilothouse-clients",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "assets": "node prepare.mjs",
+    "desktop": "npm run assets && cd desktop && go tool mygo build -platform windows/amd64,darwin/universal",
+    "android:sync": "npm run assets && cap sync android",
+    "android": "npm run android:sync && node android-build.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.7.1",
+    "@capacitor/core": "8.7.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.1",
+    "@resvg/resvg-js": "2.6.2"
+  }
+}

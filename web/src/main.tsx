@@ -6,6 +6,8 @@ import App from "./App";
 import "./styles.css";
 import "./workspace.css";
 import "./agent.css";
+import "./lib/native";
+import "./native.css";
 
 const qc = new QueryClient({
   defaultOptions: {

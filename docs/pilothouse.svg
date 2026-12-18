@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="224" viewBox="0 0 1200 224" role="img" aria-labelledby="title desc">
+  <title id="title">Pilothouse</title>
+  <desc id="desc">Self-hosted AI operations. A database, an API, a CDN and a website form a single project.</desc>
+  <defs>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="11" cy="11" r="1.25" fill="#adb9cd" opacity=".16"/>
+    </pattern>
+    <linearGradient id="base" x2="1" y2=".12">
+      <stop stop-color="#101113"/>
+      <stop offset=".55" stop-color="#14171c"/>
+      <stop offset="1" stop-color="#101419"/>
+    </linearGradient>
+    <linearGradient id="area" x2="0" y2="1">
+      <stop stop-color="#589ff6" stop-opacity=".26"/>
+      <stop offset="1" stop-color="#589ff6" stop-opacity=".015"/>
+    </linearGradient>
+    <linearGradient id="line">
+      <stop stop-color="#589ff6" stop-opacity="0"/>
+      <stop offset=".4" stop-color="#589ff6" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#67bdff"/>
+    </linearGradient>
+    <clipPath id="frame">
+      <rect width="1200" height="224" rx="24"/>
+    </clipPath>
+    <path id="trend" d="M300 216 Q350 195 389 202 T455 207 C500 201 518 171 543 184 S590 215 624 202 S665 182 686 190 S716 204 753 178 S789 190 819 188 S848 164 867 171 S893 205 924 184 S953 141 979 162 S1013 202 1058 180 S1090 163 1114 171 S1146 191 1173 152 L1205 119"/>
+    <g id="tile">
+      <rect x="-35" y="-35" width="70" height="70" rx="18" fill="#191e25" stroke="#3a424e" stroke-width="1.5"/>
+      <circle cx="27" cy="-29" r="7.5" fill="#45d5a8" stroke="#101419" stroke-width="4"/>
+    </g>
+    <path id="spoke" d="M0-31v14" stroke="#121418" stroke-width="4.5" stroke-linecap="round"/>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="224" fill="url(#base)"/>
+    <rect width="1200" height="224" fill="url(#dots)"/>
+    <use href="#trend" fill="none" stroke="url(#line)" stroke-width="2.5"/>
+    <path d="M300 216 Q350 195 389 202 T455 207 C500 201 518 171 543 184 S590 215 624 202 S665 182 686 190 S716 204 753 178 S789 190 819 188 S848 164 867 171 S893 205 924 184 S953 141 979 162 S1013 202 1058 180 S1090 163 1114 171 S1146 191 1173 152 L1205 119 V225 H300Z" fill="url(#area)"/>
+    <g transform="translate(102 112)">
+      <rect x="-45" y="-45" width="90" height="90" rx="26" fill="#f7f7f6"/>
+      <circle r="22" stroke="#121418" stroke-width="4.5" fill="none"/>
+      <use href="#spoke"/><use href="#spoke" transform="rotate(45)"/>
+      <use href="#spoke" transform="rotate(90)"/><use href="#spoke" transform="rotate(135)"/>
+      <use href="#spoke" transform="rotate(180)"/><use href="#spoke" transform="rotate(225)"/>
+      <use href="#spoke" transform="rotate(270)"/><use href="#spoke" transform="rotate(315)"/>
+      <circle r="7" fill="#e89c59"/>
+    </g>
+    <text x="176" y="125" font-family="Inter, Arial, sans-serif" font-size="76" letter-spacing="-3.5" font-weight="700" fill="#fafafa">Pilothouse</text>
+    <text x="182" y="159" font-family="Consolas, monospace" font-size="16" letter-spacing="2.4" fill="#b6bfcc">SELF-HOSTED <tspan fill="#efa760">/</tspan> AI OPERATIONS</text>
+    <path d="M642 88H1100" stroke="#798797" stroke-width="2" stroke-dasharray="5 6"/>
+    <g fill="none" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+      <g transform="translate(642 88)">
+        <use href="#tile"/>
+        <g stroke="#bc9aff">
+          <ellipse cy="-11" rx="15" ry="6"/>
+          <path d="M-15-11V11a15 6 0 0 0 30 0V-11M-15 0a15 6 0 0 0 30 0"/>
+        </g>
+      </g>
+      <g transform="translate(795 88)">
+        <use href="#tile"/>
+        <path stroke="#69adff" d="M0-18 16-9V9L0 18-16 9V-9ZM-16-9 0 0 16-9M0 0V18M-8-13.5 8-4.5"/>
+      </g>
+      <g transform="translate(948 88)">
+        <use href="#tile"/>
+        <path stroke="#efa760" d="M-9 13A13 13 0 1 1 6-6A9.6 9.6 0 1 1 10 13Z"/>
+      </g>
+      <g transform="translate(1101 88)">
+        <use href="#tile"/>
+        <g stroke="#54d8b1">
+          <circle r="17"/><ellipse rx="7" ry="17"/><path d="M-17 0H17"/>
+        </g>
+      </g>
+    </g>
+    <g font-family="Consolas, monospace" font-size="16" font-weight="600" letter-spacing="1" text-anchor="middle" fill="#d5dae2">
+      <text x="642" y="150">DB</text>
+      <text x="795" y="150">API</text>
+      <text x="948" y="150">CDN</text>
+      <text x="1101" y="150">WEB</text>
+    </g>
+  </g>
+</svg>

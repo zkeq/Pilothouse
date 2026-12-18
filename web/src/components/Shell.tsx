@@ -67,8 +67,8 @@ export function Shell() {
   const [live, setLive] = useState(false);
   const [dock, setDock] = useState(false);
   useLiveUpdates(setLive);
-  const { data, isFetching } = useOverview();
   const loc = useLocation();
+  const { data, isFetching } = useOverview(loc.pathname !== "/health");
   const pm = useMatch("/projects/:id/*");
   const projectId = pm?.params.id;
   const { data: project } = useProject(projectId);
@@ -97,6 +97,7 @@ export function Shell() {
       {!!n.badge && <span className="badge">{n.badge}</span>}
     </NavLink>
   ));
+  if (loc.pathname === "/health") return <main className="workspace-main health-shell"><Outlet /></main>;
   return (
     <div className="shell">
       <nav className="rail" aria-label="主导航">

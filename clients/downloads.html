@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pilothouse · 下载客户端</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(#28282b 1px,transparent 1px) 0 0/22px 22px #111112;color:#f6f6f7;font:16px/1.65 system-ui,sans-serif}
+main{width:min(560px,92%);margin:clamp(36px,10vh,150px) auto}header,section a{display:flex;justify-content:space-between;align-items:center;gap:12px}
+header{font-size:22px;font-weight:650}span{color:#54d4a0;font-size:14px}h1{font-size:clamp(28px,6vw,40px);margin:36px 0 6px}p,small{color:#aaaab5;font-size:14px;margin:0}small{display:block;font-weight:400}section{margin:26px 0}a{color:inherit}section a{background:#19191c;padding:16px 20px;border:1px solid #323236;border-radius:14px;margin:10px 0;text-decoration:none}section a:hover{border-color:#999}section a:first-child{background:#f5f5f6;color:#121215}section a:first-child small{color:#505058}em{font:500 14px monospace}footer{margin-top:20px;color:#b2b2bc;font-size:13px}
+</style>
+<main>
+<header>Pilothouse <span>v{{version}}</span></header>
+<h1>下载客户端</h1>
+<p>安装后，使用已有的连接码或服务端地址与密钥登录。</p>
+<section>
+<a href="./{{android}}" download><b>Android<small>Android 7.0 及以上</small></b><em>APK ↓</em></a>
+<a href="./{{windows}}" download><b>Windows<small>x64 · 需要 WebView2</small></b><em>EXE ↓</em></a>
+<a href="./{{mac}}" download><b>macOS<small>13 及以上 · Apple 芯片与 Intel</small></b><em>ZIP ↓</em></a>
+</section>
+<p>客户端会自动检查新版本。也可以在「设置 → 客户端更新」手动检查。安卓更新需要系统确认。</p>
+<footer>Windows 安装包尚未签名，macOS 应用采用临时签名，尚未公证。系统可能会提示或阻止安装。<br><a href="./SHA256SUMS">查看 SHA-256 校验值</a></footer>
+</main>
+</html>

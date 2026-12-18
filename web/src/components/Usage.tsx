@@ -24,7 +24,7 @@ function TinyMeter({name,value,text}:{name:string;value?:number;text?:string}) {
 }
 
 export function NodeUsage({values}:{values:Values}) {
-  if(values?.cpu_pct==null && values?.mem_pct==null) return <small className="muted">未采集</small>;
+  if(values?.cpu_pct==null && values?.mem_pct==null && values?.mem_mb==null) return <small className="muted">未采集</small>;
   const mb=values.mem_mb;
   return <div className="tiny-stats">
     <TinyMeter name="CPU" value={values.cpu_pct}/>

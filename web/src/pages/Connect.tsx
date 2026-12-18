@@ -39,7 +39,7 @@ export default function Connect() {
 
   // served by the Pilothouse binary itself? prefill the same origin
   useEffect(() => {
-    if (location.protocol === "file:" || location.hostname.endsWith("netlify.app")) return;
+    if (import.meta.env.VITE_CLIENT_VERSION || location.protocol === "file:" || location.hostname.endsWith("netlify.app")) return;
     fetch("/api/ping")
       .then((r) => r.json())
       .then((d) => {
@@ -59,7 +59,7 @@ export default function Connect() {
       const parsed = new URL(target);
       if (!parsed.username && !parsed.password && ["https:", "http:"].includes(parsed.protocol)) {
         serverAddress = parsed.origin;
-        if (location.protocol === "https:" && parsed.protocol === "http:" &&
+        if (!import.meta.env.VITE_CLIENT_VERSION && location.protocol === "https:" && parsed.protocol === "http:" &&
           !["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)) directPage = serverAddress + "/connect";
       }
     } catch { /* The connection check will report invalid URLs. */ }

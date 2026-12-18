@@ -1,0 +1,54 @@
+/* Keep the OS controls over the same surface as the workspace actions. */
+[data-client="desktop"] .topbar {
+  --app-region: drag;
+  position: sticky;
+  top: 0;
+  z-index: 24;
+  max-width: none;
+  min-height: 60px;
+  padding-block: 10px;
+  padding-right: max(var(--gutter), calc(var(--mygo-titlebar-inset-right, 0px) + 14px));
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+}
+[data-client="desktop"] .topbar :is(button, a, input, select) { --app-region: no-drag; }
+[data-client="desktop"] .brand-name { font-size: 19px; letter-spacing: -.6px; }
+[data-client="desktop"] .main { padding-top: 20px; }
+[data-client="desktop"] .rail {
+  --app-region: drag;
+  padding-top: calc(12px + min(var(--mygo-titlebar-inset-left, 0px), 30px));
+}
+[data-client="desktop"] .rail a { --app-region: no-drag; }
+[data-client="desktop"] .drawer { padding-top: var(--mygo-titlebar-controls-bottom, 0px); }
+[data-client="desktop"] .connect-theme {
+  --app-region: drag;
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 48px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  padding-right: calc(var(--mygo-titlebar-inset-right, 0px) + 12px);
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+[data-client="desktop"] .connect-theme button { --app-region: no-drag; height: 30px; width: 30px; }
+[data-client="desktop"] .connect-wrap { padding-top: 48px; }
+@media (max-width: 990px) {
+  [data-client="desktop"] .topbar .agent-open,
+  [data-client="desktop"] .new-project span { display: none; }
+}
+:root[data-client="android"] {
+  --safe-b: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --safe-t: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  padding-inline: var(--safe-area-inset-left, 0px) var(--safe-area-inset-right, 0px);
+}
+[data-client="android"] .connect-wrap { padding-bottom: var(--safe-b); }
+@media (max-width: 760px) {
+  [data-client="desktop"] .topbar { padding-left: calc(var(--mygo-titlebar-inset-left, 0px) + 12px); }
+}
+@media (min-width: 761px) {
+  [data-client="android"] :is(.shell, .connect-wrap) { padding-top: var(--safe-t); }
+  [data-client="android"] .rail { top: var(--safe-t); height: calc(100dvh - var(--safe-t) - var(--safe-b)); }
+}

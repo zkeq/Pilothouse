@@ -1,6 +1,8 @@
 import { BoardStudio } from "../components/WidgetStudio";
 import { ServerUpdate } from "../components/ServerUpdate";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { checkClientUpdate, clientVersion, clientZoom, setClientZoom, watchZoom, maxZoom } from "../lib/native";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ZoomIn, Minus } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Bot, BellRing, Cpu, Download, Loader2, LogOut, Pencil, Plus, RefreshCw, Send, Trash2, Check, ChevronDown, Link2 } from "lucide-react";
@@ -10,6 +12,18 @@ import { activeConnection, addConnection, setActive } from "../lib/conn";
 import { relTime, cx } from "../lib/format";
 import { Field, Modal, Skel, Toggle, toast } from "../components/ui";
 import type { Settings } from "../lib/types";
+
+function ClientScale() {
+  const scale = useSyncExternalStore(watchZoom, clientZoom);
+  return <Section icon={<ZoomIn size={18}/>} title="界面缩放" desc="仅保存在本机，调整后立即生效">
+    <div className="row" style={{flexWrap:"wrap",gap:10}}>
+      <button className="btn icon" aria-label="缩小" disabled={scale <= 80} onClick={()=>setClientZoom(scale-10)}><Minus size={16}/></button>
+      <output className="mono" style={{minWidth:"5ch",textAlign:"center"}}>{scale}%</output>
+      <button className="btn icon" aria-label="放大" disabled={scale >= maxZoom} onClick={()=>setClientZoom(scale+10)}><Plus size={16}/></button>
+      <button className="btn" disabled={scale === 100} onClick={()=>setClientZoom(100)}>恢复 100%</button>
+    </div>
+  </Section>;
+}
 
 function Section({ icon, title, desc, children }: { icon: ReactNode; title: string; desc?: string; children: ReactNode }) {
   return (
@@ -524,6 +538,12 @@ export default function SettingsPage() {
           <h1>设置</h1>
         </div>
       </div>
+      {clientVersion && <ClientScale/>}
+      {clientVersion && <Section icon={<Download size={18} />} title="客户端更新" desc={`Pilothouse ${clientVersion} · 启动后自动检查新版本`}>
+        <button className="btn" onClick={() => checkClientUpdate().catch(() => toast("无法检查客户端更新，请稍后重试", "error"))}>
+          <RefreshCw size={14} /> 检查更新
+        </button>
+      </Section>}
       <Section icon={<Download size={18} />} title="服务端升级" desc="打开设置时自动检查新版本">
         <ServerUpdate />
       </Section>

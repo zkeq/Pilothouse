@@ -64,7 +64,7 @@ function Health({ data }: { data: OverviewData }) {
       </button>
       <div className="dash-title">
         <h2><Boxes />项目概况</h2>
-        <Link to="/projects">查看全部 <ArrowUpRight /></Link>
+        <Link to="/health">系统健康总览 <ArrowUpRight /></Link>
       </div>
       <div className="health-meter">
         <div className="dial-face">
@@ -87,6 +87,7 @@ function Health({ data }: { data: OverviewData }) {
         <Link to="/projects"><ListChecks/>24h 任务成功<b>{k.tasks24h.success || 0} / {k.tasks24h.total || 0}</b></Link>
         <Link to="/alerts"><Bell/>未处理告警<b style={{color: k.openAlerts ? "var(--down)" : undefined}}>{k.openAlerts}</b></Link>
       </div>
+      <Link className="health-mobile-link" to="/health"><Activity size={15}/>系统健康总览 <ArrowUpRight size={15}/></Link>
     </section>
   );
 }

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Pilothouse</string>
+    <string name="title_activity_main">Pilothouse</string>
+    <string name="package_name">cool.devtool.pilothouse</string>
+    <string name="custom_url_scheme">cool.devtool.pilothouse</string>
+</resources>

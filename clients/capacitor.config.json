@@ -1,0 +1,13 @@
+{
+  "appId": "cool.devtool.pilothouse",
+  "appName": "Pilothouse",
+  "webDir": "desktop/dist",
+  "server": {
+    "hostname": "localhost",
+    "androidScheme": "http"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

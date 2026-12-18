@@ -9,6 +9,7 @@ import { Toaster } from "./components/ui";
 import Connect from "./pages/Connect";
 import Projects from "./pages/Projects";
 import Overview from "./pages/Overview";
+import SystemHealth from "./pages/SystemHealth";
 import ProjectPage from "./pages/ProjectPage";
 import ServerPage from "./pages/ServerPage";
 import Servers from "./pages/Servers";
@@ -36,6 +37,7 @@ export default function App() {
         {authed ? (
           <Route element={<Shell key={conn!.id} />}>
             <Route index element={<Overview />} />
+            <Route path="health" element={<SystemHealth />} />
             <Route path="projects" element={<Projects />} />
             <Route path="projects/:id" element={<ProjectPage />} />
             <Route path="projects/:id/:tab" element={<ProjectPage />} />

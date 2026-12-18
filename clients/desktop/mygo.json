@@ -1,0 +1,21 @@
+{
+  "name": "Pilothouse",
+  "slug": "pilothouse",
+  "identifier": "cool.devtool.pilothouse",
+  "version": "0.1.1",
+  "frontendDist": "dist",
+  "icon": "icon.png",
+  "out": "build",
+  "updates": {
+    "url": "https://server-management-cli.netlify.app/clients",
+    "publicKey": "q2T2RuQyGSDZcEw3xRGExNNvilv8QtoKxXuPqhyAJOk=",
+    "deltas": 0
+  },
+  "macos": {
+    "minimumSystemVersion": "13.0",
+    "infoPlist": {
+      "NSAppTransportSecurity": { "NSAllowsArbitraryLoadsInWebContent": true },
+      "NSLocalNetworkUsageDescription": "连接你指定的局域网 Pilothouse 运维服务。"
+    }
+  }
+}

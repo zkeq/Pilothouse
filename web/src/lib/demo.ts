@@ -146,6 +146,8 @@ const resources: any[] = [
   { id: "res_b2", projectIds: ["prj_beidou"], kind: "container", provider: "docker", name: "beidou-gateway", endpoint: "", serverId: "srv_sh2", container: "beidou-gateway", meta: {}, notes: "" },
   { id: "res_b3", projectIds: ["prj_beidou"], kind: "server", provider: "aliyun", name: "sh-core-2", endpoint: "47.101.x.x", serverId: "srv_sh2", meta: {}, notes: "" },
   { id: "res_m1", projectIds: ["prj_mira"], kind: "frontend", provider: "edgeone", name: "EdgeOne Pages", endpoint: "https://mira.design", meta: {}, notes: "" },
+  { id: "res_m2", projectIds: ["prj_mira"], kind: "storage", provider: "tencentcloud", name: "Mira 素材库 · COS", endpoint: "assets.cos.example.com", meta: {}, notes: "" },
+  { id: "res_m3", projectIds: ["prj_mira"], kind: "cdn", provider: "dogecloud", name: "图片加速", endpoint: "images.mira.design", meta: {source:"https://assets.cos.example.com/"}, notes: "" },
 ];
 
 function col(id: string, pid: string, name: string, type: string, status: string, message: string, ago: number, extra: any = {}) {
@@ -204,7 +206,7 @@ const activity: any[] = [
 const servers: any[] = [
   { id: "local", name: "本机 (pilothouse-hk)", host: "127.0.0.1", port: 0, user: "-", authType: "local", hasPassword: false, hasKey: false, tags: ["pilothouse"], facts: { os: "Ubuntu 24.04.1 LTS", cpus: "2", memMb: "3911" }, status: "ok", lastSeen: iso(60), lastError: "", projectIds: [], collectors: [] },
   { id: "srv_hk1", monitor: { id:"col_l6",projectId:"prj_lingxi",metricPrefix:"srv.hk1.",interval:300,lastRun:iso(64),
-    lastValues:{cpu_pct:41,mem_pct:72,mem_used_mb:5717,mem_total_mb:7940,disk_pct:42,disk_total_gb:200,disk_used_gb:84},
+    lastValues:{cpu_pct:41,mem_pct:72,mem_used_mb:5717,mem_total_mb:7940,disk_pct:42,disk_total_gb:200,disk_used_gb:84,net_rx_kbps:1830,net_tx_kbps:872},
     lastData:{disks:[{device:"/dev/vda1",mount:"/",totalGb:80,usedGb:48,pct:60},{device:"/dev/vdb1",mount:"/data",totalGb:120,usedGb:36,pct:30,roles:["volume"]}]}}, name: "hk-api-1", host: "43.154.x.x", port: 22, user: "root", authType: "password", hasPassword: true, hasKey: false, tags: ["腾讯云", "香港"], facts: { os: "Debian GNU/Linux 12", cpus: "4", memMb: "7940", containers: "6", arch: "x86_64" }, status: "ok", lastSeen: iso(64), lastError: "", projectIds: ["prj_lingxi", "prj_beidou"], collectors: [collectors[5]] },
   { id: "srv_sh2", name: "sh-core-2", host: "47.101.x.x", port: 22, user: "ops", authType: "key", hasPassword: false, hasKey: true, tags: ["阿里云", "上海"], facts: { os: "Ubuntu 22.04.4 LTS", cpus: "8", memMb: "15988", containers: "11", arch: "x86_64" }, status: "warn", lastSeen: iso(40), lastError: "", projectIds: ["prj_beidou"], collectors: [collectors[10]] },
 ];
@@ -730,6 +732,14 @@ export async function demoRequest(method: string, path: string, body: any): Prom
     }
     return item?.kind==="cdn"||item?.kind==="frontend"?demoUsage(item.provider==="edgeone",q.get("range")):{};
   }
+  if (seg[1] === "projects" && seg[3] === "topology" && !mutation) {
+    const project=seg[2];
+    const topology=boards()[project]?.find(w => w.config?.topology)?.config.topology;
+    const metrics:Record<string,string>={prj_lingxi:"cdn.traffic_mb_5m",prj_mira:"eo.traffic_mb_5m"};
+    if (metrics[project]) return {topology:{...topology,daily_totals:false,
+      groups:topology?.groups ?? [{name:"网站",resource_ids:["res_m1"],traffic_metric:metrics[project]}]}};
+    return {topology};
+  }
   if (seg[1] === "projects" && seg[2] && !mutation) {
     const proj = projects.find((x) => x.id === seg[2]);
     if (!proj) throw new Error("项目不存在");
@@ -809,7 +819,7 @@ export async function demoRequest(method: string, path: string, body: any): Prom
     return {...result,from,to:now(),total,points};
   }
   if (p === "/api/metrics"&&!q.get("metric")) return Object.keys(M[q.get("project")??""]??{});
-  if (p === "/api/metrics") return range(q.get("project") ?? "", q.get("metric") ?? "", q.get("range")==="1h"?1:q.get("range")==="7d"?168:24);
+  if (p === "/api/metrics") return range(q.get("project") ?? "", q.get("metric") ?? "", q.get("range")==="1h"?1:q.get("range")==="7d"?168:24,Number(q.get("points"))||160);
 
   // agent sessions
   if (p === "/api/agent/sessions" && method === "GET") {

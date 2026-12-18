@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { get } from "./api";
 import type { AgentStatus, Channel, Overview, ProjectDetail, ServerInfo, Settings, Alert, Task, Activity } from "./types";
 
-export const useOverview = () => useQuery({ queryKey: ["overview"], queryFn: () => get<Overview>("/api/overview"), refetchInterval: 60_000 });
+export const useOverview = (enabled=true) => useQuery({ queryKey: ["overview"], queryFn: () => get<Overview>("/api/overview"), refetchInterval: 60_000, enabled });
 export function useBoardRange() {
   return boardRange(new URLSearchParams(useLocation().search).get("range"));
 }
