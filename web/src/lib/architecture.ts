@@ -53,6 +53,11 @@ export function buildGraph(resources: Resource[], config: TopologyConfig) {
 
 export type Graph = ReturnType<typeof buildGraph>;
 
+export function nodeLabel(r: Resource) {
+  const endpoint = r.endpoint?.replace(/^https?:\/\//i, "").replace(/\/$/, "");
+  return (r.kind === "cdn" && endpoint) || r.name || endpoint || "";
+}
+
 export type DiagramLayout = {
   canvas:number; height:number; nodeWidth:number; nodeHeight:number;
   positions:Map<string,{r:Resource;x:number;y:number;cardHeight?:number}>;
@@ -80,13 +85,18 @@ export function layoutGraph({nodes,edges}: Graph, width: number, diskCount=0, on
   }
   const count = columns.length || 1;
   const rows = Math.max(1,...columns.map(c=>c.length));
-  const gap = Math.max(16,Math.min(100,width / count * .21));
+  const preferredGap = Math.max(16,Math.min(100,width / count * .21));
   const hostOf = (r:Resource) => onServer || ["cdn","domain","origin"].includes(r.kind) ? undefined : r.serverId;
   const hostIds = [...new Set([...nodes.values()].map(hostOf).filter((id):id is string=>!!id))];
   const gutter=hostIds.length ? width<550 ? 6 : 11 : 1;
   width-=gutter*2;
-  // Let narrow diagrams scroll instead of compressing resource cards to fit.
-  const minNodeWidth = width < 760 ? 152 : 81;
+  // Reserve one line for hostnames. Spend spare wire space before enabling scroll.
+  const longestHost = Math.max(0, ...[...nodes.values()].map(r => {
+    const label = nodeLabel(r);
+    return /^[\w-]+(?:\.[\w-]+)+$/.test(label) ? label.length : 0;
+  }));
+  const minNodeWidth = Math.max(width < 760 ? 152 : 81, Math.min(208, 28 + Math.ceil(longestHost * 6.4)));
+  const gap = Math.max(16, Math.min(preferredGap, (width - count * minNodeWidth) / Math.max(1, count - 1)));
   const nodeWidth = Math.min(230,Math.max(minNodeWidth,(width-(count-1)*gap)/count));
   const small = nodeWidth<140;
   const hasUsage=[...nodes.values()].some(r=>r.container||r.kind==="database");

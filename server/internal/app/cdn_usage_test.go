@@ -27,7 +27,7 @@ func TestCDNUsageDirect(t *testing.T) {
 		return []byte(fmt.Sprintf(`{"code":200,"data":{"overall":8.25,"result":[{"date":"2026-12-17","start":%d,"data":[0,7,12,0,0]}]}}`, start)), nil
 	}
 	for range 2 {
-		usage, err := fetchCDNUsage(t.Context(), "app.example.com", "china", now, fetch)
+		usage, err := fetchCDNUsage(t.Context(), "app.example.com", "china", "today", now, fetch)
 		if err != nil || usage.Start != start || len(usage.Series) != 3 {
 			t.Fatal(usage, err)
 		}
@@ -40,8 +40,70 @@ func TestCDNUsageDirect(t *testing.T) {
 	if calls.Load() != 8 {
 		t.Fatal("reopen must make a fresh request")
 	}
-	if _, ok := parseCDNSeries([]byte(`{"code":403,"data":{}}`), "2026-12-17", start, now.Unix()); ok {
+	w, _ := cdnWindow("today", now)
+	if _, ok := parseCDNSeries([]byte(`{"code":403,"data":{}}`), w, now.Unix()); ok {
 		t.Fatal("bad response accepted")
+	}
+}
+
+func TestCDNUsageHistory(t *testing.T) {
+	now := time.Date(2026, 12, 1, 2, 12, 0, 0, time.FixedZone("UTC+8", 8*3600))
+	today := now.Add(-132 * time.Minute).Unix()
+	for _, tc := range []struct {
+		period, first string
+		days          int64
+	}{{"7d", "2026-11-25", 7}, {"30d", "2026-11-02", 30}} {
+		fetch := func(_ context.Context, path string, q url.Values) ([]byte, error) {
+			if q.Get("granularity") != "hour" || q.Get("start_date") != tc.first || q.Get("end_date") != "2026-12-01" {
+				t.Error(q)
+			}
+			return []byte(fmt.Sprintf(`{"code":200,"data":{"overall":10,"result":[
+				{"date":"2026-12-01","start":%d,"data":[0,5,99]},
+				{"date":"2026-11-30","start":%d,"data":[2,null,3]},
+				{"date":"2026-11-30","start":%d,"data":[20]},
+				{"date":"2026-10-31","start":%d,"data":[8]}]}}`, today, today-86400, today-86400, today-31*86400)), nil
+		}
+		u, err := fetchCDNUsage(t.Context(), "a.example.com", "china", tc.period, now, fetch)
+		p := u.Series["traffic"].Points
+		if err != nil || u.Step != 3600 || u.End-u.Start != tc.days*86400 || len(p) != 4 || p[0].T != today-86400 || p[1].T != today-86400+7200 || p[2].V != 0 || p[3].V != 5 || *u.Series["traffic"].Value != 10 {
+			t.Fatal(tc, u, err)
+		}
+	}
+}
+
+func TestCDNRollingDay(t *testing.T) {
+	now := time.Date(2026, 12, 1, 16, 7, 0, 0, time.UTC)
+	today := now.Unix() - 420
+	fetch := func(_ context.Context, path string, q url.Values) ([]byte, error) {
+		if q.Get("granularity") != "5min" || q.Get("start_date") != "2026-12-01" || q.Get("end_date") != "2026-12-02" {
+			t.Error(q)
+		}
+		prev, current := 1, 3
+		if strings.Contains(path, "flux_hitrate") {
+			prev, current = 10, 90
+		}
+		return []byte(fmt.Sprintf(`{"code":200,"data":{"overall":999,"result":[
+			{"date":"2026-12-01","start":%d,"data":[777,%d]},
+			{"date":"2026-12-02","start":%d,"data":[%d,555]}]}}`, today-86400, prev, today, current)), nil
+	}
+	u, err := fetchCDNUsage(t.Context(), "a.example.com", "china", "24h", now, fetch)
+	if err != nil || u.End != today+300 || u.Start != u.End-86400 || u.Step != 300 {
+		t.Fatal(u, err)
+	}
+	for key, want := range map[string]float64{"traffic": 4, "request": 4, "bandwidth": 3, "flux_hitrate": 70} {
+		s := u.Series[key]
+		if len(s.Points) != 2 || s.Points[0].T != u.Start || s.Value == nil || *s.Value != want {
+			t.Fatal(key, s)
+		}
+	}
+	delete(u.Series, "traffic")
+	summarizeCDNWindow(u.Series)
+	if u.Series["flux_hitrate"].Value != nil {
+		t.Fatal("missing traffic must not imply a hit rate")
+	}
+	w, err := cdnWindow("24h", now.Add(-5*time.Minute))
+	if err != nil || w.end.Unix() != today || w.start.Unix() != today-86400 {
+		t.Fatal(w, err)
 	}
 }
 
@@ -68,6 +130,7 @@ func TestCDNUsageResourceScope(t *testing.T) {
 	t.Setenv("DOGECLOUD_ACCESS_KEY", "incomplete")
 	t.Setenv("DOGECLOUD_SECRET_KEY", "")
 	topologyRequest(t, a, "GET", "/api/projects/p/resources/a/cdn-usage", "", 400)
+	topologyRequest(t, a, "GET", "/api/projects/p/resources/a/usage?range=90d", "", 400)
 	if len(a.Store.Metrics.Names("p")) != 0 {
 		t.Fatal("detail polluted local history")
 	}

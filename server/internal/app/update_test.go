@@ -40,7 +40,7 @@ func TestUpgradeScript(t *testing.T) {
 	if _, err := os.Stat(bash); err != nil {
 		t.Skip("Bash unavailable")
 	}
-	for _, mode := range []string{"success", "hash", "rollback", "older", "current", "race"} {
+	for _, mode := range []string{"success", "resume", "hash", "rollback", "older", "current", "race"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			write := func(name, body string) {
@@ -75,7 +75,19 @@ exit 0
 case "$*" in
  *VERSION*) echo "$NEXT" ;;
  *SHA256SUMS*) sha256sum newfile | awk '{print $1 "  pilothouse-linux-amd64"}' ;;
- *) if [[ $MODE == hash ]]; then echo broken > "${!#}"; else cp newfile "${!#}"; fi ;;
+ *) if [[ $MODE == hash ]]; then
+      echo broken > "${!#}"
+    elif [[ $MODE == resume ]]; then
+      if [[ ! -f interrupted ]]; then
+        head -c 9 newfile > "${!#}"
+        touch interrupted
+        exit 18
+      fi
+      [[ "$*" == *"--continue-at -"* && $(wc -c < "${!#}") == 9 ]] || exit 22
+      tail -c +10 newfile >> "${!#}"
+    else
+      cp newfile "${!#}"
+    fi ;;
 esac
 `)
 			args := []string{"--noprofile", "--norc", "-x", "./upgrade.sh"}
@@ -90,7 +102,7 @@ esac
 			calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
 			status, _ := os.ReadFile(filepath.Join(dir, "run", "status"))
 			want, phase, n := old, "failed", 0
-			if mode == "success" {
+			if mode == "success" || mode == "resume" {
 				want, phase, n = next, "done", 1
 			}
 			if mode == "current" {

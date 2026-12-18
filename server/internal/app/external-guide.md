@@ -37,7 +37,7 @@ ph_set_topology {"project_id":"<项目ID>","groups":[{"name":"主客户端","res
 ph_query_metrics {"project_id":"<项目ID>"}
 ph_query_metrics {"project_id":"<项目ID>","metric":"<指标前缀>mem_mb","range":"24h"}
 ph_get_monitor_history {"collector_id":"<采集器ID>","range":"24h"}
-ph_get_cdn_usage {"project_id":"<项目ID>","resource_id":"<CDN资源ID>","metric":"traffic"}
+ph_get_cdn_usage {"project_id":"<项目ID>","resource_id":"<多吉云资源ID>","range":"30d","metric":"traffic"}
 ph_get_cdn_usage {"project_id":"<项目ID>","resource_id":"<EdgeOne前端ID>","range":"7d","metric":"request"}
 ph_get_resource_usage {"project_id":"<项目ID>","resource_id":"<资源ID>"}
 ph_upsert_resource {"id":"<资源ID>","project_ids":["<项目ID>"],"kind":"storage","name":"对象存储","detail":{"title":"存储与对象","metrics":[{"metric":"store.used_gb","label":"已使用","unit":"GB","agg":"last"},{"metric":"store.objects","label":"对象数","unit":"个","agg":"last"}]}}
@@ -46,7 +46,7 @@ ph_upsert_resource {"id":"<资源ID>","project_ids":["<项目ID>"],"kind":"stora
 
 任何平台、任何资源类型都可以定义 detail。先读项目指标，缺少指标时用授权的采集器或推送接入服务商数据。再将项目内的完整指标名、标签、单位和汇总方式写入 detail.metrics。更新时保留原名称、类型和所有所属项目。agg 支持 last、max、min、avg、delta、sum，累计值用 last，只有不重叠的分段值才用 sum。详情优先显示自定义曲线，传 detail={} 恢复自动。用 ph_get_resource_usage 先读 ranges 和 metrics，再传 range 和 metric 取曲线。主页 stat 可用 config.sources 指定多组 {project,metric,factor}，daily=true 从北京时间零点起汇总各来源最新值。chart 的每项 series 也支持 factor 做单位换算。避免把账号总量和其下属域名叠加。
 
-EdgeOne 资源用 provider=edgeone，kind 支持 frontend、cdn 和 domain。endpoint 填单个实际域名，meta.zone_id 填真实站点 ID。Pilothouse 主机上的 tccli 需要有 teo DescribeTimingL7AnalysisData 查询权限。range 默认 today，可选 yesterday（均为北京时间五分钟明细）或 7d（含今日的七个自然日，按小时）。metric 支持 traffic（出站字节）、inbound（入站字节）、bandwidth（出站带宽 bit/s）、request（请求数）。省略 metric 返回汇总。详情单独查询，不会写入本地采样。
+EdgeOne 资源用 provider=edgeone，kind 支持 frontend、cdn 和 domain。endpoint 填单个实际域名，meta.zone_id 填真实站点 ID。Pilothouse 主机上的 tccli 需要有 teo DescribeTimingL7AnalysisData 查询权限。range 默认 today，可选 yesterday、24h（过去 24 小时，均为北京时间五分钟明细）或 7d（含今日的七个自然日，按小时）。metric 支持 traffic（出站字节）、inbound（入站字节）、bandwidth（出站带宽 bit/s）、request（请求数）。省略 metric 返回汇总。详情单独查询，不会写入本地采样。
 
 ### 自定义看板与展示代码
 
@@ -95,7 +95,7 @@ ph_upsert_widget {"project_id":"<项目ID>","title":"仓库趋势","type":"stat"
 
 ### CDN 详情
 
-多吉云详情按单个域名实时查询今日数据。资源要设 kind 为 cdn、provider 为 dogecloud、endpoint 为加速域名，境外节点设 meta.area 为 oversea。省略 metric 获取四项汇总。选择 traffic（字节）、bandwidth（bit/s）、request（次数）或 flux_hitrate（百分比）获取该项北京时间五分钟明细。缺项表示尚未取得数据。查询不会写入本地采样。主页和项目看板用本地指标，chart 的 series 项可用 counter 指定 daily（每日累计）、total（连续计数器）或 gauge（瞬时或已经分段）。「设置 → 通用」的分时与累计选项只切换累计数据的曲线，默认显示累计值。分时模式按整点对齐，按 usageBucketMinutes 汇总增量，可选 5、15、30 或 60 分钟（1 小时），时间戳表示起点。当前时段数据仍在增加。采集频率独立设置，原始数据仍可用 ph_query_metrics 查询。
+多吉云详情按单个域名实时查询。先省略 range 查看可选的 ranges。today（默认）、yesterday 和 24h 按北京时间每五分钟一段，24h 从最近一个完整时段的结束时间向前推 24 小时，命中率按流量加权。7d 和 30d 按小时返回包含今天的 7 或 30 个自然日，曲线只显示已结束的时段。资源要设 kind 为 cdn、provider 为 dogecloud、endpoint 为加速域名，境外节点设 meta.area 为 oversea。省略 metric 获取四项汇总。选择 traffic（字节）、bandwidth（bit/s）、request（次数）或 flux_hitrate（百分比）获取该项对应时段的明细。缺项表示尚未取得数据。查询不会写入本地采样。主页和项目看板用本地指标，chart 的 series 项可用 counter 指定 daily（每日累计）、total（连续计数器）或 gauge（瞬时或已经分段）。「设置 → 通用」的分时与累计选项只切换累计数据的曲线，默认显示累计值。分时模式按整点对齐，按 usageBucketMinutes 汇总增量，可选 5、15、30 或 60 分钟（1 小时），时间戳表示起点。当前时段数据仍在增加。采集频率独立设置，原始数据仍可用 ph_query_metrics 查询。
 
 按 lastRun、enabled 和指标 at 核实新鲜度，缺数不等于零。服务器内存用 mem_used_mb，容器内存用 mem_mb，CPU 用 cpu_pct。容器 net_rx_mb_total、net_tx_mb_total 是累计量，服务器 net_rx_kbps、net_tx_kbps 是速率，分开绘制。历史 series 用于趋势，logs 是采集日志，不能当成当前告警。只请求查询时无需新建采集器。
 

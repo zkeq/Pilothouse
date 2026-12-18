@@ -94,10 +94,32 @@ resolve_release() {
 # Retry unavailable assets from the same version on the site. Never retry a
 # failed integrity check against a different source.
 fetch_asset() {
-  local from=$1
-  expected=$(download "$from/SHA256SUMS" | awk -v name="$file" '$2==name {print $1}') || return 1
+  local from=$1 attempt rc size=0 previous stalls=0
+  expected=$(download --retry 2 --max-time 15 "$from/SHA256SUMS" | awk -v name="$file" '$2==name || $2=="*"name {print $1}') || return 1
   [[ $expected =~ ^[a-f0-9]{64}$ ]] || return 1
-  download --retry 2 "$from/$file" -o "$tmp"
+  # Never resume across sources. Older curl --retry does not handle partial
+  # transfers (18) and can discard bytes on timeout. Resume explicitly.
+  : > "$tmp" || return 1
+  for ((attempt=1; attempt<=10; attempt++)); do
+    if download --retry 0 --max-time 75 --speed-limit 1024 --speed-time 20 \
+        --continue-at - "$from/$file" -o "$tmp"; then
+      return 0
+    else
+      rc=$?
+    fi
+    case $rc in
+      6|7|18|28|35|52|55|56|92) ;;
+      33) : > "$tmp" || return 1 ;; # No Range support on this host.
+      *) return 1 ;;
+    esac
+    previous=$size
+    size=$(wc -c < "$tmp") || return 1
+    if (( size > previous )); then stalls=0; else stalls=$((stalls+1)); fi
+    if (( stalls >= 3 || attempt == 10 || size >= 67108864 )); then return 1; fi
+    echo "下载中断（curl $rc），已收到 $size 字节，准备重试" >&2
+    sleep $((stalls+1))
+  done
+  return 1
 }
 
 fetch_release() {
@@ -136,7 +158,7 @@ main() {
   [[ $(printf '%s\n%s\n' "$current" "$target" | sort -V | tail -1) == "$target" ]] || return 1
   file="pilothouse-linux-$arch"
   report downloading "正在下载 $target"
-  reason="下载安装包或校验文件失败，原版本仍在运行"
+  reason="未能完整下载安装包或校验清单，原版本仍在运行，请检查网络后重试"
   tmp=$(mktemp "$bin.next.XXXXXX")
   fetch_release || return 1
   report verifying "正在校验安装包"

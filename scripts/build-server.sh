@@ -25,5 +25,7 @@ for arch in 386 amd64 arm armv6 armv7 arm64 loong64 mips mipsle mips64 mips64le 
   files+=("$file")
 done
 cd "$out"
-sha256sum "${files[@]}" > SHA256SUMS
+# Git Bash marks binary files with '*'. Keep filenames identical for the
+# installer and upgrade script, both of which look up the second field.
+sha256sum "${files[@]}" | sed 's/ \*pilothouse-/  pilothouse-/' > SHA256SUMS
 echo "$version" > VERSION

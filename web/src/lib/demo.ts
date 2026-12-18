@@ -579,9 +579,10 @@ function demoUsageCurve(raw: {t:number;v:number}[], daily = false) {
 
 function demoUsage(edge:boolean, period:string|null) {
   const today=Math.floor((now()+28800)/86400)*86400-28800;
-  const step=period==="7d"?3600:300;
-  const start=today-(period==="7d"?6:period==="yesterday"?1:0)*86400;
-  const end=today+(period==="yesterday"?0:86400);
+  const days=period==="30d"?30:period==="7d"?7:1;
+  const step=days>1?3600:300;
+  const end=period==="24h"?Math.floor(now()/step)*step:today+(period==="yesterday"?0:86400);
+  const start=end-days*86400;
   const n=Math.floor((Math.min(now(),end)-start)/step);
   const samples=Array.from({length:n},(_,i)=>Math.max(0,Math.sin(i*0.13)+0.3*Math.sin(i*0.5)+0.3));
   const line=(values:number[],value:number)=>({value,points:values.map((v,i)=>({t:start+i*step,v}))});
@@ -589,7 +590,9 @@ function demoUsage(edge:boolean, period:string|null) {
   const bytes=samples.map(v=>Math.round(v*12e6*step/300)), band=bytes.map(v=>v*8/step);
   const req=samples.map(v=>Math.round(v*140)),hits=samples.map((v,i)=>v?85+9*Math.sin(i*0.23):0);
   const metrics=[["traffic","出站流量","B"],["bandwidth","峰值带宽","bps"],["request","请求数","次"],edge?["inbound","入站流量","B"]:["flux_hitrate","流量命中率","%"]].map(([metric,label,unit])=>({metric,label,unit}));
-  return {start,end,step,metrics,range:period||"today",ranges:edge?["today","yesterday","7d"]:["today"],area:edge?"":"china",fetchedAt:now(),series:{
+  const ranges=["today","yesterday","24h","7d"];
+  if(!edge) ranges.push("30d");
+  return {start,end,step,metrics,range:period||"today",ranges,area:edge?"":"china",fetchedAt:now(),series:{
     traffic:line(bytes,sum(bytes)),bandwidth:line(band,Math.max(0,...band)),request:line(req,sum(req)),
     ...(edge ? {inbound:line(bytes.map(v=>v/10),sum(bytes)/10)} : {flux_hitrate:line(hits,sum(hits.map((v,i)=>v*bytes[i]))/(sum(bytes)||1))}),
   }};

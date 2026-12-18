@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 )
@@ -46,11 +47,10 @@ type cdnTarget struct{ domain, area, provider, zone, domainID string }
 
 func init() {
 	usageAdapters["dogecloud"] = usageAdapter{
-		kinds: []string{"cdn"}, ranges: []string{"today"},
+		kinds: []string{"cdn"}, ranges: []string{"today", "yesterday", "24h", "7d", "30d"},
 		metrics: []DetailMetric{{"traffic", "流量", "B", "sum"}, {"bandwidth", "峰值带宽", "bps", "max"}, {"request", "请求数", "次", "sum"}, {"flux_hitrate", "流量命中率", "%", ""}},
 		fetch: func(ctx context.Context, target cdnTarget, period string, now time.Time) (cdnUsage, error) {
-			v, err := fetchCDNUsage(ctx, target.domain, target.area, now, dogeStat)
-			v.End, v.Step = v.Start+86400, 300
+			v, err := fetchCDNUsage(ctx, target.domain, target.area, period, now, dogeStat)
 			if regexp.MustCompile(`^[0-9]+$`).MatchString(target.domainID) {
 				v.Console = "https://console.dogecloud.com/cdn/domain?domainId=cdnd_" + target.domainID
 			}
@@ -144,7 +144,36 @@ func dogeStat(ctx context.Context, path string, query url.Values) ([]byte, error
 	return io.ReadAll(io.LimitReader(res.Body, 2<<20))
 }
 
-func parseCDNSeries(raw []byte, day string, start, now int64) (cdnSeries, bool) {
+type usageWindow struct {
+	start, end time.Time // Beijing time, end exclusive
+	step       int64
+	interval   string
+}
+
+func cdnWindow(period string, now time.Time) (usageWindow, error) {
+	local := now.In(time.FixedZone("UTC+8", 8*3600))
+	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, local.Location())
+	w := usageWindow{midnight, midnight.AddDate(0, 0, 1), 300, "5min"}
+	switch period {
+	case "", "today":
+	case "yesterday":
+		w.start, w.end = midnight.AddDate(0, 0, -1), midnight
+	case "24h":
+		w.end = local.Truncate(5 * time.Minute)
+		w.start = w.end.Add(-24 * time.Hour)
+	case "7d", "30d":
+		days := 7
+		if period == "30d" {
+			days = 30
+		}
+		w.start, w.step, w.interval = w.end.AddDate(0, 0, -days), 3600, "hour"
+	default:
+		return usageWindow{}, badRequest("不支持的用量时间范围")
+	}
+	return w, nil
+}
+
+func parseCDNSeries(raw []byte, w usageWindow, now int64) (cdnSeries, bool) {
 	var response struct {
 		Code int
 		Data struct {
@@ -159,36 +188,72 @@ func parseCDNSeries(raw []byte, day string, start, now int64) (cdnSeries, bool) 
 	if json.Unmarshal(raw, &response) != nil || response.Code != 200 {
 		return cdnSeries{}, false
 	}
+	s := cdnSeries{Value: response.Data.Overall, Points: []Point{}}
+	seen := make(map[int64]bool)
 	for _, row := range response.Data.Result {
-		if row.Date != day || row.Start != start {
+		day, err := time.ParseInLocation(time.DateOnly, row.Date, w.start.Location())
+		if err != nil || day.Unix() != row.Start || row.Start >= w.end.Unix() || row.Start+86400 <= w.start.Unix() || seen[row.Start] {
 			continue
 		}
-		s := cdnSeries{Value: response.Data.Overall, Points: []Point{}}
+		seen[row.Start] = true
 		for i, v := range row.Data {
-			ts := start + int64(i)*300
+			ts := row.Start + int64(i)*w.step
 			// The provider pads the whole day with zeroes, even before it happens.
-			if ts+300 > now || i >= 288 {
+			if ts+w.step > min(w.end.Unix(), now) || ts >= row.Start+86400 {
 				break
 			}
-			if v != nil && *v >= 0 {
+			if ts >= w.start.Unix() && v != nil && *v >= 0 {
 				s.Points = append(s.Points, Point{T: ts, V: *v})
 			}
 		}
-		return s, true
 	}
-	return cdnSeries{}, false
+	sort.Slice(s.Points, func(i, j int) bool { return s.Points[i].T < s.Points[j].T })
+	return s, len(seen) > 0
+}
+
+// A rolling window can intersect two calendar days. Provider totals include
+// both full days, so aggregate only the buckets retained for this window.
+func summarizeCDNWindow(series map[string]cdnSeries) {
+	traffic := make(map[int64]float64)
+	for _, p := range series["traffic"].Points {
+		traffic[p.T] = p.V
+	}
+	for key, line := range series {
+		var value, weight float64
+		for _, p := range line.Points {
+			switch key {
+			case "flux_hitrate":
+				value += p.V * traffic[p.T]
+				weight += traffic[p.T]
+			case "bandwidth":
+				value = max(value, p.V)
+			default:
+				value += p.V
+			}
+		}
+		line.Value = nil
+		if key == "flux_hitrate" {
+			if weight > 0 {
+				line.Value = new(value / weight)
+			}
+		} else if len(line.Points) > 0 {
+			line.Value = &value
+		}
+		series[key] = line
+	}
 }
 
 type cdnFetcher func(context.Context, string, url.Values) ([]byte, error)
 
-func fetchCDNUsage(ctx context.Context, domain, area string, now time.Time, fetch cdnFetcher) (cdnUsage, error) {
+func fetchCDNUsage(ctx context.Context, domain, area, period string, now time.Time, fetch cdnFetcher) (cdnUsage, error) {
+	w, err := cdnWindow(period, now)
+	if err != nil {
+		return cdnUsage{}, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	local := now.In(time.FixedZone("UTC+8", 8*3600))
-	day := local.Format(time.DateOnly)
-	start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, local.Location()).Unix()
-	result := cdnUsage{Domain: domain, Start: start, FetchedAt: now.Unix(), Area: area, Series: map[string]cdnSeries{}}
-	q := url.Values{"domains": {domain}, "start_date": {day}, "end_date": {day}, "granularity": {"5min"}, "area": {area}}
+	result := cdnUsage{Domain: domain, Start: w.start.Unix(), End: w.end.Unix(), Step: w.step, FetchedAt: now.Unix(), Area: area, Series: map[string]cdnSeries{}}
+	q := url.Values{"domains": {domain}, "start_date": {w.start.Format(time.DateOnly)}, "end_date": {w.end.Add(-time.Second).Format(time.DateOnly)}, "granularity": {w.interval}, "area": {area}}
 	type part struct {
 		key    string
 		series cdnSeries
@@ -200,7 +265,7 @@ func fetchCDNUsage(ctx context.Context, domain, area string, now time.Time, fetc
 	for _, k := range paths {
 		go func() {
 			raw, err := fetch(ctx, "/cdn/stat/"+k+".json", q)
-			s, ok := parseCDNSeries(raw, day, start, now.Unix())
+			s, ok := parseCDNSeries(raw, w, now.Unix())
 			ch <- part{k, s, err == nil && ok, err}
 		}()
 	}
@@ -218,7 +283,10 @@ func fetchCDNUsage(ctx context.Context, domain, area string, now time.Time, fetc
 		return cdnUsage{}, badRequest(errDogeConfig.Error())
 	}
 	if len(result.Series) == 0 {
-		return cdnUsage{}, apiError{http.StatusBadGateway, "多吉云暂未返回今日用量，请检查域名和接口授权后重试"}
+		return cdnUsage{}, apiError{http.StatusBadGateway, "多吉云暂未返回该时段用量，请检查域名和接口授权后重试"}
+	}
+	if period == "24h" {
+		summarizeCDNWindow(result.Series)
 	}
 	return result, nil
 }

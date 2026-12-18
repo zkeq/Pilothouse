@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {buildGraph,layoutGraph,trafficPoints,mergeProjectGraphs} from "./src/lib/architecture.ts";
+import {buildGraph,layoutGraph,nodeLabel,trafficPoints,mergeProjectGraphs} from "./src/lib/architecture.ts";
 
 const resources=["cdn","api","bot","database"].map(id=>({id,kind:id,serverId:id==="cdn"?undefined:"srv"}));
 const groups=[{name:"Web",resource_ids:["cdn","api"]},{name:"Chat",resource_ids:["bot"]}];
@@ -25,6 +25,21 @@ test("one shared dependency, two independent services, only one CDN",()=>{
       assert.ok(canvas<=width+.01);
     }
   }
+});
+
+test("long hostnames get a single-line slot without breaking the graph bounds",()=>{
+  const host="example-api.example.com";
+  const cdn={...resources[0],name:"API",endpoint:"https://"+host+"/"};
+  assert.equal(nodeLabel(cdn),host);
+  const graph=buildGraph([cdn,...resources.slice(1)],{groups,links});
+  for(const width of [320,390,624,920,1440]){
+    const {canvas,nodeWidth,positions}=layoutGraph(graph,width);
+    assert.ok(nodeWidth >= 175);
+    assert.ok(positions.get("cdn").x+nodeWidth <= canvas);
+    if(width>=624) assert.ok(canvas<=width+.01);
+  }
+  cdn.endpoint="a".repeat(120)+".example.com";
+  assert.ok(layoutGraph(graph,390).nodeWidth<=230);
 });
 
 test("independent hosts have distinct frames and a cycle does not lose nodes",()=>{

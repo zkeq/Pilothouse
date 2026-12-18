@@ -1,7 +1,7 @@
 import { MonitorDialog } from "./MonitorHistory";
 import { HostUsage, NodeUsage } from "./Usage";
 import { ResourceInfo } from "./Architecture";
-import { buildGraph, layoutGraph, projectGraph, type DiagramLayout, type TopologyConfig } from "../lib/architecture";
+import { buildGraph, layoutGraph, nodeLabel, projectGraph, type DiagramLayout, type TopologyConfig } from "../lib/architecture";
 import { projectMembers, projectPath, type ProjectPreview } from "../lib/systemHealth";
 import { layoutHealthGraph } from "../lib/healthLayout";
 import { Fragment, useId, useLayoutEffect, useRef, useState } from "react";
@@ -172,12 +172,12 @@ function Architecture({resources, collectors, config,servers=[],samples=[],proje
         const withUsage=globalView ? !!r.container || kind==="container" || !!sample : !!r.container||kind==="database";
         const cardHeight=packedHeight ?? (withUsage ? nodeHeight : Math.min(nodeHeight,nodeWidth<140?98:86));
         const endpoint=r.endpoint?.replace(/^https?:\/\//,"").replace(/\/$/,"");
-        const name=r.kind==="cdn" && endpoint || r.name;
+        const name=nodeLabel(r);
         const port=endpoint?.match(/:(\d+)$/)?.[1];
         const location = nodeWidth<145 && port ? ":"+port : endpoint;
         const owner=wall ? r.projectIds.map(id=>wall.projectNames.get(id)).join(" / ") :
           onServer ? config.groups.filter(g=>g.resource_ids.includes(r.id)).map(g=>g.name).join(" / ") : "";
-        const detail=[owner || providerLabel[r.provider] || r.provider,r.kind!=="cdn" && location].filter(Boolean).join(" · ");
+        const detail=[owner || providerLabel[r.provider] || r.provider,location!==name && location].filter(Boolean).join(" · ");
         const neighbors=globalView ? graph.edges.flatMap(e=>e.from===r.id?[e.to]:e.to===r.id?[e.from]:[]) : [];
         const related=neighbors.map(key=>graph.nodes.get(key)?.name).join("、");
         const destination=wall && r.projectIds.length===1 ? projectPath(r.projectIds[0]) : undefined;
@@ -185,7 +185,7 @@ function Architecture({resources, collectors, config,servers=[],samples=[],proje
           className:"topo-node",
           style:{left:x,top:packedHeight?y:y+(nodeHeight-cardHeight)/2,width:nodeWidth,height:cardHeight},
           "data-compact":nodeWidth<140,"data-related":members?.has(r.id),
-          title:[r.name,r.endpoint,related && "关联资源 "+related,wall && (destination?"查看项目详情":"选择要查看的项目")].filter(Boolean).join(" · "),
+          title:[r.name,r.name!==endpoint && r.endpoint,related && "关联资源 "+related,wall && (destination?"查看项目详情":"选择要查看的项目")].filter(Boolean).join(" · "),
           onPointerEnter:wall ? (e:React.PointerEvent)=>{if(e.pointerType!=="touch") wall.preview(r.projectIds);} : undefined,
           onPointerLeave:wall ? ()=>wall.preview() : undefined,
           onFocus:wall ? ()=>wall.preview(r.projectIds) : undefined,
@@ -198,7 +198,7 @@ function Architecture({resources, collectors, config,servers=[],samples=[],proje
             </span>
             {st && <span className="row" aria-label={statusLabel[st]} title={statusLabel[st]}><Lamp status={st}/></span>}
           </div>
-          <div className="topo-name">{kind==="cdn"?name.split(".").map((part,i)=><Fragment key={i}>{i>0 && <>.<wbr/></>}{part}</Fragment>):name}</div>
+          <div className="topo-name">{name}</div>
           {detail && <div className="muted topo-caption">{detail}</div>}
           {withUsage && <NodeUsage values={sample?.lastValues}/>}
         </>;

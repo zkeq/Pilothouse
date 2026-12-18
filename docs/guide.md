@@ -120,9 +120,9 @@ Pilothouse 通过 RPC 向 [oh-my-pi](https://github.com/can1357/oh-my-pi) 注册
 
 ### CDN 用量与看板曲线
 
-在项目架构中打开资源详情，可查看已配置的用量指标。EdgeOne 支持前端、域名和 CDN 资源，服务端需能运行已授权的 `tccli`。设置资源的 `endpoint` 和 `meta.zone_id` 后，可按域名查询今天、昨天或近七天的流量、带宽与请求量。其他平台可用 `detail.metrics` 绑定项目已有指标，详见 [Agent 操作手册](../server/internal/app/external-guide.md)。
+在项目架构中打开资源详情，可查看已配置的用量指标。EdgeOne 支持前端、域名和 CDN 资源，服务端需能运行已授权的 `tccli`。设置资源的 `endpoint` 和 `meta.zone_id` 后，可按域名查询今天、昨天、过去 24 小时或近七天的流量、带宽与请求量。其他平台可用 `detail.metrics` 绑定项目已有指标，详见 [Agent 操作手册](../server/internal/app/external-guide.md)。
 
-在项目架构里点击多吉云 CDN 节点，详情会通过 `GET /api/projects/{id}/resources/{resource}/cdn-usage` 按域名查询当天的流量、峰值带宽、请求数及流量命中率。时间按北京时间计算，5 分钟一段。点指标可切换曲线。查询不落入本地指标库。域名取自资源的 `endpoint`，资源需为 `kind=cdn`、`provider=dogecloud`，默认境内，境外用 `meta.area=oversea`。
+在项目架构里点击多吉云 CDN 节点，详情会通过 `GET /api/projects/{id}/resources/{resource}/cdn-usage` 按域名查询流量、峰值带宽、请求数及流量命中率。默认显示今日。今日、昨日和过去 24 小时按 5 分钟展示，7 天和 30 天按小时展示，含北京时间今天。过去 24 小时从最近一个完整的 5 分钟时段结束时向前计算。加上 `?range=30d` 可直接查询近 30 天。点指标可切换曲线。查询不落入本地指标库。域名取自资源的 `endpoint`，资源需为 `kind=cdn`、`provider=dogecloud`，默认境内，境外用 `meta.area=oversea`。
 
 在 Pilothouse 服务端环境中配置 `DOGECLOUD_ACCESS_KEY` 和 `DOGECLOUD_SECRET_KEY`。已有采集脚本的安装也可复用服务端的 `~/.pilothouse-scripts/doge.py`。两项环境变量均未设置时通过 python3 调用该脚本，参数为 `--get /cdn/stat/traffic.json domains=example.com start_date=YYYY-MM-DD end_date=YYYY-MM-DD area=china granularity=5min`，另三项使用 bandwidth、request、flux_hitrate，标准输出为多吉云 API 原始 JSON。参考[多吉云统计分析](https://docs.dogecloud.com/cdn/manual-stat-data)。
 

@@ -39,9 +39,8 @@
 @media (max-width: 630px) {
   .usage-edit-row { grid-template-columns:minmax(0,1fr) 56px 72px auto; }
   .usage-edit-row select:first-child { grid-column:1/-1; }
-  .cdn-head .period { flex-wrap:wrap; }
-  .cdn-head .period { margin-left: 0; order: 1; flex-basis: 100%; }
-  .cdn-head .period button { flex: 1; }
+  .cdn-head .period { flex-wrap:wrap; margin-left: 0; order: 1; flex-basis: 100%; }
+  .cdn-head .period button { flex: 1 0 auto; padding-inline: 5px; white-space: nowrap; min-height: 32px; }
   .cdn-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .cdn-metrics button { padding: 7px; }
   .cdn-head .btn { padding-inline: 4px; }

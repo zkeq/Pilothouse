@@ -35,12 +35,25 @@ curl() {
     *cdn-cgi*) echo "loc=$country" ;;
     *VERSION*) if [[ $mode == private && $* != *server.dev-tool.cool* ]]; then return 22; fi; echo '0.1.3-202612180000' ;;
     *SHA256SUMS*) if [[ $mode == missing && $* != *server.dev-tool.cool* ]]; then return 22; fi; sha256sum "$work/payload" | awk '{print $1 "  pilothouse-linux-amd64"}' ;;
-    *pilothouse-linux-amd64*) if [[ $mode == corrupt ]]; then echo invalid > "${!#}"; else cp "$work/payload" "${!#}"; fi ;;
+    *pilothouse-linux-amd64*)
+      if [[ $mode == corrupt ]]; then
+        echo invalid > "${!#}"
+      elif [[ $mode == interrupted ]]; then
+        if [[ ! -e $work/partial ]]; then
+          head -c 20 "$work/payload" > "${!#}"
+          touch "$work/partial"
+          return 18
+        fi
+        [[ "$*" == *"--continue-at -"* && $(wc -c < "${!#}") == 20 ]] || return 22
+        tail -c +21 "$work/payload" >> "${!#}"
+      else
+        cp "$work/payload" "${!#}"
+      fi ;;
     *) return 1 ;;
   esac
 }
 export -f uname id systemctl curl
-for scenario in CN:cnb.cool US:github.com XX:cnb.cool CN:private US:missing US:corrupt; do
+for scenario in CN:cnb.cool US:github.com XX:cnb.cool CN:private US:missing US:corrupt CN:interrupted; do
   export country="${scenario%:*}" mode="${scenario#*:}"
   : > "$work/requests"
   : > "$work/setup"
@@ -52,6 +65,7 @@ for scenario in CN:cnb.cool US:github.com XX:cnb.cool CN:private US:missing US:c
   case "$mode" in
     private|missing) grep -q 'server.dev-tool.cool/releases/pilothouse-linux-amd64' "$work/requests" ;;
     corrupt) grep -q '校验失败' "$work/output" ;;
+    interrupted) grep -q 'curl 18' "$work/output" ;;
     *) grep -q "$mode/.*/latest/download/VERSION" "$work/requests"
        grep -q "$mode/.*/download/v0.1.3/pilothouse-linux-amd64" "$work/requests" ;;
   esac

@@ -82,7 +82,7 @@ function DetailEditor({resource,project,done}:{resource:Resource;project:string;
 
 export function ResourceUsage({project,resource,provider}:Props) {
   const [selected,select]=useState("");
-  const [period,setPeriod]=useState("");
+  const [{period,available},choose]=useState<{period:string;available:string[]}>({period:"",available:[]});
   const [edit,setEdit]=useState(false);
   const invalidate=useInvalidate();
   const {data,error,isFetching,refetch}=useQuery({
@@ -97,20 +97,26 @@ export function ResourceUsage({project,resource,provider}:Props) {
   const {divisor,unit,digits}=scale(active?.unit||"",Math.max(0,...points.map(p=>p.v)));
   const step=data?.step;
   const multi=(data?.end??0)-(data?.start??0)>86400;
-  const tick=(t:number)=>multi?beijing(t).slice(0,5):step&&t===data?.end?"24:00":beijing(t).slice(-5);
+  const calendarDay=data?.range==="today"||data?.range==="yesterday";
+  const tick=(t:number)=>multi?beijing(t).slice(0,5):calendarDay&&t===data?.end?"24:00":beijing(t).slice(-5);
+  const granularity=step===3600?"每小时":step?"每 "+step/60+" 分钟":"项目采样";
   const title=data?.title||((periods[data?.range||period]||"")+"用量");
+  const ranges=data?.ranges??available;
+  const switcher=ranges.length>1&&<div className="period" role="group" aria-label="用量时间范围">
+    {ranges.map(k=><button key={k} type="button" aria-pressed={(data?.range||period)===k}
+      onClick={()=>{if (k!==(data?.range||period)) choose({period:k,available:ranges})}}>{periods[k]||k}</button>)}
+  </div>;
   return <>
+    {!data&&switcher&&<div className="cdn-head">{switcher}</div>}
     {error&&<div role="alert" className="notice error">{error.message} <button className="btn sm" onClick={()=>refetch()}>重试</button></div>}
     {!error&&!data&&<small>正在读取资源详情…</small>}
     {data&&active&&<section className="cdn-usage" aria-label={title} aria-busy={isFetching}>
       <div className="cdn-head">
         <div>
           <h3><ChartArea size={17}/>{title}</h3>
-          <small>{[provider,"北京时间",step?("每 "+step/60+" 分钟"):"项目采样",data.area?(data.area==="oversea"?"境外":"境内"):""].filter(Boolean).join(" · ")}</small>
+          <small>{[provider,"北京时间",granularity,data.area?(data.area==="oversea"?"境外":"境内"):""].filter(Boolean).join(" · ")}</small>
         </div>
-        {data.ranges.length>1&&<div className="period" role="group" aria-label="用量时间范围">
-          {data.ranges.map(k=><button key={k} aria-pressed={data.range===k} onClick={()=>setPeriod(k)}>{periods[k]||k}</button>)}
-        </div>}
+        {switcher}
         <button type="button" className="btn sm ghost" aria-label="刷新用量" disabled={isFetching} onClick={()=>refetch()}>
           <RefreshCw size={13} className={isFetching?"spin":""}/>{isFetching?"查询中":beijing(data.fetchedAt).slice(-5)+" 更新"}
         </button>
@@ -129,6 +135,6 @@ export function ResourceUsage({project,resource,provider}:Props) {
       {data.console&&<a className="btn sm ghost" target="_blank" rel="noreferrer" href={data.console}>管理控制台 <ExternalLink size={13}/></a>}
     </section>}
     <button className="btn sm ghost" onClick={()=>setEdit(!edit)}><Settings2 size={13}/>{edit?"取消配置":"配置详情"}</button>
-    {edit&&<DetailEditor resource={resource} project={project} done={()=>{setPeriod("");select("");setEdit(false);invalidate("resource-usage","project","overview","servers")}}/>}
+    {edit&&<DetailEditor resource={resource} project={project} done={()=>{choose({period:"",available:[]});select("");setEdit(false);invalidate("resource-usage","project","overview","servers")}}/>}
   </>;
 }
