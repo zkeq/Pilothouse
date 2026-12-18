@@ -1,0 +1,8 @@
+{
+  "version": "0.1.10",
+  "date": "2026-12-18T12:14:09Z",
+  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.10-darwin-universal.tar.gz",
+  "notes": "优化移动端 Agent 全屏与安全区，支持 iOS TestFlight 和 macOS 通用 DMG 下载，更新项目入口与安装包分发。",
+  "size": 11852492,
+  "signature": "xINDC1cfXww+fVpE7gPb/5hkaFQOEfKqajxhpGhxR78jDbuKis2kKNUY2HXemFWu5/T1N1I+5QwfHL/rCtpyAA=="
+}

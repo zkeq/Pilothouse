@@ -35,16 +35,10 @@
 
 本机的 Android 发布库保存在用户目录的 `.pilothouse-signing/android.p12`，`android.dpapi` 的解密依赖原 Windows 账户。换机前另行安全备份密钥库、密码和桌面更新私钥。不要重新生成密钥覆盖现有身份。
 
-## 发布到现有静态站
+## 发布下载页
 
-从仓库根目录使用 PowerShell 7，确保已通过 Netlify CLI 登录并链接到正确的站点。
+官网保留 `/clients/` 和 `/releases/`。EdgeOne 根据 `scripts/stage-downloads.mjs` 生成的 `edgeone.json` 返回 302，安装包由 COS 提供。旧版客户端继续使用原来的更新清单地址。
 
-```powershell
-$names = (Get-ChildItem -LiteralPath clients/out -File).Name
-./clients/publish.ps1 -Names $names
-# Inspect the draft, then supply the verified deployment ID.
-./clients/publish.ps1 -Names $names -Promote <draft-id>
-node scripts/retain-clients.mjs --verify
-```
-
-发布脚本仅更新 `/clients/` 下允许的文件，同时校验原有站点内容。此后正式站点构建会在完成 Linux 二进制打包后从线上取回已发布客户端并核对校验值，避免将客户端打进服务端或在部署网页时丢失下载。若需回滚，请还原上一个经过验证的完整静态部署。客户端拒绝安装比当前版本更低的更新。
+1. 把带版本号的客户端文件上传至 COS 的 `pilothouse/clients/`，把 Linux 二进制上传至 `pilothouse/releases/<完整服务端版本>/`。保留已发布文件。
+2. 校验上传结果后，将客户端的 `index.html`、三份更新 JSON、`SHA256SUMS` 和服务端的 `VERSION`、`SHA256SUMS` 分别同步到 `distribution/clients/` 和 `distribution/releases/`。
+3. 在仓库根目录运行 `node scripts/stage-downloads.mjs` 检查版本、下载别名和清单。CNB 主分支流水线只构建网页，Docker 缓存复用前端依赖。发布后检查重定向和最终文件校验值。

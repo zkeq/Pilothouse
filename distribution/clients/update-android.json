@@ -1,0 +1,7 @@
+{
+  "version": "0.1.10",
+  "versionCode": 1010,
+  "sha256": "bd45c0a3763212cea30eed9fed1148d7c31a03cb180968ce27abddb933ea9f9e",
+  "size": 4226387,
+  "notes": "优化移动端 Agent 全屏与安全区，支持 iOS TestFlight 和 macOS 通用 DMG 下载，更新项目入口与安装包分发。"
+}

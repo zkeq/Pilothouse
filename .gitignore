@@ -14,3 +14,4 @@ clients/out/
 *.jks
 *.keystore
 *.p12
+web/.edgeone/
