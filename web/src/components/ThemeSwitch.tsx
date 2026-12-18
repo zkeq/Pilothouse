@@ -8,7 +8,7 @@ export function ThemeSwitch() {
     <button type="button" className="btn icon" aria-label={label} title={label} onClick={() => {
       const theme = dark ? "light" : "dark";
       document.documentElement.dataset.theme = theme;
-      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#f9f9fa" : "#0a0a0a");
+      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#f8f9fa" : "#0a0a0a");
       localStorage.setItem("ph.theme", theme);
       setDark(!dark);
     }}>

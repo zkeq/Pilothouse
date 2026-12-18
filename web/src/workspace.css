@@ -13,6 +13,34 @@
 .nav-link { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; color: var(--muted); font-size: 11.5px; border-radius: 10px; width: 100%; min-height: 59px; }
 .nav-link:hover { background: var(--panel-3); color: var(--text); }
 .rail .nav-link.active { background: var(--panel); color: var(--text); font-weight: 600; box-shadow: var(--shadow), 0 0 0 1px var(--line); }
+/* Daylight surfaces keep the existing grid, rail and chart geometry. */
+:root:not([data-theme="dark"]) {
+  --selection: #e7eeff;
+  --selection-edge: #d5e0f6;
+  --selection-ink: #1c50d5;
+}
+:root:not([data-theme="dark"]) .rail {
+  background: #f8f9fa;
+}
+:root:not([data-theme="dark"]) :is(.rail,.tabbar) .nav-link.active {
+  color: var(--selection-ink);
+  background: var(--selection);
+  box-shadow: none;
+}
+:root:not([data-theme="dark"]) .dash-title h2 svg,
+:root:not([data-theme="dark"]) .agent-open svg { color: var(--accent); }
+:root:not([data-theme="dark"]) .dash-title > a,
+:root:not([data-theme="dark"]) .tab.active,
+:root:not([data-theme="dark"]) .tab.active .count { color: var(--selection-ink); }
+:root:not([data-theme="dark"]) .period button[aria-pressed=true] {
+  color: var(--selection-ink);
+  background: var(--panel);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--selection-edge), 0 1px 3px #254c9110;
+}
+:root:not([data-theme="dark"]) .btn.primary {
+  box-shadow: inset 0 1px #ffffff30, 0 2px 5px #235de320;
+}
 .nav-link .badge { position: absolute; top: 4px; left: 55%; color: white; background: #e5544b; font-size: 10px; line-height: 16px; min-width: 16px; text-align: center; border-radius: 10px; }
 .mobile-brand, .mobile-title, .btn.mobile-settings, .tabbar, .health-toggle { display: none; }
 .lane-latest { font-size: 11.5px; text-align: right; max-width: 190px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -385,6 +413,9 @@
   background-size: 100% 100%, 100% 100%, var(--hero-grid, 19px) var(--hero-grid, 19px);
 }
 [data-theme="dark"] .connect-hero { --hero-grid: 21px; }
+:root:not([data-theme="dark"]) .connect-hero {
+  background: radial-gradient(var(--dot) .8px, transparent 1px) 0 0 / 19px 19px;
+}
 .connect-intro { width: min(100%,610px); min-width: 0; }
 .connect-brand { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 .connect-logo { display: flex; gap: 10px; align-items: center; font-size: 21px; font-weight: 600; letter-spacing: -.6px; }
