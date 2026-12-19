@@ -23,7 +23,7 @@ cat > "$work/payload" <<'PAYLOAD'
 #!/bin/bash
 case "$1" in
   version) echo 'pilothouse 0.1.3-202612180000' ;;
-  setup) echo "$2" > "$work/setup" ;;
+  setup) shift; echo "$*" > "$work/setup" ;;
 esac
 PAYLOAD
 uname() { echo Linux; }
@@ -32,7 +32,7 @@ systemctl() { return 1; }
 curl() {
   echo "$*" >> "$work/requests"
   case "$*" in
-    *cdn-cgi*) echo "loc=$country" ;;
+    *cdn-cgi*) if [[ $mode == timeout ]]; then return 28; fi; echo "loc=$country" ;;
     *VERSION*) if [[ $mode == private && $* != *server.dev-tool.cool* ]]; then return 22; fi; echo '0.1.3-202612180000' ;;
     *SHA256SUMS*) if [[ $mode == missing && $* != *server.dev-tool.cool* ]]; then return 22; fi; sha256sum "$work/payload" | awk '{print $1 "  pilothouse-linux-amd64"}' ;;
     *pilothouse-linux-amd64*)
@@ -71,6 +71,31 @@ for scenario in CN:cnb.cool US:github.com XX:cnb.cool CN:private US:missing US:c
   esac
 done
 echo "Release sources, fallback, checksums and CPU aliases verified"
+
+check_setup() {
+  export country=$1 mode=$2
+  local expected=$3 probes=1
+  shift 3
+  : > "$work/requests"
+  echo "not called" > "$work/setup"
+  bash web/public/install.sh "$@" > "$work/output" 2>&1
+  [[ $(cat "$work/setup") == "$expected" ]]
+  if [[ $PILOTHOUSE_RELEASE_SOURCE != auto ]]; then probes=0; fi
+  [[ $(grep -c 'cdn-cgi/trace' "$work/requests") == "$probes" ]]
+}
+check_setup CN ok --mirror
+check_setup US ok ''
+check_setup XX ok --mirror
+check_setup US timeout --mirror
+check_setup CN private '--mirror --listen :7540' --listen :7540
+check_setup US missing ''
+check_setup US ok --mirror --mirror
+check_setup CN ok --mirror --mirror
+check_setup CN ok --mirror=false --mirror=false
+check_setup CN ok --no-agent --no-agent
+PILOTHOUSE_RELEASE_SOURCE=mirror check_setup CN ok ''
+PILOTHOUSE_RELEASE_SOURCE=cnb check_setup US ok --mirror --mirror
+echo "Agent mirror selection, single probe and setup overrides verified"
 
 # Exercise the actual Android stage in isolation. A runner must never substitute
 # an existing release for the APK it compiled, even on a Gradle failure.

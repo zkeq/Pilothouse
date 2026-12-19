@@ -66,6 +66,8 @@ release_arch() {
 # Keep this block in sync in install.sh and upgrade.sh.
 resolve_release() {
   local source="${PILOTHOUSE_RELEASE_SOURCE:-auto}" loc repo
+  # Keep the regional preference even if the release falls back to the website.
+  auto_mirror=0
   local pattern='^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}-[0-9]{12}$'
   base=https://server.dev-tool.cool/releases
   if [[ -n ${PILOTHOUSE_BASE_URL:-} ]]; then
@@ -74,7 +76,7 @@ resolve_release() {
   fi
   if [[ $source == auto ]]; then
     loc=$(curl -fsS --proto '=https' --max-time 3 --max-filesize 4096 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null | sed -n 's/^loc=\([A-Z][A-Z]\)$/\1/p') || loc=''
-    case "$loc" in CN|XX|'') source=cnb ;; *) source=github ;; esac
+    case "$loc" in CN|XX|'') source=cnb; auto_mirror=1 ;; *) source=github ;; esac
   fi
   case "$source" in
     cnb) repo=https://cnb.cool/onmicrosoft/Pilothouse/-/releases ;;

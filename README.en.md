@@ -114,7 +114,7 @@
 
 ## 🚀 Quick start
 
-Run the [installer](./web/public/install.sh) on a Linux server with **systemd**. The installer detects the CPU and selects one of [15 Linux builds](./docs/guide.md#安装服务端). It fetches the latest release from [CNB](https://cnb.cool/onmicrosoft/Pilothouse/-/releases) in mainland China or [GitHub](https://github.com/zkeq/Pilothouse/releases/latest) elsewhere. It falls back to the official mirror if the repository is private or unreachable.
+Run the [installer](./web/public/install.sh) on Linux with **systemd**. It detects the [CPU architecture and network region](./docs/guide.md#安装服务端). In mainland China it prefers [CNB](https://cnb.cool/onmicrosoft/Pilothouse/-/releases) and npmmirror. Elsewhere it prefers [GitHub](https://github.com/zkeq/Pilothouse/releases/latest) and the default package registry. If the server download is unavailable, it tries the official mirror.
 
 ```bash
 curl -fsSL https://server.dev-tool.cool/install.sh | sudo bash

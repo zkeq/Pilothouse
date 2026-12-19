@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Pilothouse installer
-#   curl -fsSL https://server.dev-tool.cool/install.sh | sudo bash -s -- [--sslip] [--domain ops.example.com] [--mirror] [--listen :7241]
+#   curl -fsSL https://server.dev-tool.cool/install.sh | sudo bash
+# Append -s -- to pass setup flags such as --mirror, --mirror=false or --listen :7241.
 # Without --listen or automatic ACME, setup picks an available port in 6000-7999.
 # Fetch the latest stable release. Private repositories also have a public
 # release mirror so installation never requires a CNB token.
@@ -44,6 +45,8 @@ release_arch() {
 # Keep this block in sync in install.sh and upgrade.sh.
 resolve_release() {
   local source="${PILOTHOUSE_RELEASE_SOURCE:-auto}" loc repo
+  # Keep the regional preference even if the release falls back to the website.
+  auto_mirror=0
   local pattern='^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}-[0-9]{12}$'
   base=https://server.dev-tool.cool/releases
   if [[ -n ${PILOTHOUSE_BASE_URL:-} ]]; then
@@ -52,7 +55,7 @@ resolve_release() {
   fi
   if [[ $source == auto ]]; then
     loc=$(curl -fsS --proto '=https' --max-time 3 --max-filesize 4096 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null | sed -n 's/^loc=\([A-Z][A-Z]\)$/\1/p') || loc=''
-    case "$loc" in CN|XX|'') source=cnb ;; *) source=github ;; esac
+    case "$loc" in CN|XX|'') source=cnb; auto_mirror=1 ;; *) source=github ;; esac
   fi
   case "$source" in
     cnb) repo=https://cnb.cool/onmicrosoft/Pilothouse/-/releases ;;
@@ -112,6 +115,16 @@ fetch_release() {
 ARCH=$(release_arch) || die "不支持的架构 $(uname -m)"
 resolve_release || die "无法获取有效的最新版本"
 version=$latest
+
+# Explicit Go boolean flags take precedence, including --mirror=false.
+for arg in "$@"; do
+  case "$arg" in
+    -mirror|--mirror|-mirror=*|--mirror=*|-no-agent|--no-agent|-no-agent=true|--no-agent=true) auto_mirror=0 ;;
+  esac
+done
+if (( auto_mirror )); then
+  set -- --mirror "$@"
+fi
 
 if [ "$(id -u)" -ne 0 ]; then
   say "当前不是 root：将安装到 ~/.local/bin，且不会注册 systemd 服务"

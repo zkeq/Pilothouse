@@ -114,7 +114,7 @@
 
 ## 🚀 快速开始
 
-在使用 **systemd** 的 Linux 服务器上运行[安装脚本](./web/public/install.sh)，自动识别 [15 种 Linux 构建目标](./docs/guide.md#安装服务端)。中国大陆优先下载 [CNB 最新 Release](https://cnb.cool/onmicrosoft/Pilothouse/-/releases)，其他地区优先下载 [GitHub 最新 Release](https://github.com/zkeq/Pilothouse/releases/latest)。私有仓库或下载不可用时使用官网镜像。
+在使用 **systemd** 的 Linux 服务器上运行[安装脚本](./web/public/install.sh)，自动识别[架构和出口地区](./docs/guide.md#安装服务端)。中国大陆优先使用 [CNB](https://cnb.cool/onmicrosoft/Pilothouse/-/releases) 和 npmmirror，其他地区优先使用 [GitHub](https://github.com/zkeq/Pilothouse/releases/latest) 和默认依赖源。服务端安装包下载不可用时回退到官网镜像。
 
 ```bash
 curl -fsSL https://server.dev-tool.cool/install.sh | sudo bash

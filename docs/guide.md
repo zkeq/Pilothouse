@@ -9,10 +9,12 @@ Pilothouse 的 Go 服务负责采集、存储、告警和 Agent 工具调用。�
 在使用 systemd 的 Linux 服务器上运行以下命令。安装脚本和升级程序按公网出口选择最新稳定版。中国大陆优先使用 CNB，其他地区优先使用 GitHub。仓库私有、网络不可达或发布附件缺失时回退到 `server.dev-tool.cool/releases`。安装前会检查 SHA-256 和程序版本，校验不符时停止。
 
 ```bash
-curl -fsSL https://server.dev-tool.cool/install.sh | sudo bash -s -- --mirror
+curl -fsSL https://server.dev-tool.cool/install.sh | sudo bash
 ```
 
-自动选源会向 Cloudflare 的 `/cdn-cgi/trace` 请求出口地区，只读取地区代码。3 秒内无法判断时优先尝试 CNB。代理可能影响结果。要跳过探测，可指定 `PILOTHOUSE_RELEASE_SOURCE=cnb`、`github` 或 `mirror`。例如在私有仓库环境直接使用官网镜像并指定 ARMv7 架构，可执行
+安装脚本只向 Cloudflare 的 `/cdn-cgi/trace` 查询一次出口地区，代理可能影响结果。中国大陆优先使用 CNB 和 npmmirror，其他地区优先使用 GitHub 和默认依赖源。3 秒内无法判断时按中国大陆处理。服务端安装包回退到官网时，Agent 依赖仍按原判断选源。
+
+指定 `PILOTHOUSE_RELEASE_SOURCE=cnb`、`github` 或 `mirror` 可跳过地区探测，此时 Agent 使用默认依赖源，除非手动传入 `--mirror`。例如要直接使用官网镜像并指定 ARMv7 架构，可执行
 
 ```bash
 curl -fsSL https://server.dev-tool.cool/install.sh | sudo env PILOTHOUSE_RELEASE_SOURCE=mirror PILOTHOUSE_ARCH=armv7 bash
@@ -32,7 +34,7 @@ curl -fsSL https://server.dev-tool.cool/install.sh | sudo env PILOTHOUSE_RELEASE
 
 - 加上 `--sslip` 可用 `<公网IP>.sslip.io` 自动申请 Let's Encrypt 证书。自动申请证书需要放行 80 和 443 端口。
 - 使用自己的域名申请证书时加上 `--domain ops.example.com`，将示例替换为指向本机的域名。已有证书可通过 `--tls-cert` 和 `--tls-key` 指定。
-- 加上 `--mirror` 可使用 npmmirror 安装 Bun 和 oh-my-pi。
+- 在安装命令末尾加 `-s -- --mirror` 强制使用 npmmirror 安装 Agent 依赖，或加 `-s -- --mirror=false` 使用默认源。两者都不改变服务端下载地址。
 - 默认随机选择 6000–7999 内可用且浏览器允许的 TCP 端口，重启优先复用，冲突时重新选择。需要固定时指定 `--listen :7241`。使用现有证书也支持随机端口。
 - 默认 HTTP 只适合可信内网或 VPN。公网请启用 HTTPS 并限制防火墙来源。
 
