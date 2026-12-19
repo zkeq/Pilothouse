@@ -1,8 +1,8 @@
 {
-  "version": "0.1.16",
-  "date": "2026-12-19T12:43:58Z",
-  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.16-darwin-universal.tar.gz",
-  "notes": "缩小手机和 iPad 上项目简介与面板标签栏之间的空白。长简介会自然换行，操作按钮保持在标题右侧。",
-  "size": 11854905,
-  "signature": "9XTVwCVhBSlmjgrrdsGsDpywsCgWjKWV0yTXo2vwLjyWYDD3O2nPuqFpoXVNMKWRMc41fbnuRkYF985nq5x3Ag=="
+  "version": "0.1.17",
+  "date": "2026-12-19T14:31:40Z",
+  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.17-darwin-universal.tar.gz",
+  "notes": "连接页、官网和中英文 README 统一使用同一条安装命令，无需手动判断服务器所在地区。",
+  "size": 11854858,
+  "signature": "GyrQxwLx987wkvQOKxyuVuZ8xz8kvA0V+BW88UDP+I8O8NNb0DaNpwivOZ4+6HYWuyLsOweT99L9zcUjEhWdCg=="
 }

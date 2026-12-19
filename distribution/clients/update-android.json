@@ -1,7 +1,7 @@
 {
-  "version": "0.1.16",
-  "versionCode": 1016,
-  "sha256": "d1735b4983e428b04bacfde0574408a305f9c1dc4efb8d3019cb94d207927262",
+  "version": "0.1.17",
+  "versionCode": 1017,
+  "sha256": "45be8fb999c5af2874c5ebd7ffcf1ba41fc43fdb8bedbba0abdb8b4b65fc9a29",
   "size": 4271610,
-  "notes": "缩小手机和 iPad 上项目简介与面板标签栏之间的空白。长简介会自然换行，操作按钮保持在标题右侧。"
+  "notes": "连接页、官网和中英文 README 统一使用同一条安装命令，无需手动判断服务器所在地区。"
 }
