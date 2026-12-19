@@ -138,17 +138,27 @@ type Task struct {
 }
 
 type Alert struct {
-	ID         string     `json:"id"`
-	ProjectID  string     `json:"projectId"`
-	Source     string     `json:"source"`
-	Severity   string     `json:"severity"` // info | warning | critical
-	Title      string     `json:"title"`
-	Message    string     `json:"message"`
-	Status     string     `json:"status"` // firing | acked | resolved
-	Count      int        `json:"count"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	UpdatedAt  time.Time  `json:"updatedAt"`
-	ResolvedAt *time.Time `json:"resolvedAt,omitempty"`
+	FailedProbes []time.Time     `json:"failedProbes,omitempty"` // Start times in the triggering round.
+	Deliveries   []AlertDelivery `json:"deliveries,omitempty"`
+	ID           string          `json:"id"`
+	ProjectID    string          `json:"projectId"`
+	Source       string          `json:"source"`
+	Severity     string          `json:"severity"` // info | warning | critical
+	Title        string          `json:"title"`
+	Message      string          `json:"message"`
+	Status       string          `json:"status"` // firing | acked | resolved
+	Count        int             `json:"count"`
+	CreatedAt    time.Time       `json:"createdAt"`
+	UpdatedAt    time.Time       `json:"updatedAt"`
+	ResolvedAt   *time.Time      `json:"resolvedAt,omitempty"`
+}
+
+type AlertDelivery struct {
+	At        time.Time `json:"at"`
+	Channel   string    `json:"channel"`
+	Phase     string    `json:"phase"`
+	Status    string    `json:"status"`
+	MessageID string    `json:"messageId,omitempty"`
 }
 
 type AlertRule struct {

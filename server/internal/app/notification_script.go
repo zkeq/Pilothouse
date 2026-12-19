@@ -25,6 +25,8 @@ import (
 )
 
 type notification struct {
+	Phase     string `json:"phase,omitempty"`
+	Attempts  int    `json:"attempts,omitempty"`
 	ProjectID string `json:"projectId"`
 	Project   string `json:"project"`
 	Severity  string `json:"severity"`
@@ -238,11 +240,12 @@ var scriptClient = &http.Client{
 }
 
 type channelResult struct {
-	Sent    bool   `json:"sent"`
-	Skipped bool   `json:"skipped,omitempty"`
-	Preview bool   `json:"preview,omitempty"`
-	Method  string `json:"method,omitempty"`
-	HTTP    int    `json:"http,omitempty"`
+	messageID string
+	Sent      bool   `json:"sent"`
+	Skipped   bool   `json:"skipped,omitempty"`
+	Preview   bool   `json:"preview,omitempty"`
+	Method    string `json:"method,omitempty"`
+	HTTP      int    `json:"http,omitempty"`
 }
 
 func deliverScript(ctx context.Context, client *http.Client, c Channel, event notification, preview bool) (channelResult, error) {
@@ -285,6 +288,15 @@ func deliverScript(ctx context.Context, client *http.Client, c Channel, event no
 	ok, err := runNotificationJS(program, fmt.Sprintf(`JSON.stringify(typeof accept === "undefined" || accept(%d, JSON.parse(%s)) === true)`, r.HTTP, str))
 	if err != nil || ok != "true" {
 		return r, errors.New("通知服务未确认受理，请检查模板、参数和服务商记录")
+	}
+	// Only retain the provider's numeric reference, never arbitrary response data.
+	if req.URL.Hostname() == "api.sms.jpush.cn" && req.URL.Path == "/v1/messages" {
+		var ack struct {
+			ID json.Number `json:"msg_id"`
+		}
+		if json.Unmarshal(body, &ack) == nil && regexp.MustCompile(`^[0-9]{1,40}$`).MatchString(ack.ID.String()) {
+			r.messageID = ack.ID.String()
+		}
 	}
 	r.Sent = true
 	return r, nil

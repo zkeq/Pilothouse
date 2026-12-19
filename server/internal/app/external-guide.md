@@ -231,7 +231,7 @@ ph_boards {"op":"rotate","id":"<看板ID>"}
 
 把示例 URL、签名规则和回执字段替换为实际服务商约定。params 是整组替换的公开 JSON 对象，读取时是 config.params 字符串。让用户在设置的通知渠道编辑器里绑定手机号、令牌等私密字段。Agent 只能查看绑定名，不要在代码、公开参数、URL、聊天或日志中写凭据。已绑密钥的地址锁定，更换服务商请另建渠道。只运行信任的脚本，审核其传出字段和收件人。
 
-- 每条消息独立运行同步 build(event,params,secrets)。event 有 projectId、project、severity、title、message、at（Unix 秒）和 test。可按业务条件返回 null 跳过。函数应返回 method（默认 POST，也可 GET、PUT、PATCH）、headers、body（对象自动编码为 JSON，字符串原样发送）以及可选 query（编码后不带问号）。运行环境不能导入模块或直接联网，每次限时 300 毫秒。只向指定的公网 HTTPS 地址发一次请求，不跟随重定向。
+- 每条消息独立运行同步 build(event,params,secrets)。event 有 projectId、project、severity、title、message、at（Unix 秒）和 test。告警事件还含 phase（firing 表示触发，resolved 表示恢复）。采集器告警的 attempts 是触发轮次的检测总次数，含首次请求。服务商受理后仍需通过送达回执确认手机收件。可按业务条件返回 null 跳过。函数应返回 method（默认 POST，也可 GET、PUT、PATCH）、headers、body（对象自动编码为 JSON，字符串原样发送）以及可选 query（编码后不带问号）。运行环境不能导入模块或直接联网，每次限时 300 毫秒。只向指定的公网 HTTPS 地址发一次请求，不跟随重定向。
 - base64(text) 编码 UTF-8，sha256(text) 返回十六进制。hmac("sha256",key,text,"hex") 也支持 sha1 和 base64 输出。多级签名时可在下一次的 key 前加 hex: 解析上次的十六进制结果。对精确字节签名时让 body 直接返回参与签名的字符串。
 - 仅 HTTP 2xx 进入可选的 accept(status,data)，data 为解析后的 JSON 或文本。这个函数在新的执行环境中运行，只有返回 true 才算受理。请检查服务商业务码，受理不代表送达。
 - 先预演，检查 skipped 和 method。预演不发请求，也不能证明服务商已批准模板。用户明确授权且已核对号码、签名和通知模板，才可对单个渠道传 send=true 真实测试一次（即使关闭也会发送，可能计费）。超时先查发送记录，不要盲目重发。经用户确认后用 ph_upsert_channel 传 id 和 enabled=true 启用。暂停传 false。删除前确认后使用 ph_delete，entity 填 channel。ph_notify 会发往所有符合条件的已启用渠道，返回 sent 和 failed 的数量。

@@ -86,6 +86,7 @@ func (s *Scheduler) schedule(id string, scope liveScope) <-chan struct{} {
 // Keep one job per collector across retries, but only occupy a worker
 // during an actual probe. A transient outage produces no intermediate points.
 func (s *Scheduler) runProbe(c Collector, job *probeJob, stale <-chan time.Time) {
+	var failures []time.Time
 	for attempt := 1; ; attempt++ {
 		select {
 		case s.sem <- struct{}{}:
@@ -112,7 +113,11 @@ func (s *Scheduler) runProbe(c Collector, job *probeJob, stale <-chan time.Time)
 			s.finishProbe(c, res, duration, liveProbe)
 			return
 		}
+		if res.Status == StatusDown {
+			failures = append(failures, start)
+		}
 		if res.Status != StatusDown || attempt == probeAttempts {
+			res.failures = failures
 			s.finishProbe(c, res, duration, scheduledProbe)
 			return
 		}

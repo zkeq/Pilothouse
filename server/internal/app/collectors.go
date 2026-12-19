@@ -20,11 +20,12 @@ import (
 
 // CollectResult is what one collector run produces.
 type CollectResult struct {
-	Status  string             `json:"status"`
-	Message string             `json:"message"`
-	Values  map[string]float64 `json:"values"`
-	Data    any                `json:"data,omitempty"`
-	network *netSample
+	Status   string             `json:"status"`
+	Message  string             `json:"message"`
+	Values   map[string]float64 `json:"values"`
+	Data     any                `json:"data,omitempty"`
+	network  *netSample
+	failures []time.Time
 }
 
 const probeAttempts = 4 // First probe plus three confirmations.
@@ -133,6 +134,9 @@ func sameProbe(c, current Collector) bool {
 func (s *Scheduler) finishProbe(c Collector, res CollectResult, duration time.Duration, mode probeMode) {
 	record := mode != liveProbe
 	scheduled := mode == scheduledProbe
+	if scheduled && res.Status == StatusDown && len(res.failures) < probeAttempts {
+		return // An incomplete round must never count as a confirmed outage.
+	}
 	id := c.ID
 	if res.Status == "" {
 		res.Status = StatusOK
@@ -164,7 +168,7 @@ func (s *Scheduler) finishProbe(c Collector, res CollectResult, duration time.Du
 		}
 		if scheduled {
 			if res.Status == StatusDown {
-				x.FailCount += probeAttempts
+				x.FailCount += len(res.failures)
 			} else {
 				x.FailCount = 0
 			}
@@ -203,7 +207,7 @@ func (s *Scheduler) finishProbe(c Collector, res CollectResult, duration time.Du
 	}
 	src := "collector:" + id
 	if res.Status == StatusDown && failCount >= failAfter {
-		s.app.Alerts.Fire(c.ProjectID, src, "critical", fmt.Sprintf("%s 异常", c.Name), res.Message)
+		s.app.Alerts.fire(c.ProjectID, src, "critical", fmt.Sprintf("%s 异常", c.Name), res.Message, res.failures)
 	} else if res.Status != StatusDown {
 		s.app.Alerts.Resolve(src)
 	}

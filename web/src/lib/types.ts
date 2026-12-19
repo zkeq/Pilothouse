@@ -87,6 +87,14 @@ export interface Task {
 }
 
 export interface Alert {
+  failedProbes?: string[];
+  deliveries?: Array<{
+    at: string;
+    channel?: string;
+    phase: "firing" | "resolved";
+    status: "accepted" | "skipped" | "filtered" | "unconfirmed";
+    messageId?: string;
+  }>;
   id: string;
   projectId: string;
   source: string;

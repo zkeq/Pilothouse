@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -26,6 +27,10 @@ var severityRank = map[string]int{"info": 0, "warning": 1, "critical": 2}
 
 // Fire opens (or bumps) an alert for a source and notifies channels on first fire.
 func (e *AlertEngine) Fire(projectID, source, severity, title, message string) {
+	e.fire(projectID, source, severity, title, message, nil)
+}
+
+func (e *AlertEngine) fire(projectID, source, severity, title, message string, failures []time.Time) {
 	if severity == "" {
 		severity = "warning"
 	}
@@ -43,7 +48,7 @@ func (e *AlertEngine) Fire(projectID, source, severity, title, message string) {
 			}
 		}
 		a := &Alert{ID: NewID("alt"), ProjectID: projectID, Source: source, Severity: severity, Title: title,
-			Message: message, Status: "firing", Count: 1, CreatedAt: now, UpdatedAt: now}
+			Message: message, Status: "firing", Count: 1, CreatedAt: now, UpdatedAt: now, FailedProbes: failures}
 		st.Alerts = append(st.Alerts, a)
 		if len(st.Alerts) > 1000 {
 			st.Alerts = st.Alerts[len(st.Alerts)-800:]
@@ -55,7 +60,7 @@ func (e *AlertEngine) Fire(projectID, source, severity, title, message string) {
 	e.app.Hub().Publish("global", Event{Type: "alert", Data: alert})
 	if notify {
 		e.app.Store.Log(projectID, "alert", fmt.Sprintf("告警：%s — %s", title, message))
-		go e.Notify(projectID, severity, "🔴 "+title, message)
+		go e.notify(projectID, severity, "🔴 "+title, message, &alert)
 	}
 }
 
@@ -79,7 +84,7 @@ func (e *AlertEngine) Resolve(source string) {
 		e.app.Hub().Publish("global", Event{Type: "alert", Data: *resolved})
 		e.app.Store.Log(resolved.ProjectID, "alert", "已恢复："+resolved.Title)
 		if resolved.Severity != "info" {
-			go e.Notify(resolved.ProjectID, "info", "🟢 已恢复："+resolved.Title, fmt.Sprintf("持续 %s", now.Sub(resolved.CreatedAt).Round(time.Second)))
+			go e.notify(resolved.ProjectID, "info", "🟢 已恢复："+resolved.Title, fmt.Sprintf("持续 %s", now.Sub(resolved.CreatedAt).Round(time.Second)), resolved)
 		}
 	}
 }
@@ -157,6 +162,10 @@ func fmtNum(v float64) string {
 
 // Notify pushes a message to every enabled channel whose severity floor allows it.
 func (e *AlertEngine) Notify(projectID, severity, title, message string) (sent, failed int) {
+	return e.notify(projectID, severity, title, message, nil)
+}
+
+func (e *AlertEngine) notify(projectID, severity, title, message string, alert *Alert) (sent, failed int) {
 	var chans []Channel
 	projectName := ""
 	e.app.Store.Read(func(st *State) {
@@ -173,14 +182,41 @@ func (e *AlertEngine) Notify(projectID, severity, title, message string) (sent, 
 		}
 	})
 	event := notification{ProjectID: projectID, Project: projectName, Severity: severity, Title: title, Message: message, At: time.Now().Unix()}
+	if alert != nil {
+		event.Phase = alert.Status
+		event.Attempts = len(alert.FailedProbes)
+	}
+	var records []AlertDelivery
 	for _, c := range chans {
 		result, err := e.deliver(context.Background(), c, event, false)
+		status := "skipped"
 		if err != nil {
 			failed++
+			status = "unconfirmed"
 			log.Printf("notify %s: delivery failed", c.ID)
 		} else if result.Sent {
 			sent++
+			status = "accepted"
 		}
+		if alert != nil {
+			records = append(records, AlertDelivery{At: time.Now(), Channel: c.Name, Phase: event.Phase, Status: status, MessageID: result.messageID})
+		}
+	}
+	if alert != nil {
+		if len(records) == 0 {
+			records = []AlertDelivery{{At: time.Now(), Phase: event.Phase, Status: "filtered"}}
+		}
+		_ = e.app.Store.Write(func(st *State) error {
+			for _, a := range st.Alerts {
+				if a.ID == alert.ID {
+					// Existing SSE and HTTP snapshots may still reference the old slice.
+					a.Deliveries = slices.Concat(a.Deliveries, records)
+					break
+				}
+			}
+			return nil
+		})
+		e.app.Store.Changed("alerts", projectID)
 	}
 	return
 }

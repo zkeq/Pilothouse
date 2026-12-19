@@ -1,12 +1,88 @@
 package app
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func TestConfirmedFailureAndRecoveryReceipts(t *testing.T) {
+	a, calls := retryApp(t, func(n int32) int {
+		if n <= 4 {
+			return 503
+		}
+		return 200
+	})
+	events := make(chan notification, 4)
+	old := scriptClient
+	t.Cleanup(func() { scriptClient = old })
+	scriptClient = &http.Client{Transport: channelTransport(func(req *http.Request) (*http.Response, error) {
+		var ev notification
+		if err := json.NewDecoder(req.Body).Decode(&ev); err != nil {
+			return nil, err
+		}
+		events <- ev
+		reply := `{"msg_id":"21000000000000001"}`
+		if ev.Phase == "resolved" {
+			reply = `{"msg_id":21000000000000002}`
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(reply))}, nil
+	})}
+	a.Store.Write(func(st *State) error {
+		st.Channels = []*Channel{{ID: "sms", Name: "SMS", Enabled: true, MinSeverity: "info", Type: "script",
+			Config: map[string]string{"endpoint": "https://api.sms.jpush.cn/v1/messages", "code": "function build(e){return {body:e}} function accept(s,d){return !!d.msg_id}"}}}
+		return nil
+	})
+	for i, phase := range []string{"firing", "resolved"} {
+		waitProbe(t, a.Scheduler.schedule("check", liveScope{}))
+		select {
+		case ev := <-events:
+			if ev.Phase != phase || ev.Attempts != 4 || calls.Load() != int32(4+i) {
+				t.Fatalf("unexpected notification: %+v", ev)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("missing " + phase)
+		}
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			var alert Alert
+			a.Store.Read(func(st *State) { alert = *st.Alerts[0] })
+			if len(alert.Deliveries) == i+1 {
+				row := alert.Deliveries[i]
+				if len(alert.FailedProbes) != 4 || !alert.FailedProbes[3].After(alert.FailedProbes[0]) || alert.Count != 1 ||
+					row.Phase != phase || row.Status != "accepted" || row.MessageID != []string{"21000000000000001", "21000000000000002"}[i] {
+					t.Fatalf("incorrect timeline: %+v", alert)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("missing delivery record")
+			}
+			time.Sleep(time.Millisecond)
+		}
+		a.Store.Write(func(st *State) error { st.Collectors[0].LastRecorded = nil; return nil })
+	}
+}
+
+func TestThreeFailuresThenSuccessDoesNotAlert(t *testing.T) {
+	a, calls := retryApp(t, func(n int32) int {
+		if n < 4 {
+			return 503
+		}
+		return 200
+	})
+	waitProbe(t, a.Scheduler.schedule("check", liveScope{}))
+	a.Store.Read(func(st *State) {
+		if calls.Load() != 4 || len(st.Alerts) != 0 || st.Collectors[0].FailCount != 0 || st.Collectors[0].LastStatus != StatusOK {
+			t.Error("last retry recovered but triggered an alert")
+		}
+	})
+}
 
 func retryApp(t *testing.T, respond func(int32) int) (*App, *atomic.Int32) {
 	t.Helper()
