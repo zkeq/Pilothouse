@@ -1,8 +1,8 @@
 {
-  "version": "0.1.14",
-  "date": "2026-12-19T07:34:25Z",
-  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.14-darwin-universal.tar.gz",
-  "notes": "在容器采集记录中查看本次匹配的实际容器名。Windows、macOS 和 Android 同步更新，通配符需要服务端 v0.1.14 或更高版本。",
-  "size": 11854516,
-  "signature": "8a7dHXRQbtcykSK/o7MA3GojxJzewxA6I4tXAQ6pOlBr/N4HJwAwS4W+v9AK1cy0Lk3io6goN2aw7W5+sioUAA=="
+  "version": "0.1.15",
+  "date": "2026-12-19T08:37:13Z",
+  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.15-darwin-universal.tar.gz",
+  "notes": "Windows、macOS 和 Android 同步发布。Agent 安装修复在服务端生效，更新服务端后可在「设置 → Agent 引擎」重试安装。",
+  "size": 11854507,
+  "signature": "CVTNqcTyO4wxb1of4bYC+ztTFNMZB9w6u2jTc48EuenV37eQrRna5s73Zjixe2qF8hHApQFEgubYYSF/JCEfBQ=="
 }

@@ -1,7 +1,7 @@
 {
-  "version": "0.1.14",
-  "versionCode": 1014,
-  "sha256": "8708861c6b442b35bcd100193bdd460ef1cbd13070cfe3edc9bfd6eeca81b0ce",
-  "size": 4275706,
-  "notes": "在容器采集记录中查看本次匹配的实际容器名。Windows、macOS 和 Android 同步更新，通配符需要服务端 v0.1.14 或更高版本。"
+  "version": "0.1.15",
+  "versionCode": 1015,
+  "sha256": "f61cb8c52f6a455cd401e201344a6fb679d52403e624f36dde98b583456b5273",
+  "size": 4271610,
+  "notes": "Windows、macOS 和 Android 同步发布。Agent 安装修复在服务端生效，更新服务端后可在「设置 → Agent 引擎」重试安装。"
 }
