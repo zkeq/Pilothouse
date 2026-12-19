@@ -11,6 +11,9 @@ clients/desktop/icon.png
 clients/desktop/mygo.ts
 clients/out/
 /release/
+/release-notes.md
+/release-title.txt
+/client-notes.txt
 *.jks
 *.keystore
 *.p12

@@ -21,6 +21,9 @@ main:
             cp -a /opt/pilothouse-web/node_modules web/
             (cd web && npm run typecheck && VITE_CLIENT_DOWNLOAD_BASE=/clients npm run build)
             node scripts/stage-downloads.mjs
+            if git log -1 --format=%s | grep -Fq '[release-notes]'; then
+              node scripts/sync-cnb-notes.mjs
+            fi
             npm install --prefix .netlify-cache/eo-cli --no-audit --no-fund --ignore-scripts @edgeone/makers@1.0.2
         - name: Deploy to pilothouse
           imports: https://cnb.cool/onmicrosoft/Pilothouse-SK/-/blob/main/edgeone.yml
@@ -49,10 +52,8 @@ main:
           image: golang:1.27.3-bookworm
           script: |
             set -eu
-            if [ "$(bash scripts/release.sh scope)" = full ]; then
-              apt-get -o Acquire::Retries=3 update
-              apt-get -o Acquire::Retries=3 install -y --no-install-recommends nsis
-            fi
+            apt-get -o Acquire::Retries=3 update
+            apt-get -o Acquire::Retries=3 install -y --no-install-recommends nsis
             bash scripts/release.sh go
         - name: Android
           image: ghcr.io/cirruslabs/android-sdk:36
@@ -63,20 +64,26 @@ main:
           imports: https://cnb.cool/onmicrosoft/Pilothouse-SK/-/blob/main/pilothouse.yml
           script: |
             set -eu
-            if [ "$(bash scripts/release.sh scope)" = server ]; then exit 0; fi
             (
               unset PH_CLIENT_SIGNING
               apt-get -o Acquire::Retries=3 update
               apt-get -o Acquire::Retries=3 install -y --no-install-recommends apksigner default-jre-headless python3-cryptography
             )
             bash scripts/release.sh sign
+        - name: Check both targets and render release notes
+          script: |
+            set -eu
+            node scripts/release-notes.mjs cnb "${CNB_BRANCH#refs/tags/}"
+            cat release-title.txt
+          exports:
+            stdout: PH_RELEASE_TITLE
         - name: Create or update release
           type: git:release
           options:
             overlying: true
             latest: true
-            title: "Pilothouse ${CNB_BRANCH}"
-            description: "Linux 服务端内置网页。客户端版本见对应的更新清单。下载前请核对 SHA256SUMS。"
+            title: "${PH_RELEASE_TITLE}"
+            descriptionFromFile: release-notes.md
         - name: Attach binaries and checksums
           image: cnbcool/attachments:latest
           settings:
