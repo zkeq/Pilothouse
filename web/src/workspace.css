@@ -324,6 +324,16 @@
 .project-live span { width:6px; height:6px; background:currentColor; border-radius:50%; }
 .project-live time { color:var(--muted); }
 .project-head > .row { margin-top:21px; }
+.project-head .project-description:empty { display:none; }
+/* Keep actions beside the title even when a tablet description wraps. */
+@media (max-width:880px), (pointer:coarse) {
+  .project-head {
+    display:grid; grid-template-columns:minmax(0,1fr) auto;
+    align-items:start; margin-bottom:10px;
+  }
+  .project-head .project-name { flex-wrap:wrap; }
+  .project-head :is(h1, .project-description) { overflow-wrap:anywhere; }
+}
 .project-overview { display: grid; grid-template-columns: minmax(0,7fr) minmax(265px,3fr); gap: 16px; }
 .architecture { display: flex; flex-direction: column; }
 .architecture .dash-title button, .project-facts button {
@@ -366,8 +376,7 @@
   .isolated .topo-node { min-width: 128px; max-width: 158px; }
   .topo-link { width: 19px; }
   .topology-map { gap: 4px 10px; }
-  .project-head { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; }
-  .project-head h1 { font-size: 21px; overflow-wrap: anywhere; }
+  .project-head h1 { font-size: 21px; }
   .project-head > .row { margin-top: 22px; }
   .project-head > .row > .primary { font-size: 0; gap: 0; padding-inline: 9px; }
   .project-head .wrap { font-size: 12px; }
@@ -490,16 +499,24 @@
 .arch-traffic > .chart-wrap { width:auto; }
 
 @media (max-width:760px) {
-  .project-head .project-name { flex-wrap:wrap; gap:7px !important; }
+  .project-head { margin-bottom:6px; }
+  .project-head .project-name { gap:7px !important; }
   .project-name h1 { font-size:19px; line-height:1.25; min-width:0; }
-  .project-head .project-description { font-size:12.5px; overflow-wrap:anywhere; }
+  .project-head .project-description { font-size:12.5px; }
+  .project-head .project-description:not(:has(.text2)) { display:none; }
   .project-head .project-description .chip { display:none; }
   .project-head .project-description .text2 { color:var(--muted); }
   .project-head .btn.icon, .project-head .btn.primary { min-width:38px; height:38px; }
   .project-tabs {
-    position:sticky; top:0; z-index:12; background:var(--bg);
+    /* Only the sticky position needs the status bar inset. */
+    --tabs-inset:calc(var(--safe-t) / var(--client-zoom, 1));
+    position:sticky; top:var(--tabs-inset); z-index:12; background:var(--bg);
     margin:0 calc(-1 * var(--gutter)) 12px;
-    padding:var(--safe-t) var(--gutter) 0; gap:8px;
+    padding-inline:var(--gutter); gap:8px;
+  }
+  .project-tabs::before {
+    content:""; position:fixed; inset:0 0 auto; height:var(--tabs-inset);
+    background:var(--bg); pointer-events:none;
   }
   .project-tabs .tab { min-height:45px; padding:10px; font-size:13px; }
   .project-tabs .tab:first-child { padding-left:4px; }

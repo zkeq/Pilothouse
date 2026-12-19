@@ -33,7 +33,7 @@ export function setClientZoom(percent: number) {
   localStorage.setItem(zoomKey, String(zoom));
   const cssZoom = () => {
     document.documentElement.style.zoom = String(zoom / 100);
-    if (isIOS) document.documentElement.style.setProperty("--ios-zoom", String(zoom / 100));
+    document.documentElement.style.setProperty("--client-zoom", String(zoom / 100));
   };
   if (mygo) mygo.call("Client.SetZoom", zoom).catch(cssZoom);
   else cssZoom();

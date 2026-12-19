@@ -77,10 +77,10 @@
 /* The fixed chat bypasses the shell's padding. Keep system insets in screen
    points even when the user scales the client UI. */
 [data-client="ios"] .conversation.chat-full {
-  --chat-left: calc(env(safe-area-inset-left, 0px) / var(--ios-zoom, 1));
-  --chat-right: calc(env(safe-area-inset-right, 0px) / var(--ios-zoom, 1));
-  --chat-top: calc(var(--safe-t) / var(--ios-zoom, 1));
-  --chat-bottom: calc(var(--safe-b) / var(--ios-zoom, 1));
+  --chat-left: calc(env(safe-area-inset-left, 0px) / var(--client-zoom, 1));
+  --chat-right: calc(env(safe-area-inset-right, 0px) / var(--client-zoom, 1));
+  --chat-top: calc(var(--safe-t) / var(--client-zoom, 1));
+  --chat-bottom: calc(var(--safe-b) / var(--client-zoom, 1));
   padding: var(--chat-top) var(--chat-right) var(--chat-bottom) var(--chat-left);
 }
 [data-client="ios"] .conversation.chat-full .history-pane {
@@ -96,6 +96,24 @@
   [data-client="desktop"] .topbar { padding-left: calc(var(--mygo-titlebar-inset-left, 0px) + 12px); }
 }
 @media (min-width: 761px) {
-  :is([data-client="android"],[data-client="ios"]) :is(.shell, .connect-wrap) { padding-top: var(--safe-t); }
-  :is([data-client="android"],[data-client="ios"]) .rail { top: var(--safe-t); height: calc(100dvh - var(--safe-t) - var(--safe-b)); }
+  [data-client="android"] .shell,
+  :is([data-client="android"],[data-client="ios"]) .connect-wrap { padding-top: var(--safe-t); }
+  [data-client="android"] .rail { top: var(--safe-t); height: calc(100dvh - var(--safe-t) - var(--safe-b)); }
+
+  /* Extend the iPad surfaces to the edges. Let the existing control spacing
+     absorb the safe area instead of shifting the whole grid down. */
+  [data-client="ios"] .shell {
+    --inset-top: calc(var(--safe-t) / var(--client-zoom, 1));
+    --inset-bottom: calc(var(--safe-b) / var(--client-zoom, 1));
+    --workspace-height: calc(100dvh / var(--client-zoom, 1));
+    min-height: var(--workspace-height);
+  }
+  [data-client="ios"] .rail {
+    height: var(--workspace-height);
+    padding-top: max(20px, var(--inset-top) + 4px);
+    padding-bottom: max(16px, var(--inset-bottom));
+  }
+  [data-client="ios"] .topbar {
+    padding-top: max(22px, var(--inset-top) + 6px);
+  }
 }
