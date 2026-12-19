@@ -27,6 +27,11 @@ func TestInstallAgent(t *testing.T) {
 		{"missing", "找不到", false},
 		{"old", "需要 Bun", false},
 		{"broken", "启动失败", false},
+		{"native", "自动补装 @oh-my-pi/pi-natives-linux-x64@19.8.4", true},
+		{"fallback", "改用 npm 官方源", true},
+		{"incomplete", "改用 npm 官方源", true},
+		{"unsupported", "原生模块补装失败", false},
+		{"stillbroken", "原生模块补装失败", false},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			dir := t.TempDir()
@@ -56,6 +61,21 @@ if [[ "$1" == --version ]]; then
   if [[ "$MODE" == old ]]; then echo 1.4.3; else echo 1.4.5; fi
   exit 0
 fi
+package=@oh-my-pi/pi-natives-linux-x64@19.8.4
+case "$*" in
+  "-e "*)
+    [[ $MODE != unsupported && $OMP_ENTRY == "$BUN_INSTALL_BIN/omp" ]] || exit 1
+    echo "$package"
+    exit 0 ;;
+  "install -g $package")
+    [[ $BUN_CONFIG_REGISTRY == https://registry.npmmirror.com && $MODE != fallback ]] || exit 1
+    if [[ $MODE == native ]]; then touch repaired; fi
+    exit 0 ;;
+  "install -g --no-cache --registry https://registry.npmjs.org $package")
+    [[ $BUN_CONFIG_REGISTRY == https://registry.npmjs.org && $NPM_CONFIG_REGISTRY == "$BUN_CONFIG_REGISTRY" ]]
+    if [[ $MODE != stillbroken ]]; then touch repaired; fi
+    exit 0 ;;
+esac
 [[ "$*" == "install -g @oh-my-pi/pi-coding-agent" ]]
 [[ "$BUN_CONFIG_REGISTRY" == "https://registry.npmmirror.com" ]]
 cp omp-fixture "$BUN_INSTALL_BIN/omp"
@@ -65,6 +85,10 @@ chmod +x "$BUN_INSTALL_BIN/omp"
 set -eu
 [[ "$MODE" != broken && "$1" == --version ]]
 [[ "$(bun --version)" == 1.4.5 ]]
+if [[ $MODE != success && ! -f repaired ]]; then
+  echo "error: Failed to load pi_natives native addon for linux-x64." >&2
+  exit 1
+fi
 echo 19.7.0
 `)
 			run := func() (string, error) {
@@ -80,7 +104,7 @@ exec /bin/bash ./install-agent.sh --mirror`)
 				t.Fatalf("unexpected installer result %v: %s", err, out)
 			}
 			if tc.ok {
-				if out, err := run(); err != nil {
+				if out, err := run(); err != nil || strings.Contains(out, "自动补装") {
 					t.Fatalf("retry: %v %s", err, out)
 				}
 				calls, err := os.ReadFile(filepath.Join(dir, "calls"))

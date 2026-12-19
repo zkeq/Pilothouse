@@ -42,7 +42,7 @@ curl -fsSL https://server.dev-tool.cool/install.sh | sudo env PILOTHOUSE_RELEASE
 
 请勿公开链接、密钥或 `ph1:` 连接码。客户端或其他设备仍可使用连接码。
 
-如果旧版安装程序提示 `bun: command not found`，可以在同一台服务器上使用原安装账户单独修复 Agent。下方命令用于默认的 root 服务，无需停止 Pilothouse。脚本会检查 Bun 和 omp 的可执行文件及版本。
+如果安装时提示 `bun: command not found` 或 `Failed to load pi_natives native addon`，可用原安装账户单独修复 Agent。下方命令用于默认的 root 服务，无需停止 Pilothouse。脚本会根据 Bun 的运行平台和架构补装匹配版本的原生依赖。使用 `--mirror` 时，镜像补装失败会重试 npm 官方源。
 
 ```bash
 curl -fsSL https://server.dev-tool.cool/install-agent.sh | sudo -H bash -s -- --mirror

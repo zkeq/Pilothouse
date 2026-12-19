@@ -31,8 +31,39 @@ install_bun() {
   hash -r
 }
 
+# A failed optional download does not make Bun's global install fail. Use the
+# addon's exact dependency from the installed loader, not the CLI's latest tag.
+repair_native() {
+  local bun=$1 omp=$2 mirror=$3 package registry
+  package=$(OMP_ENTRY="$omp" "$bun" -e '
+    const entry = require("node:fs").realpathSync(process.env.OMP_ENTRY);
+    const fromOmp = require("node:module").createRequire(entry);
+    const core = fromOmp("@oh-my-pi/pi-natives/package.json");
+    const leaf = "@oh-my-pi/pi-natives-" + process.platform + "-" + process.arch;
+    const version = core.optionalDependencies?.[leaf];
+    if (typeof version !== "string" || !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version)) {
+      console.error("当前 pi-natives 未声明可补装的依赖 " + leaf);
+      process.exit(1);
+    }
+    console.log(leaf + "@" + version);
+  ') || return 1
+  [[ $package =~ ^@oh-my-pi/pi-natives-[a-z0-9]+-[a-z0-9]+@[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+
+  echo "==> 自动补装 $package"
+  if [[ $mirror == 1 ]]; then
+    if "$bun" install -g "$package" && omp_version=$("$omp" --version) && [[ -n $omp_version ]]; then
+      return 0
+    fi
+    echo "==> 镜像补装未成功，改用 npm 官方源"
+  fi
+  registry=https://registry.npmjs.org
+  BUN_CONFIG_REGISTRY=$registry NPM_CONFIG_REGISTRY=$registry \
+    "$bun" install -g --no-cache --registry "$registry" "$package" || return 1
+  omp_version=$("$omp" --version)
+}
+
 main() {
-  local mirror=0 bun_bin bun_version omp_bin omp_version candidate
+  local mirror=0 bun_bin bun_version omp_bin omp_version candidate startup_error
   for arg in "$@"; do
     case "$arg" in
       --mirror) mirror=1 ;;
@@ -70,7 +101,17 @@ main() {
   "$bun_bin" install -g @oh-my-pi/pi-coding-agent
   omp_bin="$BUN_INSTALL_BIN/omp"
   [ -x "$omp_bin" ] || fail "未生成 $omp_bin，请检查上面的安装输出。"
-  omp_version="$("$omp_bin" --version)" || fail "$omp_bin 启动失败，请检查上面的运行错误。"
+  if ! omp_version="$("$omp_bin" --version 2>&1)"; then
+    if [[ $omp_version != *"Failed to load pi_natives native addon"* ]]; then
+      printf '%s\n' "$omp_version" >&2
+      fail "$omp_bin 启动失败，请检查上面的运行错误。"
+    fi
+    startup_error=$omp_version
+    if ! repair_native "$bun_bin" "$omp_bin" "$mirror"; then
+      printf '%s\n' "$startup_error" >&2
+      fail "oh-my-pi 原生模块补装失败，请检查网络、CPU 架构与系统库。"
+    fi
+  fi
   [ -n "$omp_version" ] || fail "oh-my-pi 没有返回版本号"
   echo "==> oh-my-pi $omp_version ($omp_bin)"
   command -v jq >/dev/null 2>&1 || { (apt-get install -y -qq jq || yum install -y jq || apk add --no-cache jq) >/dev/null 2>&1 || true; }

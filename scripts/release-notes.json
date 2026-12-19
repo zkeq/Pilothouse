@@ -1,4 +1,14 @@
 {
+  "v0.1.15": {
+    "title": "自动修复 Agent 缺失的原生依赖",
+    "server": [
+      "安装 oh-my-pi 后如发现原生模块加载失败，自动识别 Bun 运行平台和 CPU 架构，按已安装模块声明的版本补装对应依赖。",
+      "使用 --mirror 时优先从国内镜像补装，失败后改用 npm 官方源。重新验证 omp 启动结果。已有服务器可单独运行 install-agent.sh 修复。"
+    ],
+    "client": [
+      "Windows、macOS 和 Android 同步发布。Agent 安装修复在服务端生效，更新服务端后可在「设置 → Agent 引擎」重试安装。"
+    ]
+  },
   "v0.1.14": {
     "title": "容器监控跟随滚动发布",
     "server": [
