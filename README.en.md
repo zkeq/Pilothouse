@@ -72,23 +72,7 @@ Open any screenshot at 2560 × 1440 or [explore the demo](https://server.dev-too
 | 🤖 Built-in and external agents | Use full-screen chat with streamed replies, command output and approval prompts. Agents can maintain collectors, dashboards, rules, notifications and project notes. Give each external agent a scoped, revocable key. |
 | 📱 Apps and themes | Switch between light and dark on the web, Windows, macOS and Android. Native apps offer interface zoom, release notes, download progress and cancellation. |
 
-### 📺 Share a dashboard with your operations team
-
-Open **看板 → 新建看板** to select one project or combine widgets across projects. Include a topology map, host metrics, 90 days of service availability and job logs. Shared pages refresh every 30 seconds. Copy a link, embed an iframe or use a custom domain. An agent can customize individual widgets or write the entire layout.
-
-> **Check what you share.** Anyone with the link can view the page without signing in. Server IPs are masked. Enabling job logs exposes job names, IDs, messages and errors to link holders. Rotate the link or disable the dashboard at any time. [Open a sample dashboard](https://server.dev-tool.cool/status#demo_sample)
-
-### 🧑‍💻 Hand an incident to a developer
-
-Link a Git repository and its source directory on the server under **仓库与工单**. The agent can inspect commits, source and diffs in read-only mode, then create a ticket with evidence from the logs. Click **复制给 Codex** to copy the handoff prompt.
-
-> Which version was running when the last job failed? Review the alert and source, then create a ticket with likely causes, a suggested fix and verification steps. Leave production unchanged.
-
-Optional tracking checks Git HEAD every five minutes. No manual registration is required. CI can [report deployment results](./server/internal/app/external-guide.md#仓库与故障交接). Only confirmed successful releases appear as the last known deployment.
-
 ## 🚀 Quick start
-
-**Already running a server?** [Download the apps](https://server.dev-tool.cool/clients/) or check for updates under Settings → Client updates (设置 → 客户端更新). On Android, use the signed APK from the official site for in-place upgrades.
 
 Run the [installer](./web/public/install.sh) on a Linux server with **systemd**. The installer detects the CPU and selects one of [15 Linux builds](./docs/guide.md#安装服务端). It fetches the latest release from [CNB](https://cnb.cool/onmicrosoft/Pilothouse/-/releases) in mainland China or [GitHub](https://github.com/zkeq/Pilothouse/releases/latest) elsewhere. It falls back to the official mirror if the repository is private or unreachable.
 
