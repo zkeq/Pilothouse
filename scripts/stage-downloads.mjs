@@ -61,6 +61,19 @@ for (const dir of ['clients', 'releases']) {
 if (process.argv.includes('--netlify')) {
   writeFileSync(resolve(output,'_redirects'), redirects.map(r=>r.source+' '+r.destination+' 302').join('\n')+'\n')
 } else {
-  writeFileSync(resolve(output,'edgeone.json'), JSON.stringify({redirects}))
+  // EdgeOne accepts at most 100 redirects. Group versioned clients by major
+  // version, leaving aliases, update metadata and Linux routes unambiguous.
+  const rules = new Map()
+  for (const route of redirects) {
+    const prefix = route.source.match(/^\/clients\/pilothouse-(?:setup-)?\d+\./)?.[0]
+    if (prefix && route.destination === origin + route.source) {
+      const source = prefix + '*'
+      rules.set(source, {source, destination: origin + prefix + ':splat', statusCode: 302})
+    } else {
+      rules.set(route.source, route)
+    }
+  }
+  if (rules.size > 100) throw Error('EdgeOne redirect limit exceeded')
+  writeFileSync(resolve(output,'edgeone.json'), JSON.stringify({redirects: [...rules.values()]}))
 }
 console.log('Prepared', redirects.length, 'COS download routes for', version)
