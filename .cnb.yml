@@ -49,8 +49,10 @@ main:
           image: golang:1.27.3-bookworm
           script: |
             set -eu
-            apt-get -o Acquire::Retries=3 update
-            apt-get -o Acquire::Retries=3 install -y --no-install-recommends nsis
+            if [ "$(bash scripts/release.sh scope)" = full ]; then
+              apt-get -o Acquire::Retries=3 update
+              apt-get -o Acquire::Retries=3 install -y --no-install-recommends nsis
+            fi
             bash scripts/release.sh go
         - name: Android
           image: ghcr.io/cirruslabs/android-sdk:36
@@ -61,6 +63,7 @@ main:
           imports: https://cnb.cool/onmicrosoft/Pilothouse-SK/-/blob/main/pilothouse.yml
           script: |
             set -eu
+            if [ "$(bash scripts/release.sh scope)" = server ]; then exit 0; fi
             (
               unset PH_CLIENT_SIGNING
               apt-get -o Acquire::Retries=3 update
@@ -73,7 +76,7 @@ main:
             overlying: true
             latest: true
             title: "Pilothouse ${CNB_BRANCH}"
-            description: "Linux 服务端内置网页，提供已签名的 Android APK 和桌面更新包。下载前请核对 SHA256SUMS。"
+            description: "Linux 服务端内置网页。客户端版本见对应的更新清单。下载前请核对 SHA256SUMS。"
         - name: Attach binaries and checksums
           image: cnbcool/attachments:latest
           settings:

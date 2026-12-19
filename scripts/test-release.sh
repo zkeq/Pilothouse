@@ -103,3 +103,18 @@ GRADLE
   [[ $(cat "$work/attempts") == aliyun && ! -e "$work/unexpected-download" ]]
 )
 echo "Android build output and network-only retries verified"
+
+# A server patch must leave the existing signed client release alone.
+(
+  export RELEASE_TAG=v1.2.4
+  mkdir -p "$work/distribution/"{clients,releases}
+  echo '1.2.4-202612191200' > "$work/distribution/releases/VERSION"
+  echo '{"version":"1.2.3"}' > "$work/distribution/clients/update-android.json"
+  [[ $(bash "$work/scripts/release.sh" scope) == server ]]
+  for phase in android package sign; do bash "$work/scripts/release.sh" "$phase"; done
+  echo '{"version":"1.2.4"}' > "$work/distribution/clients/update-android.json"
+  [[ $(bash "$work/scripts/release.sh" scope) == full ]]
+  export RELEASE_TAG=v1.2.5
+  [[ $(bash "$work/scripts/release.sh" scope) == full ]]
+)
+echo "Server-only and full release selection verified"

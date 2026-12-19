@@ -11,7 +11,9 @@ const input = resolve(root, 'distribution')
 const origin = 'https://pps-cos.onmicrosoft.cn/pilothouse'
 const version = readFileSync(resolve(input, 'releases/VERSION'), 'utf8').trim()
 if (!/^\d+\.\d+\.\d+-\d{12}$/.test(version)) throw Error('Invalid server version')
-const appVersion = version.split('-')[0]
+// A server-only release keeps the signed clients on their own version.
+const appVersion = JSON.parse(readFileSync(resolve(input,'clients/update-android.json'),'utf8')).version
+if (!/^\d+\.\d+\.\d+$/.test(appVersion)) throw Error('Invalid client version')
 const aliases = new Map([
   ['pilothouse-android.apk', `pilothouse-${appVersion}.apk`],
   ['pilothouse-windows-x64.exe', `pilothouse-setup-${appVersion}-amd64.exe`],

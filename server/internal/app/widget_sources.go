@@ -72,7 +72,7 @@ func (a *App) saveCommandSource(_ http.ResponseWriter, r *http.Request) (any, er
 			return badRequest("只能编辑本项目通过自定义数据源创建的脚本")
 		}
 		if cur == nil {
-			cur = &Collector{ID: NewID("col"), ProjectID: pid, Type: "command", CreatedAt: time.Now(), FailAfter: 2, LastStatus: StatusUnknown}
+			cur = &Collector{ID: NewID("col"), ProjectID: pid, Type: "command", CreatedAt: time.Now(), FailAfter: probeAttempts, LastStatus: StatusUnknown}
 			s.Collectors = append(s.Collectors, cur)
 		}
 		cur.Config = map[string]string{"command": req.Command, "editor": "source"}

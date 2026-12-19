@@ -28,8 +28,9 @@ func (c *Collector) sampleDue(now time.Time) bool {
 }
 
 type probeJob struct {
-	done   chan struct{}
-	record atomic.Bool // Only a due scheduler tick can promote an in-flight LIVE probe.
+	done     chan struct{}
+	record   atomic.Bool // Only a due scheduler tick can promote an in-flight LIVE probe.
+	retrying atomic.Bool
 }
 
 // A visible page requests one pulse. No timer or interval override survives
@@ -48,6 +49,9 @@ func (s *Scheduler) schedule(id string, scope liveScope) <-chan struct{} {
 	if job := s.running[id]; job != nil {
 		if scheduled {
 			job.record.Store(true)
+		} else if job.retrying.Load() {
+			// Serve the last confirmed sample without waiting for retries.
+			return nil
 		}
 		return job.done
 	}
@@ -68,26 +72,58 @@ func (s *Scheduler) schedule(id string, scope liveScope) <-chan struct{} {
 			close(job.done)
 			s.mu.Unlock()
 		}()
-		timer := time.NewTimer(4 * time.Second)
-		defer timer.Stop()
 		var stale <-chan time.Time
-		if scope != (liveScope{}) {
+		if !scheduled {
+			timer := time.NewTimer(4 * time.Second)
+			defer timer.Stop()
 			stale = timer.C
 		}
+		s.runProbe(c, job, stale)
+	}()
+	return job.done
+}
+
+// Keep one job per collector across retries, but only occupy a worker
+// during an actual probe. A transient outage produces no intermediate points.
+func (s *Scheduler) runProbe(c Collector, job *probeJob, stale <-chan time.Time) {
+	for attempt := 1; ; attempt++ {
 		select {
 		case s.sem <- struct{}{}:
-			defer func() { <-s.sem }()
 		case <-stale:
 			return
 		case <-s.app.stop:
 			return
 		}
-		// Do not turn closing the page into a failed probe or a false alert.
-		if latest, ok := s.snapshot(id); ok && scope.includes(&latest) && latest.ProjectID == c.ProjectID {
-			s.runProbe(context.Background(), latest, job)
+		current, ok := s.snapshot(c.ID)
+		if !ok || !sameProbe(c, current) {
+			<-s.sem
+			return
 		}
-	}()
-	return job.done
+		start := time.Now()
+		res := s.execute(context.Background(), c)
+		duration := time.Since(start)
+		<-s.sem
+		select {
+		case <-s.app.stop:
+			return
+		default:
+		}
+		if !job.record.Load() {
+			s.finishProbe(c, res, duration, liveProbe)
+			return
+		}
+		if res.Status != StatusDown || attempt == probeAttempts {
+			s.finishProbe(c, res, duration, scheduledProbe)
+			return
+		}
+		job.retrying.Store(true)
+		stale = nil
+		select {
+		case <-time.After(s.retryDelay):
+		case <-s.app.stop:
+			return
+		}
+	}
 }
 
 func (a *App) liveProject(w http.ResponseWriter, r *http.Request) (any, error) {

@@ -85,7 +85,7 @@ var hostTools = []ToolDef{
 			"id": pStr("更新时传"), "project_id": pStr("项目 ID"), "resource_id": pStr("关联资源 ID"), "name": pStr("名称"),
 			"type":         pEnum("采集类型", "http", "server", "docker", "command", "ssh_command", "push"),
 			"interval_sec": pNum("采集周期秒数，默认 300"), "metric_prefix": pStr("指标前缀，如 web. / api. / srv."),
-			"config": pFreeObj("类型相关配置，值均为字符串"), "fail_after": pNum("连续失败几次后告警，默认 2"), "enabled": pBool("是否启用，默认 true"),
+			"config": pFreeObj("类型相关配置，值均为字符串"), "fail_after": pNum("连续失败告警门槛，默认且最低 4 次。定时采集失败每隔 10 秒重试，最多 3 次，每轮结束时判断"), "enabled": pBool("是否启用，默认 true"),
 		}, "project_id", "name", "type")},
 	{Name: "ph_run_collector", Label: "立即采集", Description: "立即运行一次采集器并返回结果，用于验证配置。",
 		Parameters: obj(map[string]any{"id": pStr("采集器 ID")}, "id")},
@@ -707,7 +707,7 @@ func proposeCollector(s *State, args map[string]any) (proposed Collector, previo
 		proposed = *x
 		proposed.Config = copyMap(x.Config)
 	} else {
-		proposed = Collector{ID: NewID("col"), CreatedAt: time.Now(), Enabled: true, Interval: s.Settings.DefaultInterval, FailAfter: 2, Config: map[string]string{}, LastStatus: StatusUnknown}
+		proposed = Collector{ID: NewID("col"), CreatedAt: time.Now(), Enabled: true, Interval: s.Settings.DefaultInterval, FailAfter: probeAttempts, Config: map[string]string{}, LastStatus: StatusUnknown}
 	}
 	x := &proposed
 	x.ProjectID = pid
@@ -726,7 +726,7 @@ func proposeCollector(s *State, args map[string]any) (proposed Collector, previo
 		x.Interval = int(aNum(args, "interval_sec", 300))
 	}
 	if aHas(args, "fail_after") {
-		x.FailAfter = int(aNum(args, "fail_after", 2))
+		x.FailAfter = max(probeAttempts, int(aNum(args, "fail_after", probeAttempts)))
 	}
 	if aHas(args, "enabled") {
 		x.Enabled = aBool(args, "enabled", true)

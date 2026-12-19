@@ -110,6 +110,10 @@ func applyDefaults(st *State) {
 		}
 	}
 	for _, c := range st.Collectors {
+		if c.Type != "push" && c.FailAfter < probeAttempts {
+			c.FailAfter = probeAttempts
+			c.FailCount = 0
+		}
 		// Older versions recorded every probe, including live refreshes.
 		if c.LastRecorded == nil {
 			c.LastRecorded = c.LastRun

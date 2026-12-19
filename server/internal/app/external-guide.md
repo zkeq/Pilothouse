@@ -164,9 +164,11 @@ ph_server_exec {"server_id":"<服务器ID>","command":"cd '<项目目录>' && np
 
 ### 10. 添加采集器与阈值
 
+定时采集首次失败后，每隔 10 秒重试一次，最多重试 3 次，成功即停止。每轮只记录最终结果并计算一次阈值规则。fail_after 默认且最低为 4 次连续失败，每轮结束时判断。页面实时刷新和手动试跑不触发或解除告警。业务任务失败仍即时告警。
+
 ph_monitor_resource {"project_id":"<项目ID>","server_id":"<服务器ID>","interval_sec":300}
 ph_monitor_resource {"project_id":"<项目ID>","resource_id":"<容器资源ID>","interval_sec":300}
-ph_upsert_collector {"project_id":"<项目ID>","type":"http","name":"健康检查","metric_prefix":"api.","interval_sec":300,"fail_after":2,"config":{"url":"https://example.invalid/health","expectStatus":"200"}}
+ph_upsert_collector {"project_id":"<项目ID>","type":"http","name":"健康检查","metric_prefix":"api.","interval_sec":300,"fail_after":4,"config":{"url":"https://example.invalid/health","expectStatus":"200"}}
 ph_run_collector {"id":"<已核对的采集器ID>"}
 ph_push_metrics {"project_id":"<项目ID>","metrics":{"jobs.duration_ms":235}}
 ph_push_metrics {"project_id":"<项目ID>","metrics":{},"history":{"site.traffic_mb":[{"t":1797437100,"v":3.2}]}}

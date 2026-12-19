@@ -11,29 +11,52 @@ fi
 version=${tag#v}
 out="$PWD/release"
 mkdir -p "$out"
+# The website can stage a server patch while retaining signed client manifests.
+# A tag without a matching staged version is still a normal full release.
+server_only=false
+if [[ -f distribution/releases/VERSION && $(<distribution/releases/VERSION) == "$version-"* ]]; then
+  client_version=$(sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([0-9.]+)".*/\1/p' distribution/clients/update-android.json)
+  [[ -n $client_version ]] || exit 1
+  if [[ $client_version != "$version" ]]; then server_only=true; fi
+fi
 case "${1:-}" in
+  scope)
+    if $server_only; then echo server; else echo full; fi
+    ;;
   web)
     bash scripts/test-release.sh
+    (cd web && npm ci --no-audit --no-fund && npm run typecheck && node --test *.test.mjs && npm run build)
+    cp LICENSE web/dist/{install.sh,install-agent.sh,upgrade.sh} "$out/"
+    if $server_only; then
+      cp distribution/releases/VERSION distribution/clients/update-*.json "$out/"
+      exit 0
+    fi
     # Anchor the server build to the tagged commit (UTC), not the CI clock.
     date -u -d "@$(git log -1 --format=%ct)" "+$version-%Y%m%d0000" > "$out/VERSION"
     node -e 'const fs=require("node:fs"), f="./clients/desktop/mygo.json", c=require(f); c.version=process.argv[1]; fs.writeFileSync(f,JSON.stringify(c,null,2)+"\n")' "$version"
-    (cd web && npm ci --no-audit --no-fund && npm run typecheck && node --test *.test.mjs && npm run build)
     (cd clients && npm ci --no-audit --no-fund && npm run assets && ./node_modules/.bin/cap sync android)
-    cp LICENSE web/dist/{install.sh,install-agent.sh,upgrade.sh} "$out/"
     ;;
   go)
+    (cd server && go test ./...)
+    bash scripts/build-server.sh "$out" "$(cat "$out/VERSION")"
+    if $server_only; then
+      cd "$out"
+      test "$(find . -name 'pilothouse-linux-*' | wc -l)" -eq 15
+      sha256sum LICENSE VERSION *.sh pilothouse-linux-* update-*.json > SHA256SUMS
+      sha256sum -c SHA256SUMS
+      exit 0
+    fi
     # MyGo skips the installer on Linux if makensis is absent.
     command -v makensis >/dev/null || { echo 'Install NSIS (makensis) in the Go build image' >&2; exit 1; }
     makensis -VERSION
     echo
-    (cd server && go test ./...)
-    bash scripts/build-server.sh "$out" "$(cat "$out/VERSION")"
     (cd clients/desktop && go tool mygo build -platform windows/amd64,darwin/universal)
     installer="clients/desktop/build/windows-amd64/pilothouse-setup-$version-amd64.exe"
     test -s "$installer" || { echo "MyGo did not generate $installer" >&2; exit 1; }
     cp "$installer" "$out/"
     ;;
   android)
+    if $server_only; then exit 0; fi
     # Sign this runner's Gradle output in a separate, secret-scoped step.
     build_android() (
       cd clients/android
@@ -61,6 +84,7 @@ case "${1:-}" in
     test -s "$apk"
     ;;
   package)
+    if $server_only; then exit 0; fi
     # Ad hoc signing enables Apple Silicon execution without a CI signing identity.
     tools=$(mktemp -d)
     trap 'rm -rf -- "$tools"' EXIT
@@ -76,6 +100,7 @@ case "${1:-}" in
     test -s "pilothouse-setup-$version-amd64.exe"
     ;;
   sign)
+    if $server_only; then exit 0; fi
     : "${PH_CLIENT_SIGNING:?Configure PH_CLIENT_SIGNING in the release secrets}"
     export PH_RELEASE_NOTES="${PH_RELEASE_NOTES:-$(git log -1 --format=%s)}"
     /usr/bin/python3 clients/release.py
@@ -87,5 +112,5 @@ case "${1:-}" in
     sha256sum LICENSE VERSION *.sh pilothouse-* update-*.json > SHA256SUMS
     sha256sum -c SHA256SUMS
     ;;
-  *) echo "Usage: release.sh web|go|android|package|sign" >&2; exit 2 ;;
+  *) echo "Usage: release.sh scope|web|go|android|package|sign" >&2; exit 2 ;;
 esac

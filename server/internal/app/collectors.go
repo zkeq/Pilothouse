@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"math"
 	"net/http"
 	"regexp"
@@ -26,13 +27,24 @@ type CollectResult struct {
 	network *netSample
 }
 
+const probeAttempts = 4 // First probe plus three confirmations.
+
+type probeMode int
+
+const (
+	liveProbe probeMode = iota
+	manualProbe
+	scheduledProbe
+)
+
 // Scheduler runs due collectors.
 type Scheduler struct {
-	app     *App
-	mu      sync.Mutex
-	running map[string]*probeJob
-	sem     chan struct{}
-	prevNet map[netKey]netSample
+	app        *App
+	mu         sync.Mutex
+	running    map[string]*probeJob
+	sem        chan struct{}
+	retryDelay time.Duration
+	prevNet    map[netKey]netSample
 }
 
 type netKey struct {
@@ -46,7 +58,7 @@ type netSample struct {
 }
 
 func NewScheduler(a *App) *Scheduler {
-	return &Scheduler{app: a, running: map[string]*probeJob{}, sem: make(chan struct{}, 8), prevNet: map[netKey]netSample{}}
+	return &Scheduler{app: a, running: map[string]*probeJob{}, sem: make(chan struct{}, 8), retryDelay: 10 * time.Second, prevNet: map[netKey]netSample{}}
 }
 
 func (s *Scheduler) Run(stop <-chan struct{}) {
@@ -101,58 +113,62 @@ func (s *Scheduler) snapshot(id string) (Collector, bool) {
 	return c, found
 }
 func (s *Scheduler) runSnapshot(ctx context.Context, c Collector) (CollectResult, error) {
-	return s.runProbe(ctx, c, nil)
-}
-
-func (s *Scheduler) runProbe(ctx context.Context, c Collector, job *probeJob) (CollectResult, error) {
-	id := c.ID
 	start := time.Now()
 	res := s.execute(ctx, c)
+	if ctx.Err() != nil {
+		return res, ctx.Err()
+	}
+	s.finishProbe(c, res, time.Since(start), manualProbe)
+	return res, nil
+}
+
+func sameProbe(c, current Collector) bool {
+	return current.Enabled && current.Type == c.Type && current.ProjectID == c.ProjectID &&
+		current.ResourceID == c.ResourceID && current.MetricPrefix == c.MetricPrefix &&
+		current.FailAfter == c.FailAfter && maps.Equal(current.Config, c.Config)
+}
+
+// Only a completed scheduled round can change alerts or rule counters.
+// Manual samples still record history. LIVE samples only update the display.
+func (s *Scheduler) finishProbe(c Collector, res CollectResult, duration time.Duration, mode probeMode) {
+	record := mode != liveProbe
+	scheduled := mode == scheduledProbe
+	id := c.ID
 	if res.Status == "" {
 		res.Status = StatusOK
 	}
-	dur := time.Since(start).Milliseconds()
 	now := time.Now()
-	// Live reads update current values without shifting the sampler's clock.
-	record := job == nil || job.record.Load()
 	if res.network != nil {
 		s.networkRates(netKey{id, record}, *res.network, res.Values)
 	}
-	if record {
-		for name, v := range res.Values {
-			if math.IsNaN(v) || math.IsInf(v, 0) {
-				continue
-			}
-			s.app.Store.Metrics.Add(c.ProjectID, c.MetricPrefix+name, now, v)
-		}
-	}
+	accepted := false
 	var failCount, failAfter int
 	_ = s.app.Store.Write(func(st *State) error {
 		x := findCollector(st, id)
-		if x == nil {
+		if x == nil || (mode != manualProbe && !sameProbe(c, *x)) {
 			return nil
 		}
+		accepted = true
 		x.LastRun = &now
 		if record {
 			x.LastRecorded = &now
 		}
 		x.LastStatus = res.Status
 		x.LastMessage = truncate(res.Message, 600)
-		x.LastDuration = dur
+		x.LastDuration = duration.Milliseconds()
 		x.LastValues = res.Values
 		x.LastData = res.Data
 		recordProbe(st, x)
 		if record {
 			recordServiceDay(st, x, now)
 		}
-		if res.Status == StatusDown {
-			x.FailCount++
-		} else {
-			x.FailCount = 0
-		}
-		failCount, failAfter = x.FailCount, x.FailAfter
-		if failAfter <= 0 {
-			failAfter = 2
+		if scheduled {
+			if res.Status == StatusDown {
+				x.FailCount += probeAttempts
+			} else {
+				x.FailCount = 0
+			}
+			failCount, failAfter = x.FailCount, max(probeAttempts, x.FailAfter)
 		}
 		if c.Type == "server" || c.Type == "docker" {
 			if sv := findServer(st, c.Config["serverId"]); sv != nil && c.Type == "server" {
@@ -168,10 +184,23 @@ func (s *Scheduler) runProbe(ctx context.Context, c Collector, job *probeJob) (C
 		}
 		return nil
 	})
+	if !accepted {
+		return
+	}
+	if record {
+		for name, v := range res.Values {
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				continue
+			}
+			s.app.Store.Metrics.Add(c.ProjectID, c.MetricPrefix+name, now, v)
+		}
+	}
 	s.app.Hub().Publish("global", Event{Type: "collector", Data: map[string]any{
 		"id": id, "projectId": c.ProjectID, "serverId": c.Config["serverId"], "type": c.Type, "status": res.Status, "message": res.Message, "values": res.Values, "at": now,
 	}})
-	// alerting
+	if !scheduled {
+		return
+	}
 	src := "collector:" + id
 	if res.Status == StatusDown && failCount >= failAfter {
 		s.app.Alerts.Fire(c.ProjectID, src, "critical", fmt.Sprintf("%s 异常", c.Name), res.Message)
@@ -179,7 +208,6 @@ func (s *Scheduler) runProbe(ctx context.Context, c Collector, job *probeJob) (C
 		s.app.Alerts.Resolve(src)
 	}
 	s.app.Alerts.EvaluateRules(c.ProjectID, prefixValues(c.MetricPrefix, res.Values))
-	return res, nil
 }
 
 func prefixValues(prefix string, v map[string]float64) map[string]float64 {
