@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { notes, render, validateBuild } from './release-notes.mjs'
+import { currentTag, verifyPublished } from './verify-published.mjs'
 
 const tag = 'v0.1.10'
 const linux = '386 amd64 arm armv6 armv7 arm64 loong64 mips mipsle mips64 mips64le ppc64 ppc64le riscv64 s390x'
@@ -40,4 +41,22 @@ test('historical server patches retain the real client version', () => {
     assert.ok(body.includes('/download/v0.1.10/pilothouse-0.1.10.apk'))
     assert.ok(!body.includes('/download/' + version + '/pilothouse-setup'))
   }
+})
+
+test('post-publish checks reject incomplete uploads and stale update manifests', async () => {
+  const version = currentTag.slice(1)
+  const current = files.map(name => name.replace('0.1.10', version))
+  const row = {
+    tag_name: currentTag,
+    ...render('cnb', currentTag, current),
+    assets: current.map(name => ({ name, size: 1 })),
+  }
+  const download = file => Buffer.from(file === 'VERSION' ? version + '-202612190000' :
+    JSON.stringify({version: file === 'update-android.json' ? '0.0.0' : version}))
+  await assert.rejects(verifyPublished('cnb', row, download), /Wrong version for android/)
+  const partial = current.filter(name => !name.endsWith('.apk'))
+  const incomplete = { ...row, ...render('cnb', currentTag, partial),
+    assets: row.assets.filter(a => partial.includes(a.name)) }
+  await assert.rejects(verifyPublished('cnb', incomplete, download), /Missing .*\.apk/)
+  await assert.rejects(verifyPublished('cnb', { ...row, draft: true }, download), /metadata mismatch/)
 })
