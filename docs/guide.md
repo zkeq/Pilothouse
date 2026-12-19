@@ -153,11 +153,13 @@ curl -X POST "${PILOTHOUSE_URL}/api/ingest/${PROJECT_ID}/tasks" \
 
 [GitHub Actions](../.github/workflows/release.yml) 和 [CNB 云原生构建](../.cnb.yml) 在各自仓库收到 `v主版本.次版本.修订号` 标签时运行[同一套构建脚本](../scripts/release.sh)。GitHub 还支持发布正式 Release 或手动选择标签运行。普通分支推送不会发版。
 
-1. 修改 `clients/desktop/mygo.json` 的版本号，在本机验证对应提交。官网可独立发布，不影响 CI 构建。
-2. 在经过验证的提交上创建对应版本标签。将同一标签分别推送到 `github` 和 `cnb` 两个远端。不要移动已发布的标签。
-3. 两边独立构建网页、15 个 Linux 二进制、Windows x64 安装包、macOS 通用应用和 Android APK，并将安装脚本、版本号和校验清单一起发布。服务端版本使用标签版本加提交日期（UTC），如 `0.1.3-202612180000`。
-4. 每条流水线只发布本次 Gradle 编译的 `-unsigned.apk`，安装前须签名。正式签名密钥只保存在本机。按[客户端发布指南](../clients/README.md)在本机独立签名、生成更新清单并发布到官网。用户可[直接安装正式版](https://server.dev-tool.cool/clients/pilothouse-android.apk)。
+每个稳定版本只有一条 Release。服务端和客户端共用版本标签，各有更新日志和下载区。旧版仅更新服务端时，页面标明实际可用的客户端版本。
 
-仓库私有时，匿名安装依赖官网镜像。构建流水线不会自动修改官网或仓库可见性。请将对应版本的 `VERSION`、`SHA256SUMS` 和全部 Linux 文件同步发布到官网 `/releases/`，并保留 `/clients/`。
+1. 在 [release-notes.json](../scripts/release-notes.json) 中以新标签为键，填写标题 `title`、服务端变化 `server` 和客户端变化 `client`。客户端更新弹窗也会显示这段客户端日志。缺少手写条目时，流水线从 Git 提交摘要生成说明。
+2. 验证提交后，将同一个新标签推送到 `github` 和 `cnb` 两个远端。不要移动已发布的标签。构建时从标签读取版本号，服务端另附构建日期标识。
+3. 每条流水线分别构建内置网页的 15 个 Linux 目标、Windows x64 安装程序、macOS 通用 ZIP 和 Android APK。按[客户端发布指南](../clients/README.md)配置签名。缺少签名、安装包不全或版本不一致时，构建会在发布前停止。
+4. 核对两个平台的下载链接和 `SHA256SUMS`。iOS 和 iPadOS 通过 TestFlight 独立分发。
+
+仓库私有时，匿名安装依赖官网镜像。另行同步官网的服务端和客户端安装包、版本清单及校验文件，确保回退下载可用。
 
 从仓库根目录执行 `bash scripts/build-release.sh`。脚本会构建网页端，嵌入 Go 程序，并将 15 个 Linux 目标的二进制、版本号及校验文件写入 `web/dist/releases/`。发布前请检查 [构建脚本](../scripts/build-release.sh) 和 [站点配置](../netlify.toml)。如需更换下载源，可在运行安装脚本时指定 `PILOTHOUSE_BASE_URL`。

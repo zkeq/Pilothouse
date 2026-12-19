@@ -19,7 +19,7 @@ const releases = new Map()
 for (const item of await request('?page=1&page_size=50')) {
   if (!Object.hasOwn(notes, item.tag_name) || item.draft || item.prerelease) continue
   const row = await request('/' + encodeURIComponent(item.id))
-  if (item.tag_name !== row.tag_name || row.draft || row.prerelease || !row.assets?.length) continue
+  if (item.tag_name !== row.tag_name || row.draft || row.prerelease) continue
   releases.set(row.tag_name, row)
 }
 const names = row => row?.assets?.map(a => a.name) ?? []
@@ -34,8 +34,8 @@ for (const [tag, entry] of Object.entries(notes)) {
   const actual = await request(path)
   if (!matches(actual, fields) || actual.tag_name !== tag ||
       JSON.stringify(names(actual).sort()) !== JSON.stringify(names(row).sort())) throw Error('Could not verify ' + tag)
-  console.log('Verified release', tag, actual.assets.length)
-  index.push('## ' + fields.name, '**服务端**', ...entry.server, '**客户端**', ...entry.client)
+  console.log('Verified release', tag, names(actual).length)
+  index.push('## ' + fields.name, fields.body.replace(/^##/gm, '###'))
 }
 if (releases.size === 0) throw Error('No published releases found')
 writeFileSync('web/dist/releases/CHANGELOG.md', index.join('\n\n') + '\n')
