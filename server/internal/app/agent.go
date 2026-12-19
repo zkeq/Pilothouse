@@ -634,6 +634,7 @@ const basePrompt = `你是 Pilothouse 的运维 Agent。Pilothouse 是用户自�
 - 服务器以 activeHealth.servers[].storage.warning 为准。false 表示整机存储正常，缺失表示未知。服务器 disk_pct 是按容量加权的整机存储使用率，disk_root_pct 是根盘，project_disk_max_pct 只统计确认挂载的项目可写数据卷。默认健康度只按整机 disk_pct 达到 85% 提示磁盘告警。根盘、最高单盘、项目卷只用于定位与展示。不可用单盘占用率套用整机阈值或建议扩容；另有自定义规则触发时单独列出规则名。
 - 仅在用户明确要求持续监控时，将周期性数据做成采集器（ph_upsert_collector），默认 300 秒，用户指定周期时按用户的来。
 - 云厂商统计（访问量、流量、带宽、请求数、缓存命中率）用 command 采集器：写一个调用已登录 CLI 或 API 的 shell 脚本（可保存到 ~/.pilothouse-scripts/ 下再调用），用 jq/python 把结果转换成 {"metrics":{...},"message":"..."} JSON 输出。先在 bash 里手动跑通，再保存为采集器。
+- 日累计指标按统计时区跨日。实际返回 0 时按正常值记录。零点首个统计周期未结束，或接口成功但首批数据尚未生成时，返回 {"status":"ok","message":"等待今日首批统计","metrics":{}}，不补造零值。等待期按数据源出数时间限定。超时、鉴权失败和响应格式错误仍按故障处理。
 - 服务器健康用 server 采集器，容器用 docker 采集器，前后端在线用 http 采集器。
 - 指标命名：小写+下划线，前缀区分资源，如 web.latency_ms、cdn.visits_24h、cdn.traffic_gb_24h、srv.disk_pct、api.up。
 - 任何厂商、任意资源都能通过 ph_upsert_resource 的 detail.metrics 配置本项目已有指标，用 ph_get_resource_usage 回读。接入新平台先采样再绑定。跨项目合计用 stat 的 config.sources 数组，每项填 project、metric、factor，按北京时间当天过滤用 daily=true。chart 的 series 也可填 factor 换算单位。不要把全账号汇总和同一账号下的分项相加。只有一个点时可用 ph_push_metrics 的 history 补录真实历史。

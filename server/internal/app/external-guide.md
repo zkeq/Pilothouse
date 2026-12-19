@@ -166,6 +166,8 @@ ph_server_exec {"server_id":"<服务器ID>","command":"cd '<项目目录>' && np
 
 定时采集首次失败后，每隔 10 秒重试一次，最多重试 3 次，成功即停止。每轮只记录最终结果并计算一次阈值规则。fail_after 默认且最低为 4 次连续失败，每轮结束时判断。页面实时刷新和手动试跑不触发或解除告警。业务任务失败仍即时告警。
 
+日累计流量、请求量等指标按数据源时区跨日。真实的零值应返回 `{"status":"ok","metrics":{"traffic_mb":0,"requests":0}}`。首个统计周期尚未结束，或接口成功但首批数据暂未生成时，可在限定的出数等待期内返回 `{"status":"ok","message":"等待今日首批统计","metrics":{}}`。先检查结果列表是否为空，再读取首行。等待期后仍缺数据应标明未采集。超时、鉴权失败、响应格式异常要单独处理。
+
 ph_monitor_resource {"project_id":"<项目ID>","server_id":"<服务器ID>","interval_sec":300}
 ph_monitor_resource {"project_id":"<项目ID>","resource_id":"<容器资源ID>","interval_sec":300}
 ph_upsert_collector {"project_id":"<项目ID>","type":"http","name":"健康检查","metric_prefix":"api.","interval_sec":300,"fail_after":4,"config":{"url":"https://example.invalid/health","expectStatus":"200"}}
