@@ -3,9 +3,32 @@ package app
 import (
 	"context"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 )
+
+// Each delay starts after the preceding failure, not at the start of the round.
+func retrySchedule(raw string, fallback time.Duration) ([probeAttempts - 1]time.Duration, bool) {
+	defaults := [probeAttempts - 1]time.Duration{fallback, fallback, fallback}
+	if raw == "" {
+		return defaults, true
+	}
+	parts := strings.Split(raw, ",")
+	if len(parts) != len(defaults) {
+		return defaults, false
+	}
+	delays := defaults
+	for i, part := range parts {
+		seconds, err := strconv.ParseUint(strings.TrimSpace(part), 10, 32)
+		if err != nil || seconds == 0 {
+			return defaults, false
+		}
+		delays[i] = time.Duration(seconds) * time.Second
+	}
+	return delays, true
+}
 
 // A zero scope is the ordinary scheduler. A host view only needs probes
 // powering its own health, history and container diagram.
@@ -87,6 +110,7 @@ func (s *Scheduler) schedule(id string, scope liveScope) <-chan struct{} {
 // during an actual probe. A transient outage produces no intermediate points.
 func (s *Scheduler) runProbe(c Collector, job *probeJob, stale <-chan time.Time) {
 	var failures []time.Time
+	delays, _ := retrySchedule(c.Config["retryDelays"], s.retryDelay)
 	for attempt := 1; ; attempt++ {
 		select {
 		case s.sem <- struct{}{}:
@@ -124,7 +148,7 @@ func (s *Scheduler) runProbe(c Collector, job *probeJob, stale <-chan time.Time)
 		job.retrying.Store(true)
 		stale = nil
 		select {
-		case <-time.After(s.retryDelay):
+		case <-time.After(delays[attempt-1]):
 		case <-s.app.stop:
 			return
 		}

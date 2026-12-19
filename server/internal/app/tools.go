@@ -85,7 +85,7 @@ var hostTools = []ToolDef{
 			"id": pStr("更新时传"), "project_id": pStr("项目 ID"), "resource_id": pStr("关联资源 ID"), "name": pStr("名称"),
 			"type":         pEnum("采集类型", "http", "server", "docker", "command", "ssh_command", "push"),
 			"interval_sec": pNum("采集周期秒数，默认 300"), "metric_prefix": pStr("指标前缀，如 web. / api. / srv."),
-			"config": pFreeObj("类型相关配置，值均为字符串"), "fail_after": pNum("连续失败告警门槛，默认且最低 4 次。定时采集失败每隔 10 秒重试，最多 3 次，每轮结束时判断"), "enabled": pBool("是否启用，默认 true"),
+			"config": pFreeObj("类型相关配置，值均为字符串。定时采集可用 retryDelays 指定三次重试各自等待的正整数秒数，如 10,30,60。更新同一采集器可只传此配置项，空字符串恢复默认 10,10,10。"), "fail_after": pNum("连续失败告警门槛，默认且最低 4 次。定时采集失败后最多重试 3 次，每轮结束时判断"), "enabled": pBool("是否启用，默认 true"),
 		}, "project_id", "name", "type")},
 	{Name: "ph_run_collector", Label: "立即采集", Description: "立即运行一次采集器并返回结果，用于验证配置。",
 		Parameters: obj(map[string]any{"id": pStr("采集器 ID")}, "id")},
@@ -713,6 +713,7 @@ func proposeCollector(s *State, args map[string]any) (proposed Collector, previo
 		proposed = Collector{ID: NewID("col"), CreatedAt: time.Now(), Enabled: true, Interval: s.Settings.DefaultInterval, FailAfter: probeAttempts, Config: map[string]string{}, LastStatus: StatusUnknown}
 	}
 	x := &proposed
+	previousType := x.Type
 	x.ProjectID = pid
 	for k, ptr := range map[string]*string{"resource_id": &x.ResourceID, "name": &x.Name, "type": &x.Type, "metric_prefix": &x.MetricPrefix} {
 		if aHas(args, k) {
@@ -735,7 +736,24 @@ func proposeCollector(s *State, args map[string]any) (proposed Collector, previo
 		x.Enabled = aBool(args, "enabled", true)
 	}
 	if aHas(args, "config") {
-		x.Config = aStrMap(args, "config")
+		cfg := aStrMap(args, "config")
+		raw, present := cfg["retryDelays"]
+		// A schedule-only change should not require an Agent to copy credentials.
+		if previous != "" && present && len(cfg) == 1 && x.Type == previousType {
+			x.Config["retryDelays"] = raw
+		} else {
+			if !present && x.Type != "push" && x.Config["retryDelays"] != "" {
+				cfg["retryDelays"] = x.Config["retryDelays"]
+			}
+			x.Config = cfg
+		}
+	}
+	if x.Config["retryDelays"] == "" {
+		delete(x.Config, "retryDelays")
+	} else if x.Type == "push" {
+		return Collector{}, "", errors.New("push 采集器不主动检测，不能设置 retryDelays")
+	} else if _, ok := retrySchedule(x.Config["retryDelays"], 0); !ok {
+		return Collector{}, "", errors.New("config.retryDelays 需要三个以逗号分隔的正整数秒数，例如 10,30,60")
 	}
 	if (x.Type == "server" || x.Type == "docker" || x.Type == "ssh_command") && findServer(s, x.Config["serverId"]) == nil {
 		return Collector{}, "", fmt.Errorf("config.serverId=%q 不是已接入的服务器", x.Config["serverId"])

@@ -8,8 +8,72 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
+
+func TestPerCollectorRetryTiming(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, _ := testAgent(t)
+		// An invalid URL fails immediately without an external connection.
+		a.Store.Write(func(st *State) error {
+			st.Collectors = []*Collector{
+				{ID: "slow", ProjectID: "p", Type: "http", Enabled: true, Interval: 60, Config: map[string]string{"url": ":", "retryDelays": "10,30,60"}},
+				{ID: "normal", ProjectID: "p", Type: "http", Enabled: true, Interval: 60, Config: map[string]string{"url": ":"}},
+			}
+			return nil
+		})
+		start := time.Now()
+		slow := a.Scheduler.schedule("slow", liveScope{})
+		<-a.Scheduler.schedule("normal", liveScope{})
+		if time.Since(start) != 30*time.Second {
+			t.Fatal("default changed")
+		}
+		time.Sleep(30 * time.Second)
+		if a.Scheduler.schedule("slow", liveScope{}) != slow {
+			t.Fatal("overlapping retry round")
+		}
+		a.Store.Read(func(st *State) {
+			if len(st.Alerts) != 1 || st.Alerts[0].Source != "collector:normal" {
+				t.Error("alerted too soon")
+			}
+		})
+		<-slow
+		a.Store.Read(func(st *State) {
+			if len(st.Alerts) != 2 || len(st.Alerts[1].FailedProbes) != 4 {
+				t.Fatal("expected a single confirmed alert per collector")
+			}
+			for i, sec := range []int{0, 10, 40, 100} {
+				if st.Alerts[1].FailedProbes[i].Sub(start) != time.Duration(sec)*time.Second {
+					t.Errorf("wrong time for attempt %d", i+1)
+				}
+			}
+		})
+	})
+}
+
+func TestAgentRetryPatch(t *testing.T) {
+	c := &Collector{ID: "check", ProjectID: "p", Type: "http", Interval: 60, Config: map[string]string{"url": "https://example.invalid", "header.Authorization": "saved"}}
+	st := &State{Projects: []*Project{{ID: "p"}}, Collectors: []*Collector{c}}
+	patch := func(delays string) (Collector, error) {
+		next, _, err := proposeCollector(st, map[string]any{"id": "check", "project_id": "p", "name": "Gateway", "type": "http", "config": map[string]any{"retryDelays": delays}})
+		return next, err
+	}
+	for _, bad := range []string{"1,2", "10,0,60", "-1,10,60", "a,b,c", "1,2,3,4"} {
+		if _, err := patch(bad); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	next, err := patch("10,30,60")
+	if err != nil || next.Config["header.Authorization"] != "saved" || next.Interval != 60 || next.Config["retryDelays"] != "10,30,60" || c.Config["retryDelays"] != "" {
+		t.Fatal("unsafe config patch", err)
+	}
+	st.Collectors[0] = &next
+	reset, err := patch("")
+	if err != nil || reset.Config["retryDelays"] != "" || reset.Config["url"] != c.Config["url"] {
+		t.Fatal("reset failed", err)
+	}
+}
 
 func TestConfirmedFailureAndRecoveryReceipts(t *testing.T) {
 	a, calls := retryApp(t, func(n int32) int {
