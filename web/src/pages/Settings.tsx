@@ -3,8 +3,9 @@ import { BoardStudio } from "../components/WidgetStudio";
 import { ServerUpdate } from "../components/ServerUpdate";
 import { clientVersion, clientZoom, setClientZoom, watchZoom, maxZoom, isIOS } from "../lib/native";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { ZoomIn, Minus } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { ZoomIn, Minus, Compass } from "lucide-react";
+import { useLocation, useNavigate, useOutletContext } from "react-router-dom";
+import type { GuideControls } from "../components/SetupGuide";
 import { useQueryClient } from "@tanstack/react-query";
 import { Bot, BellRing, Cpu, Download, Loader2, LogOut, Pencil, Plus, RefreshCw, Send, Trash2, Check, ChevronDown, Link2 } from "lucide-react";
 import { useAgentStatus, useChannels, useSettings, useInvalidate, useOverview } from "../lib/queries";
@@ -27,9 +28,10 @@ function ClientScale() {
   </Section>;
 }
 
-function Section({ icon, title, desc, children }: { icon: ReactNode; title: string; desc?: string; children: ReactNode }) {
+function Section({ id, icon, title, desc, children }: { id?: string; icon: ReactNode; title: string; desc?: string; children: ReactNode }) {
+  const guide = useOutletContext<GuideControls>();
   return (
-    <section className="panel" style={{ marginBottom: 16 }}>
+    <section id={id} className="panel" style={{ marginBottom: 16 }}>
       <div className="panel-head" style={{ paddingTop: 16 }}>
         <div className="row" style={{ gap: 10 }}>
           <span style={{ color: "var(--accent)" }}>{icon}</span>
@@ -43,6 +45,8 @@ function Section({ icon, title, desc, children }: { icon: ReactNode; title: stri
       </div>
       <div className="panel-body" style={{ paddingTop: 16 }}>
         {children}
+        {id && guide.paused && location.hash === "#" + id &&
+          <button className="btn guide-back" onClick={guide.open}><Compass size={15}/>返回引导</button>}
       </div>
     </section>
   );
@@ -583,6 +587,11 @@ function ConnectionSection() {
 }
 
 export default function SettingsPage() {
+  const guide = useOutletContext<GuideControls>();
+  const { hash, key } = useLocation();
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" });
+  }, [hash, key]);
   return (
     <div style={{ maxWidth: 940 }}>
       <div className="page-head">
@@ -590,6 +599,7 @@ export default function SettingsPage() {
           <div className="eyebrow">配置</div>
           <h1>设置</h1>
         </div>
+        <button className="btn" onClick={guide.open}><Compass size={15}/>使用引导</button>
       </div>
       {clientVersion && <ClientScale/>}
       {isIOS && <Section icon={<Download size={18} />} title="客户端更新" desc={`Pilothouse ${clientVersion} · iOS 测试版`}>
@@ -603,16 +613,16 @@ export default function SettingsPage() {
       <Section icon={<Download size={18} />} title="服务端升级" desc="打开设置时自动检查新版本">
         <ServerUpdate />
       </Section>
-      <Section icon={<Pencil size={18}/>} title="看板组件" desc="绑定采集指标，自定义首页和项目的图表、布局与展示代码">
+      <Section id="widgets" icon={<Pencil size={18}/>} title="看板组件" desc="绑定采集指标，自定义首页和项目的图表、布局与展示代码">
         <BoardStudio />
       </Section>
-      <Section icon={<Cpu size={18} />} title="模型">
+      <Section id="model" icon={<Cpu size={18} />} title="模型">
         <ModelSection />
       </Section>
       <Section icon={<Bot size={18} />} title="Agent 引擎" desc="服务端使用 oh-my-pi 作为编程与运维执行工具">
         <EngineSection />
       </Section>
-      <Section icon={<BellRing size={18} />} title="通知渠道" desc="告警、任务失败、授权请求的推送目标">
+      <Section id="channels" icon={<BellRing size={18} />} title="通知渠道" desc="告警、任务失败、授权请求的推送目标">
         <ChannelsSection />
       </Section>
       <Section icon={<RefreshCw size={18} />} title="通用">

@@ -3,20 +3,13 @@ import { ThemeSwitch } from "../components/ThemeSwitch";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, ArrowUpRight, Copy, Download, Github, GitBranch, Loader2, Plug, Trash2, PlayCircle, Terminal, ShieldCheck } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Copy, Github, GitBranch, Loader2, Plug, Trash2, PlayCircle, Terminal, ShieldCheck } from "lucide-react";
 import { ApiError, probe } from "../lib/api";
 import { addConnection, DEMO_CONNECTION, listConnections, normalizeUrl, parseConnectionCode, PUBLIC_SITE, removeConnection, setActive } from "../lib/conn";
 import { Field, Logo, toast } from "../components/ui";
 import { cx } from "../lib/format";
 import { isIOS } from "../lib/native";
-
-const downloadsBase = import.meta.env.VITE_CLIENT_DOWNLOAD_BASE || PUBLIC_SITE + "/clients";
-const platforms = [
-  { id: "windows", name: "Windows", detail: "x64 · EXE", file: "pilothouse-windows-x64.exe" },
-  { id: "macos", name: "macOS", detail: "通用版 · DMG", file: "pilothouse-macos-universal.dmg" },
-  { id: "android", name: "Android", detail: "安卓 · APK", file: "pilothouse-android.apk" },
-  { id: "ios", name: "iOS", detail: "TestFlight", url: "https://testflight.apple.com/join/T81B5MzK" },
-];
+import { ClientDownloads } from "../components/ClientDownloads";
 
 function CopyLine({ cmd }: { cmd: string }) {
   return (
@@ -135,16 +128,7 @@ export default function Connect() {
           <h1>项目运行，一目了然。</h1>
           <p>从流量变化到任务告警，滑动查看示例。连接后，直接告诉 Agent 你想看什么。</p>
           <MonitorShowcase />
-          {!isIOS && <nav className="client-downloads" aria-label="下载客户端">
-            <h2><Download size={16} aria-hidden="true" />下载客户端</h2>
-            {platforms.map(({id, name, detail, file, url}) => (
-              <a key={id} href={url ?? downloadsBase + "/" + file} download={file ? true : undefined}
-                 target={url ? "_blank" : undefined} rel={url ? "noopener noreferrer" : undefined}>
-                <svg width="26" height="26" aria-hidden="true"><use href={"/platforms.svg#" + id} /></svg>
-                <span>{name}</span><small>{detail}</small>
-              </a>
-            ))}
-          </nav>}
+          {!isIOS && <ClientDownloads />}
           <div className="setup-guide">
             <h2><Terminal size={16} />在 Linux 服务器安装</h2>
             <CopyLine cmd={"curl -fsSL " + PUBLIC_SITE + "/install.sh | sudo bash"} />

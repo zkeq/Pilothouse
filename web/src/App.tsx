@@ -43,7 +43,7 @@ export default function App() {
       <Routes>
         <Route path="/connect" element={<Connect />} />
         {authed ? (
-          <Route element={<Shell key={conn!.id} />}>
+          <Route element={<Shell key={conn.id} conn={conn} />}>
             <Route index element={<Overview />} />
             <Route path="health" element={<SystemHealth />} />
             <Route path="projects" element={<Projects />} />

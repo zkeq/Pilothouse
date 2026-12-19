@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useMatch } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Gauge, Server, PanelsTopLeft, Bell, Settings, Sparkles, FolderKanban, RefreshCw, ChevronDown, PlugZap } from "lucide-react";
+import { Gauge, Server, PanelsTopLeft, Bell, Settings, Sparkles, FolderKanban, RefreshCw, ChevronDown, PlugZap, Compass } from "lucide-react";
+import { SetupGuide, useSetupGuide } from "./SetupGuide";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { ProjectActions } from "../pages/Projects";
 import { subscribe } from "../lib/api";
-import { activeConnection } from "../lib/conn";
+import type { Connection } from "../lib/conn";
 import { useAlertCount, useOverview, useProject } from "../lib/queries";
 import { AgentChat } from "./AgentChat";
 import { Lamp, Logo, toast } from "./ui";
@@ -80,20 +81,20 @@ function useLiveUpdates(setLive: (v: boolean) => void) {
   }, [qc, setLive]);
 }
 
-export function Shell() {
+export function Shell({ conn }: { conn: Connection }) {
   const [live, setLive] = useState(false);
-  const [dock, setDock] = useState(false);
+  const [dock, setDock] = useState<string | null>(null);
   useLiveUpdates(setLive);
   const loc = useLocation();
   const pm = useMatch("/projects/:id/*");
   const projectId = pm?.params.id;
-  const { data, isFetching } = useOverview(!projectId && loc.pathname !== "/health");
+  const { data, isFetching, isSuccess } = useOverview(!projectId && loc.pathname !== "/health");
   const { data: count } = useAlertCount(!!projectId);
   const { data: project, isFetching: fetchingProject } = useProject(projectId);
   const alerts = (projectId ? count : undefined) ?? data?.kpi.openAlerts ?? 0;
-  const conn = activeConnection();
+  const guide = useSetupGuide(conn, loc.pathname === "/" && isSuccess && !!data);
 
-  useEffect(() => setDock(false), [loc.pathname]);
+  useEffect(() => setDock(null), [loc.pathname]);
 
   const qc = useQueryClient();
 
@@ -108,7 +109,7 @@ export function Shell() {
     { to: "/settings", label: "设置", icon: Settings },
   ];
   const home = loc.pathname === "/";
-  const demo = conn?.kind === "demo";
+  const demo = conn.kind === "demo";
   const inChat = loc.pathname.endsWith("/agent");
   const links = nav.map(n => (
     <NavLink key={n.to} to={n.to} title={n.label} className="nav-link">
@@ -135,21 +136,26 @@ export function Shell() {
             <ChevronDown size={13}/>
           </NavLink>
           <div className="grow" />
+          {guide.paused && <button className="btn guide-resume" onClick={guide.open} aria-label="继续引导" title="继续引导">
+            <Compass size={17}/><span>继续引导</span>
+          </button>}
           <button className="btn icon hide-sm" aria-label="刷新数据" title="刷新数据" onClick={() => qc.invalidateQueries()}>
             <RefreshCw size={16} className={(projectId ? fetchingProject : isFetching) ? "spin" : ""} />
           </button>
           <ThemeSwitch />
           <NavLink to="/settings" aria-label="设置" className="btn icon mobile-settings"><Settings size={18} /></NavLink>
-          {!inChat && <button className="btn agent-open" onClick={() => setDock(true)} aria-label={project ? "快速提问" : "打开 Agent"}><Sparkles size={15} />{project ? "快速提问" : "Agent"}</button>}
+          {!inChat && <button className="btn agent-open" onClick={() => setDock("")} aria-label={project ? "快速提问" : "打开 Agent"}><Sparkles size={15} />{project ? "快速提问" : "Agent"}</button>}
           {home && <ProjectActions compact />}
         </header>
-        <main className="main"><Outlet /></main>
+        <main className="main"><Outlet context={guide} /></main>
       </div>
       <nav className="tabbar" aria-label="主导航">{links.slice(0,-1)}</nav>
-      {dock && <>
-        <div className="overlay" style={{ zIndex: 65 }} onClick={() => setDock(false)} />
+      {guide.visible && <SetupGuide guide={guide} overview={data} onDraft={setDock} />}
+      {dock !== null && <>
+        <div className="overlay" style={{ zIndex: 65 }} onClick={() => setDock(null)} />
         <aside className="drawer" aria-label="Agent">
-          <AgentChat key={projectId ?? "global"} projectId={projectId ?? ""} projectName={project?.summary.project.name} onClose={() => setDock(false)} />
+          <AgentChat key={dock || projectId || "global"} projectId={dock ? "" : projectId} projectName={dock ? undefined : project?.summary.project.name}
+            initialDraft={dock} onClose={() => setDock(null)} />
         </aside>
       </>}
     </div>
