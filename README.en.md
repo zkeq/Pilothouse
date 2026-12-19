@@ -35,9 +35,13 @@
   <a href="https://testflight.apple.com/join/T81B5MzK">iOS · TestFlight</a>
 </p>
 
-## 🖥️ Screenshots
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/screenshots/overview-dark.png" />
+  <img alt="Pilothouse overview with project traffic, service health and alerts" src="./docs/screenshots/overview.png" width="100%" />
+</picture>
 
-Open any screenshot at 2560 × 1440 or [explore the demo](https://server.dev-tool.cool/?demo=1). All screenshots use sample data. The interface is in Simplified Chinese.
+<details>
+<summary><strong>View all 9 screenshots</strong> · 2560 × 1440 · Sample data · Simplified Chinese UI</summary>
 
 <table>
   <tr>
@@ -57,20 +61,56 @@ Open any screenshot at 2560 × 1440 or [explore the demo](https://server.dev-too
   </tr>
 </table>
 
-## 🧭 Monitoring and troubleshooting
+</details>
 
-| Feature | What you can do |
-| --- | --- |
-| 🗺️ System health | See dependencies grouped by host, cloud provider and resource type alongside server load and per-project traffic. The view refreshes every 15 seconds. Hover to highlight a project or click to open it. |
-| 🔗 Project topology | Pan and zoom across domains, CDNs, containers and databases. Click a node for resource details or its Git icon to open the repository. |
-| 📊 Traffic and usage | Select a project in the stacked bars, trend lines or rankings to highlight it across all three. The default window is 24 hours, with options from 1 hour to 30 days. Switch from cumulative values to increments over 5, 15, 30 or 60 minutes. |
-| ☁️ Infrastructure | Inspect host and Docker metrics including CPU, memory, disk and network activity. CDN details query the provider on demand. Home charts use stored samples. Metrics and time ranges depend on the source. |
-| 🧩 Custom widgets | Combine stats, charts, rankings and Markdown or draw your own views with React JSX and SVG. Set desktop and mobile layouts separately and save them on the server. |
-| 📡 Data sources | Collect over HTTP or SSH, inspect Docker, run commands or push metrics from your application. Use scripts to query other providers and third-party APIs. |
-| 📋 Background jobs | Filter job cards by status and inspect progress, duration, logs and errors. Connect failures to alerts. |
-| 🔔 Notifications | Configure thresholds, project scope and severity. Send alerts to Feishu, WeCom, DingTalk, Telegram, Bark or webhooks. Write JavaScript for custom SMS gateways. |
-| 🤖 Built-in and external agents | Use full-screen chat with streamed replies, command output and approval prompts. Agents can maintain collectors, dashboards, rules, notifications and project notes. Give each external agent a scoped, revocable key. |
-| 📱 Apps and themes | Switch between light and dark on the web, Windows, macOS and Android. Native apps offer interface zoom, release notes, download progress and cancellation. |
+## 🧭 All your projects in one dashboard
+
+🗺️ **See what's affected** — Select a host on the [project map](./docs/screenshots/project.png) to trace its containers, APIs and CDN dependencies.
+
+📱 **Investigate from your phone** — Ask the agent to check job logs against the deployed version and draft a [ticket for Codex](./docs/screenshots/ticket.png).
+
+🧩 **Build a dashboard with an agent** — Describe a metric. The agent can write the collector, draw the chart and add it to a [shared page](https://server.dev-tool.cool/status#demo_sample).
+
+<details>
+<summary><strong>Explore all 21 features</strong> · Monitoring · Widgets · Alerts · Agents · Apps</summary>
+
+### 📊 Overview and system topology
+
+- 📊 **Dashboard** — Check project health, job success rates and open alerts. Sort projects with issues first.
+- 📈 **Traffic trends** — Linked bars, lines and rankings show totals or increments over 5, 15, 30 or 60 minutes.
+- 🌐 **System health** — See every project, server and cloud resource on one map that refreshes every 15 seconds.
+- 🔗 **Project highlighting** — Hover over a domain to highlight the project's dependencies. Click to open the project.
+
+### 🗺️ Projects, servers and cloud resources
+
+- 🗺️ **Project topology** — Pan and zoom, click a node for metrics or follow its Git icon to the repository.
+- 🖥️ **Server dashboard** — See which projects run on each host and track CPU, memory, disk and network usage.
+- 🐳 **Docker monitoring** — Match containers with patterns like `api-*` to keep tracking them across deployments.
+- ☁️ **CDN usage** — Check traffic, bandwidth and request counts by domain for EdgeOne and DogeCloud.
+- 📋 **Jobs and logs** — Filter jobs by status and inspect progress, duration, logs and errors on each card.
+
+### 🧩 Data sources, widgets and sharing
+
+- 📡 **Collectors** — Use HTTP, SSH, Docker and scripts, push metrics from your app or query third-party APIs.
+- 🧩 **Custom widgets** — Write cards in React JSX, SVG or Markdown and set separate mobile and desktop layouts.
+- 📺 **Shared dashboards** — Combine widgets across projects in a status page anyone with the link can view or embed.
+- 🔐 **Sharing controls** — Server IPs are masked. Choose whether to show job logs and rotate or disable links anytime.
+
+### 🔔 Alerts, notifications and safeguards
+
+- 🚨 **Alert rules** — Set thresholds and severity per project. Failed scheduled checks retry first. Job failures alert immediately.
+- 📲 **Notifications** — Use Feishu, WeCom, DingTalk, Telegram, Bark or webhooks, or connect an SMS provider with JavaScript.
+- 🛡️ **Project memory and safeguards** — Save deployment notes and require jobs to finish before a restart action can run.
+
+### 🤖 Agents, Git and incident tickets
+
+- 🤖 **Built-in agent** — Troubleshoot with models like DeepSeek. View streamed replies, command output and approvals in full screen.
+- 🔌 **External agents** — Give tools like Codex revocable keys with separate permissions for dashboard editing and server operations.
+- 🌿 **Git tracking** — Compare branch commits with deployment reports from CI to check which version is live.
+- 🎫 **Incident tickets** — Collect logs, code changes and suggested fixes in a ticket, then copy it to Codex in one click.
+- 📱 **Platforms** — Switch between light and dark themes on the web, Windows, macOS, Android, iPhone and iPad.
+
+</details>
 
 ## 🚀 Quick start
 
