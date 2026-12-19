@@ -77,20 +77,24 @@ export function render(platform, tag, files, clientFiles = files) {
   return { name: title, body }
 }
 
-// A stable release must carry one matching set of server and signed client assets.
-export function validateBuild(tag, files, read) {
+const targets = ['android', 'darwin-universal', 'windows-amd64']
+export function requiredAssets(tag) {
   const version = tag.slice(1)
-  if (notes[tag]?.clientTag) throw Error('Historical server-only tag: ' + tag)
-  const targets = ['android', 'darwin-universal', 'windows-amd64']
-  const required = [
-    'VERSION', 'SHA256SUMS', 'install.sh', 'upgrade.sh', 'install-agent.sh',
+  return [
+    'LICENSE', 'VERSION', 'SHA256SUMS', 'install.sh', 'upgrade.sh', 'install-agent.sh',
     ...architectures.map(a => 'pilothouse-linux-' + a),
     ...targets.map(t => 'update-' + t + '.json'),
     ...targets.slice(1).map(t => 'pilothouse-' + version + '-' + t + '.tar.gz'),
     'pilothouse-setup-' + version + '-amd64.exe', 'pilothouse-' + version + '-darwin-universal.zip',
     'pilothouse-' + version + '.apk',
   ]
-  for (const file of required) if (!files.includes(file)) throw Error('Missing ' + file)
+}
+
+// A stable release must carry one matching set of server and signed client assets.
+export function validateBuild(tag, files, read) {
+  const version = tag.slice(1)
+  if (notes[tag]?.clientTag) throw Error('Historical server-only tag: ' + tag)
+  for (const file of requiredAssets(tag)) if (!files.includes(file)) throw Error('Missing ' + file)
   if (!read('VERSION').trim().startsWith(version + '-')) throw Error('Wrong server version')
   for (const target of targets) {
     if (JSON.parse(read('update-' + target + '.json')).version !== version) throw Error('Wrong version for ' + target)

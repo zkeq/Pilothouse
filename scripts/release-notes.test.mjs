@@ -6,7 +6,7 @@ import { currentTag, verifyPublished } from './verify-published.mjs'
 const tag = 'v0.1.10'
 const linux = '386 amd64 arm armv6 armv7 arm64 loong64 mips mipsle mips64 mips64le ppc64 ppc64le riscv64 s390x'
   .split(' ').map(arch => 'pilothouse-linux-' + arch)
-const server = ['VERSION', 'SHA256SUMS', 'install.sh', 'install-agent.sh', 'upgrade.sh', ...linux]
+const server = ['LICENSE', 'VERSION', 'SHA256SUMS', 'install.sh', 'install-agent.sh', 'upgrade.sh', ...linux]
 const client = ['pilothouse-setup-0.1.10-amd64.exe', 'pilothouse-0.1.10-darwin-universal.zip',
   'pilothouse-0.1.10.apk', 'update-android.json', 'update-darwin-universal.json', 'update-windows-amd64.json',
   'pilothouse-0.1.10-windows-amd64.tar.gz', 'pilothouse-0.1.10-darwin-universal.tar.gz']
