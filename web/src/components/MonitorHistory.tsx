@@ -44,6 +44,9 @@ export function MonitorHistory({id}:{id:string}) {
     <div className="monitor-meta"><StatusPill status={data.status}/><span>{[data.host,data.project,data.container].filter(Boolean).join(" · ")}</span>
       <small className="muted">{relTime(data.lastRun)}采样</small>
     </div>
+    {!isHost && data.lastData?.matchedContainer && <div className="monitor-meta">
+      <small className="muted">本次匹配</small><span>{data.lastData.matchedContainer}</span>
+    </div>}
     {isHost ? <ServerUsage monitor={data} projectNames={{[data.projectId]:data.project}} compact/> :
       <div><NodeUsage values={v}/>
         <div className="monitor-quick">

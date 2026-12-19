@@ -25,7 +25,7 @@ func (s *Scheduler) storageProbe(c Collector) (string, []string, map[string]stri
 	var names, ids []string
 	s.app.Store.Read(func(st *State) {
 		for _, res := range st.Resources {
-			if res.ServerID == c.Config["serverId"] && contains(res.ProjectIDs, c.ProjectID) && res.Container != "" && !strings.HasPrefix(res.Container, "-") {
+			if res.ServerID == c.Config["serverId"] && contains(res.ProjectIDs, c.ProjectID) && validContainerSelector(res.Container) {
 				names = append(names, shellQuote(res.Container))
 				ids = append(ids, res.ID)
 				labels[res.ID] = res.Name
@@ -35,7 +35,7 @@ func (s *Scheduler) storageProbe(c Collector) (string, []string, map[string]stri
 	if len(ids) == 0 {
 		return "", nil, nil
 	}
-	script := `
+	script := dockerResolver + `
 echo "@@volumes"
 ph_disk() {
   [ -n "$3" ] && [ -d "$3" ] || return 0
@@ -43,7 +43,8 @@ ph_disk() {
 }
 ph_disk -1 runtime "$(docker info --format '{{.DockerRootDir}}' 2>/dev/null)"
 idx=0
-for name in ` + strings.Join(names, " ") + `; do
+for selector in ` + strings.Join(names, " ") + `; do
+  name=$(ph_container "$selector" 2>/dev/null) || { idx=$((idx+1)); continue; }
   docker inspect --type container -f '{{range .Mounts}}{{if .RW}}{{println .Source}}{{end}}{{end}}' "$name" 2>/dev/null | while IFS= read -r src; do
     ph_disk "$idx" volume "$src"
   done

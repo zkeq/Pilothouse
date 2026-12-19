@@ -149,6 +149,12 @@ curl -X POST "${PILOTHOUSE_URL}/api/ingest/${PROJECT_ID}/tasks" \
 
 ## 从源码构建
 
+### 容器名随部署变化
+
+把资源的 `container` 和 Docker 采集器的 `config.container` 都设为 `api-bg-*`，每次采样会重新查找运行中的容器。`*` 可以出现在名称中间或末尾，也可以放在开头，但需要保留能区分服务的固定片段。
+
+新旧版本并存时优先选择最新创建且健康的容器，未配置健康检查的运行实例也视为可用。所有匹配实例都未就绪时，显示最新运行实例的状态。没有匹配时沿用采集失败重试机制。每次只采一个实例，需要逐副本监控时请分别配置。
+
 ### 发版
 
 [GitHub Actions](../.github/workflows/release.yml) 和 [CNB 云原生构建](../.cnb.yml) 在各自仓库收到 `v主版本.次版本.修订号` 标签时运行[同一套构建脚本](../scripts/release.sh)。GitHub 还支持发布正式 Release 或手动选择标签运行。普通分支推送不会发版。

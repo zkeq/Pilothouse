@@ -22,6 +22,8 @@ ph_upsert_resource {"project_ids":["<项目ID>"],"kind":"container","provider":"
 ph_upsert_resource {"project_ids":["<项目ID>"],"kind":"database","provider":"docker","name":"共享数据库","container":"<数据库容器>","server_id":"<服务器ID>"}
 ph_upsert_resource {"project_ids":["<项目ID>"],"kind":"cdn","name":"公开入口","endpoint":"<实际域名>"}
 
+滚动发布会改变容器名时，将资源的 container 和对应 docker 采集器的 config.container 设为同一模式，例如 api-bg-*。星号匹配零个或多个字符，按完整名称匹配，不支持单独的 *。每次采样优先选最新创建且健康或未设健康检查的运行中容器，新容器启动中时保留可用旧实例。没有就绪实例时报告最新运行实例的实际健康状态，无匹配则报异常。每个模式只监控一个实例，不汇总多副本。更新原资源和采集器时分别传原 id，保留 serverId 和指标前缀。
+
 项目同名可能复用。更新项目或资源时传原 id，沿用未修改的字段。资源的 project_ids 是完整所属项目列表，更新共享节点时保留其他项目。server_id 决定服务器外框，传空字符串解除绑定。CDN 和域名是独立节点。没有域名的客户端不加虚构入口。添加服务器资源节点不能建立 SSH 连接，首次接入见运维章节或请用户在「服务器 → 添加服务器」录入。
 
 ### 4. 把每个项目的架构和流量画出来

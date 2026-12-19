@@ -536,13 +536,10 @@ func (s *Scheduler) collectDocker(ctx context.Context, c Collector, timeout time
 		return CollectResult{Status: StatusDown, Message: "未找到服务器 " + c.Config["serverId"]}
 	}
 	name := c.Config["container"]
-	if name == "" {
-		return CollectResult{Status: StatusDown, Message: "未配置容器名"}
+	if !validContainerSelector(name) {
+		return CollectResult{Status: StatusDown, Message: "请指定容器名或包含固定名称片段的 * 通配符"}
 	}
-	q := shellQuote(name)
-	script := "docker inspect -f '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{.RestartCount}}|{{.State.StartedAt}}' " + q +
-		" && docker stats --no-stream --format '{{json .}}' " + q
-	res, err := s.app.SSH.Run(ctx, sv, script, timeout)
+	res, err := s.app.SSH.Run(ctx, sv, dockerProbeScript(name), timeout)
 	if err != nil {
 		return CollectResult{Status: StatusDown, Message: "连接失败: " + err.Error(), Values: map[string]float64{"up": 0}}
 	}
@@ -598,13 +595,19 @@ func (s *Scheduler) collectDocker(ctx context.Context, c Collector, timeout time
 		status = StatusWarn
 	}
 	msg := "容器 " + state
+	var data any
+	if strings.Contains(name, "*") && len(parts) > 4 {
+		matched := strings.TrimPrefix(strings.TrimSpace(parts[4]), "/")
+		data = map[string]string{"matchedContainer": matched}
+		msg = "容器 " + matched + " · " + state
+	}
 	if health != "" {
 		msg += " (" + health + ")"
 	}
 	if state == "running" {
 		msg += fmt.Sprintf(" · CPU %.1f%% · 内存 %.0fMB", vals["cpu_pct"], vals["mem_mb"])
 	}
-	return CollectResult{Status: status, Message: msg, Values: vals}
+	return CollectResult{Status: status, Message: msg, Values: vals, Data: data}
 }
 
 func parsePct(s string) float64 {

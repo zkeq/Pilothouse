@@ -63,7 +63,7 @@ var hostTools = []ToolDef{
 			"kind":     pEnum("资源角色", "frontend", "backend", "cdn", "server", "container", "database", "domain", "queue", "storage", "other"),
 			"provider": pStr("厂商/平台，如 edgeone, cloudflare, tencentcloud, aliyun, docker, vercel, self"),
 			"name":     pStr("显示名"), "endpoint": pStr("访问地址/域名/区域 ID"), "server_id": pStr("实际部署的服务器 ID，用于架构图同机分组，可用 ph_get_topology 查询。留空解除关联。"),
-			"container": pStr("容器名"), "upstream": pStr("请求的下一跳资源 ID"), "meta": pFreeObj("其他键值，如 zone_id、site_id、region"), "notes": pStr("备注"),
+			"container": pStr("容器名，滚动发布可用 api-bg-*，应与采集器的 config.container 一致"), "upstream": pStr("请求的下一跳资源 ID"), "meta": pFreeObj("其他键值，如 zone_id、site_id、region"), "notes": pStr("备注"),
 			"detail": pFreeObj("任意资源详情。{title,metrics:[{metric,label,unit,agg}]}，metric 取项目内指标名，agg 支持 last/max/avg/min/sum/delta。传 {} 恢复自动。"),
 		}, "project_ids", "kind", "name")},
 	{Name: "ph_request_server", Label: "请求服务器凭据", Description: "在对话中弹出服务器登录表单，让用户填写 IP、端口、账号、密码或私钥。凭据不会经过模型。会阻塞直到用户提交，随后自动测试 SSH 连接并返回 server_id 与系统信息。需要接入新服务器时必须用它，不要让用户把密码发在聊天里。",
@@ -80,7 +80,7 @@ var hostTools = []ToolDef{
 		}, "question", "options")},
 	{Name: "ph_auth_link", Label: "展示授权链接", Description: "在对话中醒目地展示一个 CLI 登录/授权链接（OAuth 链接或设备码页面），用户在手机或电脑浏览器打开完成授权。若 CLI 授权完成后会跳转到 http://localhost:PORT/... 回调地址（例如 wrangler login），设置 callback_relay=true：用户可以把浏览器地址栏里失败的 localhost 地址粘贴回来，Pilothouse 会在本机代为请求，从而完成登录。调用后立即返回，然后你应等待 CLI 进程完成（建议后台运行 CLI 并轮询其输出或状态命令）。",
 		Parameters: obj(map[string]any{"url": pStr("授权链接"), "title": pStr("如：登录 Cloudflare"), "provider": pStr("厂商"), "instructions": pStr("给用户的简短说明"), "user_code": pStr("设备码（如有）"), "callback_relay": pBool("回调指向 localhost 时为 true")}, "url", "title")},
-	{Name: "ph_upsert_collector", Label: "配置采集器", Description: "创建或更新一个周期采集器，保存后会立即运行一次并返回结果。类型：\n- http: config{url, method?, expectStatus?(如 \"200,301\"), keyword?, slowMs?, insecure?}；指标 up, latency_ms, status_code, cert_days\n- server: config{serverId}；指标 cpu_pct, load1, mem_pct, mem_used_mb, mem_total_mb, disk_pct（整机汇总）, disk_free_gb, disk_total_gb, disk_max_pct（仅明细）, disk_days_left, net_rx_kbps, net_tx_kbps, uptime_h, containers_running\n- docker: config{serverId, container}；指标 up, cpu_pct, mem_mb, mem_pct, restarts, uptime_h, pids\n- command: config{command}，在 Pilothouse 主机执行（可调用已登录的 CLI，如 tccli、wrangler、curl 厂商 API），输出一个数字或 JSON {\"status\":\"ok|warn|down\",\"message\":\"...\",\"metrics\":{\"visits_24h\":123},\"data\":[{...表格行}]}\n- ssh_command: config{serverId, command}，在远程服务器执行，输出格式同 command\n- push: 不主动采集，由外部系统通过 ingest 接口推送\n指标最终名称 = metric_prefix + 指标名，例如 metric_prefix=\"api.\" 得到 api.latency_ms。interval_sec 默认 300（5 分钟），由用户决定。",
+	{Name: "ph_upsert_collector", Label: "配置采集器", Description: "创建或更新一个周期采集器，保存后会立即运行一次并返回结果。类型：\n- http: config{url, method?, expectStatus?(如 \"200,301\"), keyword?, slowMs?, insecure?}；指标 up, latency_ms, status_code, cert_days\n- server: config{serverId}；指标 cpu_pct, load1, mem_pct, mem_used_mb, mem_total_mb, disk_pct（整机汇总）, disk_free_gb, disk_total_gb, disk_max_pct（仅明细）, disk_days_left, net_rx_kbps, net_tx_kbps, uptime_h, containers_running\n- docker: config{serverId, container}；容器名可用 api-bg-*，每次仅采最新就绪的运行实例。资源与采集器均用同一模式，修改时传原 id；指标 up, cpu_pct, mem_mb, mem_pct, restarts, uptime_h, pids\n- command: config{command}，在 Pilothouse 主机执行（可调用已登录的 CLI，如 tccli、wrangler、curl 厂商 API），输出一个数字或 JSON {\"status\":\"ok|warn|down\",\"message\":\"...\",\"metrics\":{\"visits_24h\":123},\"data\":[{...表格行}]}\n- ssh_command: config{serverId, command}，在远程服务器执行，输出格式同 command\n- push: 不主动采集，由外部系统通过 ingest 接口推送\n指标最终名称 = metric_prefix + 指标名，例如 metric_prefix=\"api.\" 得到 api.latency_ms。interval_sec 默认 300（5 分钟），由用户决定。",
 		Parameters: obj(map[string]any{
 			"id": pStr("更新时传"), "project_id": pStr("项目 ID"), "resource_id": pStr("关联资源 ID"), "name": pStr("名称"),
 			"type":         pEnum("采集类型", "http", "server", "docker", "command", "ssh_command", "push"),
@@ -354,6 +354,9 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 		return toJSON(map[string]any{"id": p.ID, "name": p.Name, "ingestToken": "已生成（在 ph_tasks 中查看接入方式）"}), nil
 
 	case "ph_upsert_resource":
+		if name := aStr(args, "container"); name != "" && !validContainerSelector(name) {
+			return "", badRequest("请指定容器名或带固定名称片段的通配符，例如 api-bg-*")
+		}
 		var r Resource
 		var detail ResourceDetail
 		if aHas(args, "detail") {
@@ -736,6 +739,9 @@ func proposeCollector(s *State, args map[string]any) (proposed Collector, previo
 	}
 	if (x.Type == "server" || x.Type == "docker" || x.Type == "ssh_command") && findServer(s, x.Config["serverId"]) == nil {
 		return Collector{}, "", fmt.Errorf("config.serverId=%q 不是已接入的服务器", x.Config["serverId"])
+	}
+	if x.Type == "docker" && !validContainerSelector(x.Config["container"]) {
+		return Collector{}, "", errors.New("config.container 需要容器名或带固定名称片段的通配符，例如 api-bg-*")
 	}
 	return proposed, previous, nil
 }

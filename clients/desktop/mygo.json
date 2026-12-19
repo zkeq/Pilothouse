@@ -2,7 +2,7 @@
   "name": "Pilothouse",
   "slug": "pilothouse",
   "identifier": "cool.devtool.pilothouse",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "frontendDist": "dist",
   "icon": "icon.png",
   "out": "build",

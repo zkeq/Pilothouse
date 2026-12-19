@@ -173,7 +173,7 @@ export interface ServerMonitor {
   interval: number;
   lastRun?: string;
   lastValues: Record<string, number> | null;
-  lastData?: {disks?: {device?:string;volumes?:string[];directories?:string[];roles?:string[];resources?:string[];mount:string;usedGb:number;totalGb:number;pct:number}[]} | null;
+  lastData?: {matchedContainer?:string;disks?: {device?:string;volumes?:string[];directories?:string[];roles?:string[];resources?:string[];mount:string;usedGb:number;totalGb:number;pct:number}[]} | null;
 }
 
 export interface ServerInfo {
