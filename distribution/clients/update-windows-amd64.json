@@ -1,8 +1,8 @@
 {
-  "version": "0.1.17",
-  "date": "2026-12-19T14:31:40Z",
-  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.17-windows-amd64.tar.gz",
-  "notes": "连接页、官网和中英文 README 统一使用同一条安装命令，无需手动判断服务器所在地区。",
-  "size": 6125212,
-  "signature": "JbrYkOW9R+I5aV+YtouzoddXe1I1WPVw4UdV49UxpztnXkb61kIo785X1a63bAazfs8WtKwHaCFzae8sWYOHAg=="
+  "version": "0.1.19",
+  "date": "2026-12-19T15:01:08Z",
+  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.19-windows-amd64.tar.gz",
+  "notes": "同步更新外置 Agent 接入说明。可在告警中心展开查看实际探测时间及告警、恢复两次通知的受理记录。",
+  "size": 6126191,
+  "signature": "glxSPMiYl6iQ5GqwgDE4gMM4R0qa8rqGZbVvcDrqLIJA7BYwBL9TfswicSGrAhkMR8gc6XHCDSH18SqpqKpyAg=="
 }
