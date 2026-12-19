@@ -1,8 +1,8 @@
 {
-  "version": "0.1.19",
-  "date": "2026-12-19T15:01:08Z",
-  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.19-windows-amd64.tar.gz",
-  "notes": "同步更新外置 Agent 接入说明。可在告警中心展开查看实际探测时间及告警、恢复两次通知的受理记录。",
-  "size": 6126191,
-  "signature": "glxSPMiYl6iQ5GqwgDE4gMM4R0qa8rqGZbVvcDrqLIJA7BYwBL9TfswicSGrAhkMR8gc6XHCDSH18SqpqKpyAg=="
+  "version": "0.1.20",
+  "date": "2026-12-19T15:55:13Z",
+  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.20-windows-amd64.tar.gz",
+  "notes": "新增六步使用引导，涵盖资源授权、业务采集、告警通知、客户端下载、Agent 排查和看板定制。\n引导进度按连接保存在本机，可从「设置 → 使用引导」继续。支持手机、平板和桌面布局。",
+  "size": 6131796,
+  "signature": "dTMXg4rm+QfWDpPc6RbhD0+TDRw//069sTxu9cgfhTAnR865pkEb2M0xaBZHMN85oM7RjeFaK6sMLpaWxPgyBg=="
 }
