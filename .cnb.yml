@@ -21,7 +21,9 @@ main:
             cp -a /opt/pilothouse-web/node_modules web/
             (cd web && npm run typecheck && VITE_CLIENT_DOWNLOAD_BASE=/clients npm run build)
             node scripts/stage-downloads.mjs
-            if git log -1 --format=%s | grep -Fq '[release-notes]'; then
+            if git log -1 --format=%s | grep -Fq '[verify-release]'; then
+              node scripts/sync-cnb-notes.mjs --verify
+            elif git log -1 --format=%s | grep -Fq '[release-notes]'; then
               node scripts/sync-cnb-notes.mjs
             fi
             npm install --prefix .netlify-cache/eo-cli --no-audit --no-fund --ignore-scripts @edgeone/makers@1.0.2
