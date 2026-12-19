@@ -1,8 +1,8 @@
 {
-  "version": "0.1.15",
-  "date": "2026-12-19T08:37:13Z",
-  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.15-darwin-universal.tar.gz",
-  "notes": "Windows、macOS 和 Android 同步发布。Agent 安装修复在服务端生效，更新服务端后可在「设置 → Agent 引擎」重试安装。",
-  "size": 11854507,
-  "signature": "CVTNqcTyO4wxb1of4bYC+ztTFNMZB9w6u2jTc48EuenV37eQrRna5s73Zjixe2qF8hHApQFEgubYYSF/JCEfBQ=="
+  "version": "0.1.16",
+  "date": "2026-12-19T12:43:58Z",
+  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.16-darwin-universal.tar.gz",
+  "notes": "缩小手机和 iPad 上项目简介与面板标签栏之间的空白。长简介会自然换行，操作按钮保持在标题右侧。",
+  "size": 11854905,
+  "signature": "9XTVwCVhBSlmjgrrdsGsDpywsCgWjKWV0yTXo2vwLjyWYDD3O2nPuqFpoXVNMKWRMc41fbnuRkYF985nq5x3Ag=="
 }

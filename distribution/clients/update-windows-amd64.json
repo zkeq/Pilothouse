@@ -1,8 +1,8 @@
 {
-  "version": "0.1.15",
-  "date": "2026-12-19T08:37:13Z",
-  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.15-windows-amd64.tar.gz",
-  "notes": "Windows、macOS 和 Android 同步发布。Agent 安装修复在服务端生效，更新服务端后可在「设置 → Agent 引擎」重试安装。",
-  "size": 6124927,
-  "signature": "judXhTTXMtNrqrmKdghGZquCq+fF8vtnmCOGOnStJTmzSwi1CfE/BME5BTt3MphCBSCdsjUFtBqlYjoUQIFqCw=="
+  "version": "0.1.16",
+  "date": "2026-12-19T12:43:58Z",
+  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.16-windows-amd64.tar.gz",
+  "notes": "缩小手机和 iPad 上项目简介与面板标签栏之间的空白。长简介会自然换行，操作按钮保持在标题右侧。",
+  "size": 6125231,
+  "signature": "WSy50SX0jpVpM5DL8VRZ3thMtg8uUJeR5bqCaVJqZbKIbWE/b+pk+GwxvR4cc0uU2Kd2Wui6Gaogr/X87+G9DA=="
 }

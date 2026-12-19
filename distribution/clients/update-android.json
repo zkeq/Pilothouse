@@ -1,7 +1,7 @@
 {
-  "version": "0.1.15",
-  "versionCode": 1015,
-  "sha256": "f61cb8c52f6a455cd401e201344a6fb679d52403e624f36dde98b583456b5273",
+  "version": "0.1.16",
+  "versionCode": 1016,
+  "sha256": "d1735b4983e428b04bacfde0574408a305f9c1dc4efb8d3019cb94d207927262",
   "size": 4271610,
-  "notes": "Windows、macOS 和 Android 同步发布。Agent 安装修复在服务端生效，更新服务端后可在「设置 → Agent 引擎」重试安装。"
+  "notes": "缩小手机和 iPad 上项目简介与面板标签栏之间的空白。长简介会自然换行，操作按钮保持在标题右侧。"
 }
