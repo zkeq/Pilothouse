@@ -53,6 +53,8 @@ func OpenStore(dir string) (*Store, error) {
 	}
 	s := &Store{dir: dir, Hub: NewHub()}
 	st := &State{Version: 1}
+	// A missing field receives the initial note. Preserve an explicit empty string.
+	st.Settings.GlobalMemory = defaultGlobalMemory
 	data, err := os.ReadFile(filepath.Join(dir, "state.json"))
 	if err == nil {
 		if err := json.Unmarshal(data, st); err != nil {

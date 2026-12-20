@@ -576,6 +576,7 @@ async function continueDemo(sid: string, answer: any) {
 const demoKeys: import("./externalAgent").ExternalKey[] = [];
 let demoCurve = "interval";
 let demoApproval = "yolo";
+let demoGlobalMemory = "排查问题先看已有监控、告警和发布记录。禁止扫盘、递归统计目录、压测或执行可能拖垮服务器的命令。遇到高负载、超时或我叫停时，立即停止主动探测，不要换命令重试。证据不够就说明还不能确定。";
 let demoBucketMinutes = 5;
 
 // Demo metrics are already increments, so group directly without differencing.
@@ -893,6 +894,7 @@ export async function demoRequest(method: string, path: string, body: any): Prom
     return { id };
   }
   if (p === "/api/settings") {
+    if (mutation && typeof body?.globalMemory === "string") demoGlobalMemory = body.globalMemory.trim();
     if (mutation && ["yolo", "write", "always-ask"].includes(body?.approvalMode)) demoApproval = body.approvalMode;
     if (mutation && body?.usageCurve) demoCurve=body.usageCurve;
     if (mutation && usageBucketOptions.includes(body?.usageBucketMinutes)) demoBucketMinutes=body.usageBucketMinutes;
@@ -901,7 +903,7 @@ export async function demoRequest(method: string, path: string, body: any): Prom
       const hasApiKey = !!body.modelApiKey || (demoModel.hasApiKey && demoModel.modelBaseUrl === modelBaseUrl);
       demoModel = { modelProtocol, modelBaseUrl, model, models, thinkingLevel, hasApiKey };
     }
-    return { engine: "auto", usageCurve:demoCurve, usageBucketMinutes:demoBucketMinutes, ...demoModel, ompPath: "/root/.bun/bin/omp", defaultInterval: 300, instanceName: "pilothouse-hk", publicUrl: "https://43-154-x-x.sslip.io", approvalMode: demoApproval, updateAPI:1, version: "demo", detectedUrl: "https://43-154-x-x.sslip.io" };
+    return { engine: "auto", globalMemory: demoGlobalMemory, usageCurve:demoCurve, usageBucketMinutes:demoBucketMinutes, ...demoModel, ompPath: "/root/.bun/bin/omp", defaultInterval: 300, instanceName: "pilothouse-hk", publicUrl: "https://43-154-x-x.sslip.io", approvalMode: demoApproval, updateAPI:1, version: "demo", detectedUrl: "https://43-154-x-x.sslip.io" };
   }
   if (p === "/api/settings/models/discover") {
     const byProtocol: Record<string, string[]> = {

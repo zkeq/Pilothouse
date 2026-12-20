@@ -3,7 +3,7 @@ import { BoardStudio } from "../components/WidgetStudio";
 import { ServerUpdate } from "../components/ServerUpdate";
 import { clientVersion, clientZoom, setClientZoom, watchZoom, maxZoom, isIOS } from "../lib/native";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { ZoomIn, Minus, Compass } from "lucide-react";
+import { ZoomIn, Minus, Compass, BookOpen } from "lucide-react";
 import { useLocation, useNavigate, useOutletContext } from "react-router-dom";
 import type { GuideControls } from "../components/SetupGuide";
 import { useQueryClient } from "@tanstack/react-query";
@@ -469,6 +469,54 @@ function ChannelsSection() {
   );
 }
 
+function GlobalMemorySection() {
+  const { data, refetch } = useSettings();
+  const qc = useQueryClient();
+  const [draft, setDraft] = useState<{ base: string; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const saved = data?.globalMemory;
+  if (saved === undefined) return null;
+  const text = draft?.text ?? saved;
+  const count = Array.from(text).length;
+  const stale = draft !== null && draft.base !== saved;
+  async function save() {
+    if (!draft || stale || saving) return;
+    setSaving(true);
+    try {
+      const next = await patch<Settings>("/api/settings", { globalMemory: draft.text, previousGlobalMemory: draft.base });
+      if (next.globalMemory === undefined) throw new Error("请升级服务端后再保存全局记忆");
+      await qc.cancelQueries({ queryKey: ["settings"] });
+      qc.setQueryData(["settings"], next);
+      setDraft(null);
+      toast("全局记忆已保存，下一轮对话生效");
+    } catch (e) {
+      toast((e as Error).message, "error");
+      void refetch();
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <Section id="global-memory" icon={<BookOpen size={18}/>} title="全局记忆" desc="所有项目和全局会话共享，下一轮对话生效。项目记忆单独保留。">
+      <div className="stack" style={{ gap: 10 }}>
+        <textarea aria-label="全局记忆" className="input" rows={5} style={{ height: "auto", lineHeight: 1.7, resize: "vertical" }}
+          placeholder="写下所有项目都要遵守的运维习惯，请勿填写密钥或密码"
+          value={text} disabled={saving}
+          onChange={e => setDraft({ base: draft?.base ?? saved, text: e.target.value })} />
+        <div className="muted" style={{ fontSize: 13 }}>也可以直接对 Agent 说「全局记住，排查问题先看最近一次发布」。记忆会发给模型，请勿填写密钥。</div>
+        {stale && <div className="notice">其他会话已更新全局记忆。请先复制要保留的内容，再加载最新记忆。</div>}
+        <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
+          <button className="btn primary" disabled={saving || stale || text.trim() === saved || count > 4000} onClick={save}>
+            <Check size={14}/> 保存全局记忆
+          </button>
+          {draft && <button className="btn ghost" disabled={saving} onClick={() => setDraft(null)}>{stale ? "加载最新记忆" : "取消"}</button>}
+          <span className="mono" style={{ marginLeft: "auto", color: count > 4000 ? "var(--warn)" : "var(--muted)", fontSize: 12 }}>{count} / 4000</span>
+        </div>
+      </div>
+    </Section>
+  );
+}
+
 function GeneralSection() {
   const { data: s, error } = useSettings();
   const inv = useInvalidate();
@@ -622,6 +670,7 @@ export default function SettingsPage() {
       <Section icon={<Bot size={18} />} title="Agent 引擎" desc="服务端使用 oh-my-pi 作为编程与运维执行工具">
         <EngineSection />
       </Section>
+      <GlobalMemorySection key={activeConnection()?.id}/>
       <Section id="channels" icon={<BellRing size={18} />} title="通知渠道" desc="告警、任务失败、授权请求的推送目标">
         <ChannelsSection />
       </Section>

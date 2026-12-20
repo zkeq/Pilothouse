@@ -663,8 +663,20 @@ func (a *App) Handler() http.Handler {
 			return nil, badRequest("不支持的模型协议")
 		}
 		restart, approvalChanged := false, false
-		_ = a.Store.Write(func(st *State) error {
+		err := a.Store.Write(func(st *State) error {
 			s := &st.Settings
+			if v, present := in["globalMemory"]; present {
+				text, ok := v.(string)
+				if !ok {
+					return badRequest("全局记忆必须为文本")
+				}
+				if prev, check := in["previousGlobalMemory"]; check && prev != s.GlobalMemory {
+					return badRequest("全局记忆已在其他会话中更新，请重新加载后再保存")
+				}
+				if err := setGlobalMemory(s, text); err != nil {
+					return err
+				}
+			}
 			if aHas(in, "modelBaseUrl") {
 				in["modelBaseUrl"] = cleanModelBase(aStr(in, "modelBaseUrl"))
 				if !sameModelEndpoint(s.ModelBaseURL, aStr(in, "modelBaseUrl")) {
@@ -702,6 +714,9 @@ func (a *App) Handler() http.Handler {
 			}
 			return nil
 		})
+		if err != nil {
+			return nil, err
+		}
 		if restart {
 			a.Agents.RestartAll(approvalChanged)
 		}
@@ -994,7 +1009,8 @@ func (a *App) publicSettings() map[string]any {
 	}
 	display := s.usageDisplay()
 	return map[string]any{
-		"usageCurve": display.mode, "usageBucketMinutes": display.minutes,
+		"globalMemory": s.GlobalMemory,
+		"usageCurve":   display.mode, "usageBucketMinutes": display.minutes,
 		"engine": s.Engine, "modelProtocol": s.ModelProtocol, "modelBaseUrl": s.ModelBaseURL, "hasApiKey": s.ModelAPIKey != "", "model": s.Model, "models": nonNil(s.Models),
 		"thinkingLevel": s.ThinkingLevel, "ompPath": s.OmpPath, "defaultInterval": s.DefaultInterval, "instanceName": s.InstanceName,
 		"publicUrl": s.PublicURL, "approvalMode": approvalMode(s.ApprovalMode), "updateAPI": 1, "version": a.Version, "detectedUrl": a.PublicURL(),

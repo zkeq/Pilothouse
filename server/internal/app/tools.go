@@ -101,8 +101,8 @@ var hostTools = []ToolDef{
 		Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "metrics": pFreeObj("指标名→当前值，纯补录时传 {}"), "history": pFreeObj("历史指标名→[{t:Unix秒,v:数值}]，不触发实时告警")}, "project_id", "metrics")},
 	{Name: "ph_upsert_alert_rule", Label: "配置告警规则", Description: "为指标设置阈值告警，触发后推送到所有通知渠道。采集器失败与业务任务失败会自动告警，无需配置。",
 		Parameters: obj(map[string]any{"id": pStr("更新时传"), "project_id": pStr("项目 ID"), "name": pStr("规则名"), "metric": pStr("指标全名"), "op": pEnum("比较", ">", ">=", "<", "<=", "==", "!="), "threshold": pNum("阈值"), "for": pNum("连续几次满足才触发，默认 1"), "severity": pEnum("级别", "info", "warning", "critical")}, "project_id", "name", "metric", "op", "threshold")},
-	{Name: "ph_memory", Label: "项目记忆", Description: "读写项目记忆（运维文档：部署方式、修复方法、重启条件等规则）。op=get 读取；set 覆盖；append 追加一段；import 从文件导入（path 为文件路径，server_id 不填表示 Pilothouse 主机，填则从远程服务器读取，例如开发 Agent 写的 AGENTS.md / OPERATIONS.md），导入后记录来源以便日后刷新。",
-		Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "op": pEnum("操作", "get", "set", "append", "import"), "content": pStr("set/append 的内容（Markdown）"), "path": pStr("import 的文件路径"), "server_id": pStr("文件所在服务器")}, "project_id", "op")},
+	{Name: "ph_memory", Label: "运维记忆", Description: "用户要求全局记住时用 scope=global，不传 project_id。默认项目记忆需 project_id。get 读取，append 追加，set 覆盖。仅项目支持 import 导入手册并记录来源。全局写入仅限面板内对话或设置。",
+		Parameters: obj(map[string]any{"scope": pEnum("记忆范围，默认 project", "project", "global"), "project_id": pStr("项目记忆必填"), "op": pEnum("操作", "get", "set", "append", "import"), "content": pStr("set/append 的内容（Markdown）"), "path": pStr("import 的文件路径"), "server_id": pStr("文件所在服务器，留空为本机")}, "op")},
 	{Name: "ph_tasks", Label: "业务任务", Description: "查看项目的业务任务运行情况和上报地址。示例使用环境变量，密钥由用户在项目的「业务任务」页复制。重启服务前用它确认没有运行中的任务。",
 		Parameters: obj(map[string]any{"project_id": pStr("项目 ID"), "status": pEnum("过滤状态", "queued", "running", "success", "failed", "cancelled"), "limit": pNum("条数，默认 30")}, "project_id")},
 	{Name: "ph_upsert_action", Label: "定义运维动作", Description: "把运维规则落实为可执行动作，例如“重启后端：docker restart api，仅在没有运行中任务时允许”。guard=no_running_tasks 时执行前会检查业务任务（可用 guard_group 限定任务分组）。动作也会显示为项目页上的按钮。",
@@ -484,6 +484,9 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 		if !ok {
 			return "", errors.New("采集器不存在")
 		}
+		if err := checkAgentCollector(c); err != nil {
+			return "", err
+		}
 		if err := m.approve(ctx, ls, name, args, collectorDetails(c)); err != nil {
 			return "", err
 		}
@@ -605,6 +608,12 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 		return toJSON(r), nil
 
 	case "ph_memory":
+		if aStr(args, "scope") == "global" {
+			return m.globalMemoryTool(ls, args)
+		}
+		if scope := aStr(args, "scope"); scope != "" && scope != "project" {
+			return "", errors.New("记忆范围应为 project 或 global")
+		}
 		return m.memoryTool(ctx, args)
 
 	case "ph_tasks":
@@ -669,6 +678,9 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 		act, ok := a.actionSnapshot(aStr(args, "id"))
 		if !ok {
 			return "", errors.New("动作不存在")
+		}
+		if err := checkAgentCommand(act.Command); err != nil {
+			return "", err
 		}
 		detail := fmt.Sprintf("%s\n目标 %s\n%s", act.Name, orDefault(act.Target, "local"), act.Command)
 		if err := m.approve(ctx, ls, name, args, detail); err != nil {
@@ -773,6 +785,9 @@ func (m *AgentManager) upsertCollector(ctx context.Context, ls *liveSession, arg
 		proposed, previous, err = proposeCollector(s, args)
 	})
 	if err != nil {
+		return "", err
+	}
+	if err := checkAgentCollector(proposed); err != nil {
 		return "", err
 	}
 	// The authenticated one-click monitor endpoint supplies a fixed server

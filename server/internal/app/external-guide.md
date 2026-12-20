@@ -184,7 +184,11 @@ ph_upsert_alert_rule {"project_id":"<项目ID>","name":"整机存储","metric":"
 
 ph_monitor_resource 的 server_id 与 resource_id 二选一，优先复用。普通采集器更新须带 id，config 中 serverId 用驼峰，值用字符串。server 采主机，docker 采容器，http 检查接口，command 在本机运行，ssh_command 在指定服务器运行，push 等待主动上报。命令采集器只运行可重复且无副作用的查询脚本，输出 {"metrics":{"traffic_mb":12.4,"requests":250},"message":"采集完成"}。配置保存会立即试跑，检查 firstRun.status、message 和 values。前缀与指标名直接拼接。打开项目页可触发每 5 秒一次的主动采集，离开后按原周期运行，注意厂商配额。ph_push_metrics 只用于明确要求的一次性真实数据写入。规则 for 表示连续命中次数。采集器失败和任务失败已有自动告警，不要重复配置。
 
-### 11. 读取和更新项目记忆
+### 11. 全局记忆与项目记忆
+
+使用运维权限排障前，先读取全局记忆，再核对项目记忆。全局限制适用于所有项目。全局记忆可在面板「设置 → 全局记忆」或内置 Agent 对话中修改，外置 Agent 只能读取。排查优先使用已有监控、采集历史与发布记录。禁止扫盘、递归统计目录、压力测试或换用脚本重试已被拦截的操作。主机过载或命令超时后停止主动探测。
+
+ph_memory {"scope":"global","op":"get"}
 
 ph_memory {"project_id":"<项目ID>","op":"get"}
 ph_memory {"project_id":"<项目ID>","op":"append","content":"## 部署说明\n使用项目内 CLI，变更后执行健康检查。"}

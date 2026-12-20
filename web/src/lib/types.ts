@@ -231,6 +231,7 @@ export interface Channel {
 export const usageBucketOptions = [5, 15, 30, 60] as const;
 
 export interface Settings {
+  globalMemory?: string;
   usageCurve?: "interval" | "cumulative";
   usageBucketMinutes?: (typeof usageBucketOptions)[number];
   engine: string;

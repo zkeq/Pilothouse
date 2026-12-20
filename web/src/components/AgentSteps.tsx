@@ -37,7 +37,7 @@ const TOOL_LABEL: Record<string, string> = {
   ph_query_metrics: "查询指标",
   ph_push_metrics: "写入指标",
   ph_upsert_alert_rule: "配置告警规则",
-  ph_memory: "项目记忆",
+  ph_memory: "运维记忆",
   ph_tasks: "查看业务任务",
   ph_upsert_action: "定义运维动作",
   ph_run_action: "执行运维动作",
@@ -50,6 +50,10 @@ const TOOL_LABEL: Record<string, string> = {
 
 function argSummary(name: string, args: any): string {
   if (!args || typeof args !== "object") return "";
+  if (name === "ph_memory") {
+    const action = ({ get: "读取", append: "追加", set: "更新", import: "导入" } as Record<string, string>)[args.op] || "";
+    return action + (args.scope === "global" ? "全局记忆" : "项目记忆");
+  }
   if (name === "ph_delivery") return args.ticket?.title || args.repo?.name || args.op;
   if (args.command) return String(args.command);
   if (name === "ph_upsert_widget") return `${args.title ?? ""} · ${args.type ?? ""}`;

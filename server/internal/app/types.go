@@ -12,6 +12,7 @@ const (
 
 // Settings holds server-wide configuration. Secrets are never serialized to clients.
 type Settings struct {
+	GlobalMemory       string   `json:"globalMemory"`
 	UsageBucketMinutes int      `json:"usageBucketMinutes,omitempty"` // Display window, independent of sampling
 	UsageCurve         string   `json:"usageCurve,omitempty"`         // interval | cumulative
 	Engine             string   `json:"engine"`                       // auto | omp | builtin

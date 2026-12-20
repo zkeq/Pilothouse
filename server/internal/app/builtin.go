@@ -24,9 +24,10 @@ var bashTool = ToolDef{Name: "bash", Description: "在 Pilothouse 主机上执�
 
 func (m *AgentManager) runBuiltin(ctx context.Context, ls *liveSession, settings Settings, text string) error {
 	ls.mu.Lock()
-	if ls.history == nil {
-		ls.history = []map[string]any{{"role": "system", "content": m.systemPrompt(ls) + "\n\n（当前使用内置引擎：可用工具为 bash 与 ph_* 系列。）"}}
+	if len(ls.history) == 0 {
+		ls.history = append(ls.history, nil)
 	}
+	ls.history[0] = map[string]any{"role": "system", "content": m.systemPrompt(ls) + "\n\n（当前使用内置引擎：可用工具为 bash 与 ph_* 系列。）"}
 	ls.history = append(ls.history, map[string]any{"role": "user", "content": text})
 	ls.mu.Unlock()
 
