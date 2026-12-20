@@ -68,12 +68,6 @@ func (m *AgentManager) approve(ctx context.Context, ls *liveSession, name string
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	switch name {
-	case "ph_server_exec", "bash", "ph_upsert_action":
-		if err := checkAgentCommand(aStr(args, "command")); err != nil {
-			return err
-		}
-	}
 	if ls != nil && ls.externalTool != "" {
 		if ls.externalTool != name {
 			return errors.New("外置 Agent 授权与操作不符")

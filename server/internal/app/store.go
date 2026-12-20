@@ -52,13 +52,21 @@ func OpenStore(dir string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{dir: dir, Hub: NewHub()}
-	st := &State{Version: 1}
-	// A missing field receives the initial note. Preserve an explicit empty string.
-	st.Settings.GlobalMemory = defaultGlobalMemory
+	st := &State{Version: 2}
 	data, err := os.ReadFile(filepath.Join(dir, "state.json"))
 	if err == nil {
 		if err := json.Unmarshal(data, st); err != nil {
 			return nil, fmt.Errorf("state.json is corrupt: %w", err)
+		}
+		// Only remove the exact preset that v0.1.21 saved automatically.
+		// Edited and appended notes belong to the user.
+		const legacyMemoryPreset = "排查问题先看已有监控、告警和发布记录。禁止扫盘、递归统计目录、压测或执行可能拖垮服务器的命令。遇到高负载、超时或我叫停时，立即停止主动探测，不要换命令重试。证据不够就说明还不能确定。"
+		if st.Version < 2 {
+			if st.Settings.GlobalMemory == legacyMemoryPreset {
+				st.Settings.GlobalMemory = ""
+			}
+			st.Version = 2
+			s.dirty = true
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, err

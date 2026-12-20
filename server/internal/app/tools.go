@@ -484,9 +484,6 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 		if !ok {
 			return "", errors.New("采集器不存在")
 		}
-		if err := checkAgentCollector(c); err != nil {
-			return "", err
-		}
 		if err := m.approve(ctx, ls, name, args, collectorDetails(c)); err != nil {
 			return "", err
 		}
@@ -679,9 +676,6 @@ func (m *AgentManager) execTool(ctx context.Context, ls *liveSession, name strin
 		if !ok {
 			return "", errors.New("动作不存在")
 		}
-		if err := checkAgentCommand(act.Command); err != nil {
-			return "", err
-		}
 		detail := fmt.Sprintf("%s\n目标 %s\n%s", act.Name, orDefault(act.Target, "local"), act.Command)
 		if err := m.approve(ctx, ls, name, args, detail); err != nil {
 			return "", err
@@ -785,9 +779,6 @@ func (m *AgentManager) upsertCollector(ctx context.Context, ls *liveSession, arg
 		proposed, previous, err = proposeCollector(s, args)
 	})
 	if err != nil {
-		return "", err
-	}
-	if err := checkAgentCollector(proposed); err != nil {
 		return "", err
 	}
 	// The authenticated one-click monitor endpoint supplies a fixed server

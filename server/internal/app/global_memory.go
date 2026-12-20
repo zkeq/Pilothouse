@@ -7,8 +7,6 @@ import (
 	"unicode/utf8"
 )
 
-const defaultGlobalMemory = "排查问题先看已有监控、告警和发布记录。禁止扫盘、递归统计目录、压测或执行可能拖垮服务器的命令。遇到高负载、超时或我叫停时，立即停止主动探测，不要换命令重试。证据不够就说明还不能确定。"
-
 func setGlobalMemory(s *Settings, text string) error {
 	text = strings.TrimSpace(text)
 	if utf8.RuneCountInString(text) > 4000 {

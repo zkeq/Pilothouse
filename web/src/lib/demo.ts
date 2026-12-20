@@ -576,7 +576,7 @@ async function continueDemo(sid: string, answer: any) {
 const demoKeys: import("./externalAgent").ExternalKey[] = [];
 let demoCurve = "interval";
 let demoApproval = "yolo";
-let demoGlobalMemory = "排查问题先看已有监控、告警和发布记录。禁止扫盘、递归统计目录、压测或执行可能拖垮服务器的命令。遇到高负载、超时或我叫停时，立即停止主动探测，不要换命令重试。证据不够就说明还不能确定。";
+let demoGlobalMemory = "";
 let demoBucketMinutes = 5;
 
 // Demo metrics are already increments, so group directly without differencing.
