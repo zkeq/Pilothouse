@@ -4,7 +4,7 @@ import { PUBLIC_SITE } from "../lib/conn";
 const downloadsBase = import.meta.env.VITE_CLIENT_DOWNLOAD_BASE || PUBLIC_SITE + "/clients";
 const platforms = [
   { id: "windows", name: "Windows", detail: "x64 · EXE", file: "pilothouse-windows-x64.exe" },
-  { id: "macos", name: "macOS", detail: "通用版 · DMG", file: "pilothouse-macos-universal.dmg" },
+  { id: "macos", name: "macOS", detail: "通用版 · ZIP", file: "pilothouse-macos-universal.zip" },
   { id: "android", name: "Android", detail: "安卓 · APK", file: "pilothouse-android.apk" },
   { id: "ios", name: "iOS", detail: "TestFlight", url: "https://testflight.apple.com/join/T81B5MzK" },
 ];
