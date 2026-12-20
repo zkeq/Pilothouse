@@ -1,8 +1,8 @@
 {
-  "version": "0.1.21",
-  "date": "2026-12-20T10:44:47Z",
-  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.21-darwin-universal.tar.gz",
-  "notes": "新增「设置 → 全局记忆」，可查看、编辑或清空共享记忆，保存时检查其他会话是否已更新。\nAgent 对话中的工具记录会区分全局记忆与项目记忆。使用全局记忆需将控制节点升级至 v0.1.21。",
-  "size": 11867178,
-  "signature": "2QGRpa4ggdWiwcEp4HTUA0YWJ3Dj7LFXXTEfgDpOIOnFMPg5jRvohd+t1wd6dB3B9q+Ezj3a9Z99o1wOCwUuBA=="
+  "version": "0.1.22",
+  "date": "2026-12-20T15:48:54Z",
+  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.22-darwin-universal.tar.gz",
+  "notes": "演示模式不再预填排障限制，外置 Agent 指南同步更新。可在「设置 → 全局记忆」查看和修改偏好。\n请将控制节点升级至 v0.1.22，解除旧版的命令误拦截。",
+  "size": 11866702,
+  "signature": "Hz7HznL7glCB0haMT1KAd6LglRKod3b3aQuWPDFUEU/Ww0M/GG9yZrFi1Enri8C51zj6iMmfQrIHx4fKmk2FAA=="
 }
