@@ -42,12 +42,7 @@ for (const dir of ['clients', 'releases']) {
       if (!required.includes(name)) throw Error('Unexpected server binary '+name)
       target = 'releases/'+version+'/'+name
     } else if (name.startsWith('pilothouse-')) {
-      let file = aliases.get(name) || name
-      // The optional DMG is packaged separately on macOS. Keep its legacy
-      // URL bound to the last verified DMG while the new ZIP is available.
-      if (name === 'pilothouse-macos-universal.dmg' && !entries.has(file)) {
-        file = [...entries.keys()].find(n => /^pilothouse-\d+\.\d+\.\d+-darwin-universal\.dmg$/.test(n) && entries.get(n) === sha)
-      }
+      const file = aliases.get(name) || name
       if (!/^pilothouse-(?:setup-)?\d+\.\d+\.\d+[-.][a-z0-9.-]+$/.test(file) || entries.get(file)!==sha) throw Error('Invalid client alias '+name)
       target = 'clients/'+file
     } else {

@@ -1,4 +1,4 @@
-a34b73bd6eb5c01310f93e8c948a65199d005c3acc5ee69a3d4b3197b346f4dd  index.html
+6f9f861505595188a0d61f3996b21e26458994a673d9caea4f3564a56fb1f7f4  index.html
 9cde78b964b5f2c7d9eed661433c3d65e39e240cedb2129a6509db7c807c740c  pilothouse-0.1.0.apk
 cc05d12bd9ec788c3098124dda61fe948ca1bf40a66eb8ee664842ff0808c966  pilothouse-0.1.1-darwin-universal.tar.gz
 85a979bfc77ab1e6a1927624d9b254089af57e2c0e3b5867991f2d7159ef8074  pilothouse-0.1.1-darwin-universal.zip
@@ -43,6 +43,7 @@ ac87766207913826821eac27b6d1a9d9c001a152833eaac3350e2e0a56d63970  pilothouse-0.1
 0fa9cc1fb4aadf73ae93cc06f4399a576140e24d0b55d64752a1aefb3be169f9  pilothouse-0.1.20-darwin-universal.zip
 2b226b62f895ff98579641ce5f77b612c4ea00ee76c7a85f43f4ebb5242ef45e  pilothouse-0.1.20-windows-amd64.tar.gz
 f11fe385d6d7c010249fdbc86cdae4b2db76ae2713e26a2c44143230d7d85ffa  pilothouse-0.1.20.apk
+110ded78a42b60689d73fabbe4158adfea8f3c9580af06a9808bd3603ab76653  pilothouse-0.1.21-darwin-universal.dmg
 91a808f5a843991be917932b7d85935c4e13707bc508b43de9f5ecf63a173501  pilothouse-0.1.21-darwin-universal.tar.gz
 abe623936671d81e6b097568738892da80a873ddb78bc615631279e0554a3ac4  pilothouse-0.1.21-darwin-universal.zip
 9a21c256794fe8f9863262dab96f0481e17d4cd9077b97b37cf13acc744cd42f  pilothouse-0.1.21-windows-amd64.tar.gz
@@ -77,7 +78,7 @@ c15429d0830e52d75b69df9f07fdd02a32b756ebbe59d29825456e06238f4a8b  pilothouse-0.1
 86834f070af885bac2142380ab9c6fff7c9d634cf360cd50dd6c2b38c42e93e3  pilothouse-0.1.9-windows-amd64.tar.gz
 90aee590fdf865b0ab8fcda9c2a82175cbdd46195862eb36c3662f41c496e264  pilothouse-0.1.9.apk
 19bdba06be5afd00e97497ce3d151c14fb0efd4f82734acbeeafb09512d5cc93  pilothouse-android.apk
-007621af2cebec943c43980720830659e550f6c90835cb1a4471badc0a64f5b5  pilothouse-macos-universal.dmg
+110ded78a42b60689d73fabbe4158adfea8f3c9580af06a9808bd3603ab76653  pilothouse-macos-universal.dmg
 abe623936671d81e6b097568738892da80a873ddb78bc615631279e0554a3ac4  pilothouse-macos-universal.zip
 b5982d579ea6137ccdea2ae800b9f647418a004b687b7140e78af6610df4a4a2  pilothouse-setup-0.1.1-amd64.exe
 26a09faacffca021a2394c05f5f0b5cb7c6d02e0eebe90277a0018e154b5d4ea  pilothouse-setup-0.1.10-amd64.exe
