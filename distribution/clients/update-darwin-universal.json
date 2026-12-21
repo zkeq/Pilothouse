@@ -1,8 +1,8 @@
 {
-  "version": "0.1.22",
-  "date": "2026-12-20T15:48:54Z",
-  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.22-darwin-universal.tar.gz",
-  "notes": "演示模式不再预填排障限制，外置 Agent 指南同步更新。可在「设置 → 全局记忆」查看和修改偏好。\n请将控制节点升级至 v0.1.22，解除旧版的命令误拦截。",
-  "size": 11866702,
-  "signature": "Hz7HznL7glCB0haMT1KAd6LglRKod3b3aQuWPDFUEU/Ww0M/GG9yZrFi1Enri8C51zj6iMmfQrIHx4fKmk2FAA=="
+  "version": "0.1.23",
+  "date": "2026-12-21T06:28:19Z",
+  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.23-darwin-universal.tar.gz",
+  "notes": "看板列表和分享页新增骨架屏，加载时预留指标卡片和服务可用性区域，适配手机、桌面及深浅色主题。\n支持鼠标悬停、触屏点按和键盘方向键查看每日采样详情。",
+  "size": 11870396,
+  "signature": "Ny3rn5qij+17p3S5GQAeptf3RfGx7WuakhTlj0nJ3ZbrKRT454lXN6eQ/hFc3bMmPOog8JVTVl/YAQZ5nHa3Dg=="
 }

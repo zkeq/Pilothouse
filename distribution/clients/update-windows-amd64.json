@@ -1,8 +1,8 @@
 {
-  "version": "0.1.22",
-  "date": "2026-12-20T15:48:54Z",
-  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.22-windows-amd64.tar.gz",
-  "notes": "演示模式不再预填排障限制，外置 Agent 指南同步更新。可在「设置 → 全局记忆」查看和修改偏好。\n请将控制节点升级至 v0.1.22，解除旧版的命令误拦截。",
-  "size": 6132587,
-  "signature": "Opn7pTFLyLK8joduvWAh2Lr/0eb0lnc4MF9Ys47wu/d72LMMvFmpFv08rZvdb+zrG+Z2MUo1bv54vNauWWUbCw=="
+  "version": "0.1.23",
+  "date": "2026-12-21T06:28:19Z",
+  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.23-windows-amd64.tar.gz",
+  "notes": "看板列表和分享页新增骨架屏，加载时预留指标卡片和服务可用性区域，适配手机、桌面及深浅色主题。\n支持鼠标悬停、触屏点按和键盘方向键查看每日采样详情。",
+  "size": 6133429,
+  "signature": "gys2nnoInKL1riIGdopbRzI6JXedbO5KjjI2vAWmestp0yKYC66GrHRJmuMS3U/wxEUJHofvVs25yhdTWMcFCA=="
 }
