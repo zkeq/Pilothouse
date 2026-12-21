@@ -1,8 +1,8 @@
 {
-  "version": "0.1.23",
-  "date": "2026-12-21T06:28:19Z",
-  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.23-darwin-universal.tar.gz",
-  "notes": "看板列表和分享页新增骨架屏，加载时预留指标卡片和服务可用性区域，适配手机、桌面及深浅色主题。\n支持鼠标悬停、触屏点按和键盘方向键查看每日采样详情。",
-  "size": 11870396,
-  "signature": "Ny3rn5qij+17p3S5GQAeptf3RfGx7WuakhTlj0nJ3ZbrKRT454lXN6eQ/hFc3bMmPOog8JVTVl/YAQZ5nHa3Dg=="
+  "version": "0.1.24",
+  "date": "2026-12-21T07:05:02Z",
+  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.24-darwin-universal.tar.gz",
+  "notes": "查看某一天的采样详情时，仍能看到同一行其他日期的短暂波动。\n手机和平板点按历史条即可查看整行波动，键盘聚焦历史条也有相同效果。",
+  "size": 11868973,
+  "signature": "CeAE2aHWDn8yLVUGC4kpWeT+NigLVLgdo1Rw9crGySenUNWsg9eLkwcPlvjDrsqcelKfH90kNqogx+svqEGCCQ=="
 }

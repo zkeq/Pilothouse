@@ -1,8 +1,8 @@
 {
-  "version": "0.1.23",
-  "date": "2026-12-21T06:28:19Z",
-  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.23-windows-amd64.tar.gz",
-  "notes": "看板列表和分享页新增骨架屏，加载时预留指标卡片和服务可用性区域，适配手机、桌面及深浅色主题。\n支持鼠标悬停、触屏点按和键盘方向键查看每日采样详情。",
-  "size": 6133429,
-  "signature": "gys2nnoInKL1riIGdopbRzI6JXedbO5KjjI2vAWmestp0yKYC66GrHRJmuMS3U/wxEUJHofvVs25yhdTWMcFCA=="
+  "version": "0.1.24",
+  "date": "2026-12-21T07:05:02Z",
+  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.24-windows-amd64.tar.gz",
+  "notes": "查看某一天的采样详情时，仍能看到同一行其他日期的短暂波动。\n手机和平板点按历史条即可查看整行波动，键盘聚焦历史条也有相同效果。",
+  "size": 6133362,
+  "signature": "K4KSCeKTmTQqFW+6j9E0xmp8XGHOWpk5jvmzfttGcskzNymqzzlvEYDLJSn+h28Jhx62cCRqzUXXMwjpmBYaAA=="
 }
