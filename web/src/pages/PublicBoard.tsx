@@ -31,7 +31,9 @@ async function read(token:string,signal:AbortSignal):Promise<View>{
 }
 
 function ServiceRow({service:s,today}:{service:Service;today:number}){
+  const [hovered,setHovered]=useState(false);
   const [inspect,setInspect]=useState<number|null>(null);
+  const showTransient=hovered||inspect!==null;
   const history=new Map((s.days||[]).map(d=>[d.day,d]));
   const first=today-89;
   const selected=inspect??today;
@@ -48,9 +50,11 @@ function ServiceRow({service:s,today}:{service:Service;today:number}){
     const day=first+i;
     const sample=history.get(day);
     if(sample){ok+=sample.ok;total+=sample.ok+sample.warn+sample.down}
-    return <i key={day} data-state={serviceDayState(sample,inspect===day)} data-selected={inspect===day||undefined}/>;
+    return <i key={day} data-state={serviceDayState(sample,showTransient)} data-selected={inspect===day||undefined}/>;
   });
-  return <div className="service-line">
+  return <div className="service-line"
+    onPointerEnter={e=>{if(e.pointerType!=="touch")setHovered(true)}}
+    onPointerLeave={()=>setHovered(false)} onPointerCancel={()=>setHovered(false)}>
     <div className="row"><Lamp status={s.status}/><strong className="grow">{s.name}</strong><small>{statusLabel[s.status]||"未知"}</small>{s.lastRun&&<small className="muted">{relTime(s.lastRun)}</small>}</div>
     <div className="service-strip" role="slider" tabIndex={0} aria-label={s.name+" 近 90 天采样记录"}
       aria-valuemin={1} aria-valuemax={90} aria-valuenow={selected-first+1} aria-valuetext={label}
@@ -136,7 +140,7 @@ export default function PublicBoard({token}:{token:string}){
       <h2><Activity size={18}/>{title("services")}<small className="muted">近 90 天 · 北京时间</small></h2>
       <div className="service-grid">{d.services.map((s,i)=><ServiceRow service={s} today={today} key={i}/>)}</div>
       <div className="service-key">{["正常","有警告","有异常","未采样"].map((x,i)=><span key={x}><i data-state={["ok","warn","down","unknown"][i]}/>{x}</span>)}
-        <span>每日 1–3 次波动仅在悬停或点按时显示</span>
+        <span>悬停服务行或点按历史条，查看每日 1–3 次的短暂波动</span>
       </div>
     </div>,
     servers:d.servers.length>0&&<>{options.servers?.title&&<h2>{title("servers")}</h2>}
