@@ -18,6 +18,7 @@ import Servers from "./pages/Servers";
 import Alerts from "./pages/Alerts";
 import AgentPage from "./pages/AgentPage";
 import { FieldsSkeleton } from "./components/Skeletons";
+import { BoardListSkeleton, PublicBoardSkeleton } from "./components/BoardSkeletons";
 
 const Boards = lazy(()=> import("./pages/Boards"));
 const PublicBoard = lazy(()=> import("./pages/PublicBoard"));
@@ -33,7 +34,7 @@ export default function App() {
     window.addEventListener("ph-connection", h);
     return () => window.removeEventListener("ph-connection", h);
   }, []);
-  if (loc.pathname === "/status" || loc.pathname === "/status/") return <Suspense fallback={<FieldsSkeleton/>}><PublicBoard key={loc.hash} token={loc.hash.slice(1)}/></Suspense>;
+  if (loc.pathname === "/status" || loc.pathname === "/status/") return <Suspense fallback={<PublicBoardSkeleton/>}><PublicBoard key={loc.hash} token={loc.hash.slice(1)}/></Suspense>;
   const conn = activeConnection();
   const authed = !!conn;
   return (
@@ -49,7 +50,7 @@ export default function App() {
             <Route path="projects" element={<Projects />} />
             <Route path="projects/:id" element={<ProjectPage />} />
             <Route path="projects/:id/:tab" element={<ProjectPage />} />
-            <Route path="boards" element={<Suspense fallback={<FieldsSkeleton/>}><Boards/></Suspense>} />
+            <Route path="boards" element={<Suspense fallback={<BoardListSkeleton/>}><Boards/></Suspense>} />
             <Route path="servers" element={<Servers />} />
             <Route path="servers/:id" element={<ServerPage />} />
             <Route path="alerts" element={<Alerts />} />

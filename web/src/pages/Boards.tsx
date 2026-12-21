@@ -7,6 +7,7 @@ import { useOverview,useProject } from "../lib/queries";
 import { copyText } from "../components/AgentSteps";
 import { toast } from "../components/ui";
 import { FieldsSkeleton } from "../components/Skeletons";
+import { BoardListSkeleton } from "../components/BoardSkeletons";
 import "./boards.css";
 
 type Tile={projectId?:string;title:string;type:string;unit:string;metric:string};
@@ -123,7 +124,7 @@ export default function Boards(){
         <label className="row"><input type="checkbox" checked={edit.enabled} onChange={()=>update({enabled:!edit.enabled})}/>启用免登录分享</label>
       </section>
       <footer><button type="button" className="btn ghost" onClick={()=>setEdit(null)}>取消</button><button className="btn primary" disabled={saving}>{edit.enabled?"保存并分享":"保存草稿"}</button></footer>
-    </form>:list.isLoading?<FieldsSkeleton/>:list.isError?<p className="notice error">{list.error.message}</p>:<>
+    </form>:list.isLoading?<BoardListSkeleton/>:list.isError?<p className="notice error">{list.error.message}</p>:<>
     {list.data?.map(b=>{
       const url=(demo?location.origin:(b.origin||conn.url||location.origin).replace(/\/$/,""))+b.path;
       const open=()=>{setSource("");setEdit({...b,tiles:b.tiles||[],widgetIds:b.widgetIds||[],serverIds:b.serverIds||[],collectorIds:b.collectorIds||[]});};

@@ -1,4 +1,4 @@
-import {lazy, Suspense, useState, type CSSProperties, type ReactNode} from "react";
+import {lazy, Suspense, useState, type CSSProperties, type PointerEvent, type ReactNode} from "react";
 import {useQuery} from "@tanstack/react-query";
 import {Activity, Network, Server, ScrollText, RotateCw} from "lucide-react";
 import {TimeChart, Sparkline, type ChartSeries} from "../components/charts";
@@ -8,13 +8,14 @@ import type {BoardDesign, CardStyle, Section} from "./Boards";
 import {Lamp,Logo,Toaster} from "../components/ui";
 import {ThemeSwitch} from "../components/ThemeSwitch";
 import {FieldsSkeleton} from "../components/Skeletons";
+import {BoardContentSkeleton, PublicBoardSkeleton} from "../components/BoardSkeletons";
+import {serviceDayState, type ServiceDay} from "../lib/serviceDay";
 import {statusLabel, relTime} from "../lib/format";
 import type {TopologyConfig} from "../lib/architecture";
 import type {Collector, Point, Resource, ServerInfo, Task} from "../lib/types";
 import "./boards.css";
 
-type Day={day:number;ok:number;warn:number;down:number};
-type Service=Collector & {days?:Day[];duration?:number};
+type Service=Collector & {days?:ServiceDay[];duration?:number};
 const CustomWidget=lazy(()=>import("../components/CustomWidget"));
 type Card={id:string;style?:CardStyle;title:string;unit:string;type:string;value?:number;spark?:Point[];series?:ChartSeries[]};
 type View={design?:BoardDesign;title:string;at:string;services:Service[];servers:ServerInfo[];graph?:{resources:Resource[];config?:TopologyConfig};cards:Card[];tasks:boolean;logs:Task[]};
@@ -30,21 +31,46 @@ async function read(token:string,signal:AbortSignal):Promise<View>{
 }
 
 function ServiceRow({service:s,today}:{service:Service;today:number}){
-  const [inspect,set]=useState("");
+  const [inspect,setInspect]=useState<number|null>(null);
   const history=new Map((s.days||[]).map(d=>[d.day,d]));
+  const first=today-89;
+  const selected=inspect??today;
+  const current=history.get(selected);
+  const date=new Date(selected*86400000).toISOString().slice(0,10);
+  const label=date+(current?" · 正常 "+current.ok+" / 警告 "+current.warn+" / 异常 "+current.down:" · 暂无采样");
+  const select=(day:number)=>setInspect(Math.max(first,Math.min(today,day)));
+  const point=(e:PointerEvent<HTMLDivElement>)=>{
+    const {left,width}=e.currentTarget.getBoundingClientRect();
+    select(first+Math.floor((e.clientX-left)*90/width));
+  };
   let ok=0,total=0;
   const bars=Array.from({length:90},(_,i)=>{
-    const day=today-89+i;
+    const day=first+i;
     const sample=history.get(day);
-    const date=new Date(day*86400000).toISOString().slice(0,10);
     if(sample){ok+=sample.ok;total+=sample.ok+sample.warn+sample.down}
-    const label=date+(sample?" · 正常 "+sample.ok+" / 警告 "+sample.warn+" / 异常 "+sample.down:" · 暂无采样");
-    return <i key={day} data-state={!sample?"unknown":sample.down?"down":sample.warn?"warn":"ok"} title={label} onPointerEnter={()=>set(label)} onClick={()=>set(label)}/>;
+    return <i key={day} data-state={serviceDayState(sample,inspect===day)} data-selected={inspect===day||undefined}/>;
   });
   return <div className="service-line">
     <div className="row"><Lamp status={s.status}/><strong className="grow">{s.name}</strong><small>{statusLabel[s.status]||"未知"}</small>{s.lastRun&&<small className="muted">{relTime(s.lastRun)}</small>}</div>
-    <div className="service-strip" onPointerLeave={()=>set("")}>{bars}</div>
-    <div className="service-note">{inspect||<><span>89 天前</span><span>{total?"正常采样率 "+(ok*100/total).toFixed(2)+"% · "+format(total)+" 次":"等待采样"}</span><span>今天</span></>}</div>
+    <div className="service-strip" role="slider" tabIndex={0} aria-label={s.name+" 近 90 天采样记录"}
+      aria-valuemin={1} aria-valuemax={90} aria-valuenow={selected-first+1} aria-valuetext={label}
+      onPointerDown={e=>{e.currentTarget.focus({preventScroll:true});point(e)}} onPointerMove={point}
+      onPointerLeave={e=>{if(e.pointerType!=="touch")setInspect(null)}} onPointerCancel={()=>setInspect(null)}
+      onBlur={()=>setInspect(null)} onFocus={()=>setInspect(prev=>prev??today)}
+      onKeyDown={e=>{
+        switch(e.key){
+          case "ArrowLeft": case "ArrowDown": select(selected-1);break;
+          case "ArrowRight": case "ArrowUp": select(selected+1);break;
+          case "Home": select(first);break;
+          case "End": select(today);break;
+          case "Escape": setInspect(null);break;
+          default:return;
+        }
+        e.preventDefault();
+      }}>{bars}</div>
+    <div className="service-note">{inspect!==null
+      ? <span data-state={serviceDayState(current,true)}>{label}</span>
+      : <><span>89 天前</span><span>{total?"正常采样率 "+(ok*100/total).toFixed(2)+"% · "+format(total)+" 次":"等待采样"}</span><span>今天</span></>}</div>
   </div>
 }
 
@@ -88,7 +114,7 @@ export default function PublicBoard({token}:{token:string}){
   const result=useQuery({queryKey:["status",token],queryFn:({signal})=>read(token,signal),refetchInterval:30000,retry:false,gcTime:0});
   const d=result.data;
   if(result.isError)return <main className="public-board"><p>{result.error.message}</p><button className="btn" onClick={()=>result.refetch()}>重新加载</button></main>;
-  if(!d)return <FieldsSkeleton/>;
+  if(!d)return <PublicBoardSkeleton/>;
   const today=Math.floor((Date.parse(d.at)+28800000)/86400000);
   const cards=d.cards.filter(c=>c.type!=="chart");
   const charts=d.cards.filter(c=>c.type==="chart");
@@ -109,7 +135,9 @@ export default function PublicBoard({token}:{token:string}){
     services:d.services.length>0&&<div className="panel board-box">
       <h2><Activity size={18}/>{title("services")}<small className="muted">近 90 天 · 北京时间</small></h2>
       <div className="service-grid">{d.services.map((s,i)=><ServiceRow service={s} today={today} key={i}/>)}</div>
-      <div className="service-key">{["正常","有警告","有异常","未采样"].map((x,i)=><span key={x}><i data-state={["ok","warn","down","unknown"][i]}/>{x}</span>)}</div>
+      <div className="service-key">{["正常","有警告","有异常","未采样"].map((x,i)=><span key={x}><i data-state={["ok","warn","down","unknown"][i]}/>{x}</span>)}
+        <span>每日 1–3 次波动仅在悬停或点按时显示</span>
+      </div>
     </div>,
     servers:d.servers.length>0&&<>{options.servers?.title&&<h2>{title("servers")}</h2>}
       <div className="board-servers">{d.servers.map(s=><Host key={s.id} server={s}/>)}</div></>,
@@ -133,7 +161,7 @@ export default function PublicBoard({token}:{token:string}){
     </div></header>
     <div className="board-wrap">
       <div className="board-head"><h1>{d.title}</h1><span className="muted">{token.startsWith("demo_")?"演示数据 · ":""}{clock(d.at)} 更新 · 每 30 秒刷新</span></div>
-      {useCustom&&<Suspense fallback={<FieldsSkeleton/>}>
+      {useCustom&&<Suspense fallback={<BoardContentSkeleton/>}>
         <CustomWidget page code={custom} title={d.title}
           data={{title:d.title,at:d.at,cards:d.cards.map(({style,...card})=>card),services:d.services,servers:d.servers,graph:d.graph,logs:d.logs,tasks:d.logs}}
           onResult={message=>{if(message)setFailed(custom)}}/>
