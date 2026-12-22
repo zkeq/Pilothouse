@@ -368,7 +368,7 @@ function demoChart(c:any,period:BoardRange="24h"){
 function overviewBoard(period: BoardRange = "24h") {
   const hours = rangeHours(period);
   const to = now();
-  const step = demoCurve==="interval" ? demoBucketMinutes*60 : hours <= 1 ? 300 : hours <= 6 ? 900 : hours <= 24 ? 3600 : 86400;
+  const step = hours <= 1 ? 300 : hours <= 6 ? 900 : hours <= 24 ? 3600 : 86400;
   const from = step === 86400 ? Math.floor((to+28800)/86400)*86400-28800-(hours-24)*3600 : to-hours*3600;
   const start = step === 86400 ? from : from - from%step;
   const sources = [
@@ -387,7 +387,7 @@ function overviewBoard(period: BoardRange = "24h") {
   const curves = (requests:boolean) => sources.map(({project,metric,label}) => {
     if(requests) metric = metric.replace("traffic_mb_5m","requests_5m");
     const raw = M[project][metric].filter(p=>p.t<=to && (demoCurve!=="interval" || p.t>=from)).map(p=>({t:p.t,v:Math.round(p.v)}));
-    const points = demoUsageCurve(raw,true).points.filter(p=>p.t >= start);
+    const points = demoUsageCurve(raw,true,requests && step===86400 ? 86400 : demoBucketMinutes*60).points.filter(p=>p.t >= start);
     return {project,metric,label,counter:"daily",points:demoCurve==="cumulative" ? down(points,1200) : points};
   });
   return [
@@ -585,10 +585,9 @@ let demoGlobalMemory = "";
 let demoBucketMinutes = 5;
 
 // Demo metrics are already increments, so group directly without differencing.
-function demoUsageCurve(raw: {t:number;v:number}[], daily = false) {
+function demoUsageCurve(raw: {t:number;v:number}[], daily = false, step = demoBucketMinutes * 60) {
   const points: {t:number;v:number}[] = [];
   let total = 0;
-  const step = demoBucketMinutes * 60;
   let day = -1;
   for (const { t,v } of raw) {
     if (daily && day !== Math.floor((t+28800)/86400)) {
@@ -600,7 +599,7 @@ function demoUsageCurve(raw: {t:number;v:number}[], daily = false) {
       points.push({ t, v:total });
       continue;
     }
-    const start = t - t % step;
+    const start = step===86400 ? day*86400-28800 : t - t % step;
     const prev = points[points.length-1];
     if (prev?.t === start) prev.v += v;
     else points.push({ t:start, v });

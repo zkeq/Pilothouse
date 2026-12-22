@@ -176,7 +176,7 @@ func (a *App) widgetData(w *Widget, period string, now time.Time) map[string]any
 		if list, ok := cfg["series"].([]any); ok {
 			var bars *usageBreakdown
 			if w.ProjectID == "" && len(list) > 0 {
-				bars = display.breakdown(since.Unix(), now.Unix())
+				bars = newUsageBreakdown(since.Unix(), now.Unix())
 			}
 			for _, s := range list {
 				sm, _ := s.(map[string]any)
@@ -201,7 +201,7 @@ func (a *App) widgetData(w *Widget, period string, now time.Time) map[string]any
 			pid, metric := metricRef(w.ProjectID, cfg, m)
 			var bars *usageBreakdown
 			if w.ProjectID == "" {
-				bars = display.breakdown(since.Unix(), now.Unix())
+				bars = newUsageBreakdown(since.Unix(), now.Unix())
 			}
 			series = append(series, a.plotSeries(pid, metric, since, cfg, nil, data, display, bars))
 			if bars != nil && len(bars.Sources) > 0 {

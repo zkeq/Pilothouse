@@ -25,27 +25,6 @@ export interface UsageGroup {
   total: Amount;
 }
 
-// Older control nodes return hourly/daily bars alongside already bucketed
-// interval series. Use those increments verbatim, never split a coarse total.
-export function intervalBars(data: Breakdown, lines: (UsageSeries & {project:string; metric:string})[],
-  from: number, to: number, minutes?: number): Breakdown {
-  if (!minutes || data.step === minutes * 60) return data;
-  const step = minutes * 60;
-  const start = from - from % step;
-  const byKey = new Map(lines.map(s => [s.project + ":" + s.metric,s]));
-  const sources = data.sources.map(source => {
-    const values = Array<Amount>(Math.floor((to-start)/step)+1).fill(null);
-    const line = byKey.get(source.project + ":" + source.metric);
-    for (const p of line?.points ?? []) {
-      if (p.t < start || p.t > to) continue;
-      const i = Math.floor((p.t-start)/step);
-      values[i] = (values[i] ?? 0) + p.v;
-    }
-    return {...source, values};
-  });
-  return {...data, from, to, step, sources};
-}
-
 export function sum(values: Amount[]): Amount {
   return values.reduce<Amount>((n, v) => v === null ? n : (n ?? 0) + v, null);
 }

@@ -132,8 +132,23 @@ func (a *App) addRequestLines(w *Widget, bars *usageBreakdown, since time.Time, 
 		}
 		seen[key] = true
 		counter := orDefault(usageCounter(metric, ""), "daily")
-		// Never reuse the traffic conversion factor for counts.
-		line := a.plotSeries(src.Project, metric, since, nil, map[string]any{"counter": counter}, data, display, nil)
+		// Daily views use the same Beijing calendar days as the bars. Read
+		// the daily counter directly so a missing midnight sample loses no requests.
+		var line map[string]any
+		if bars.Step == 86400 && display.mode == "interval" {
+			raw, prev := a.Store.Metrics.history(src.Project, metric, since)
+			days := usageBreakdown{From: bars.From, To: bars.To, Step: bars.Step}
+			days.add(src.Project, metric, metric, counter, 1, prev, raw)
+			points := []Point{}
+			for i, v := range days.Sources[0].Values {
+				if v != nil {
+					points = append(points, Point{T: days.From + int64(i)*days.Step, V: *v})
+				}
+			}
+			line = map[string]any{"project": src.Project, "metric": metric, "label": metric, "points": points}
+		} else {
+			line = a.plotSeries(src.Project, metric, since, nil, map[string]any{"counter": counter}, data, display, nil)
+		}
 		line["counter"] = counter
 		lines = append(lines, line)
 	}

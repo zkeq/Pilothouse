@@ -1,20 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bucketLabels, groupUsage, intervalBars, projectTrends, sum, totalTrend, usageAmount, usageShare } from "./src/lib/usageBreakdown.ts";
+import { bucketLabels, groupUsage, projectTrends, sum, totalTrend, usageAmount, usageShare } from "./src/lib/usageBreakdown.ts";
 
 const midnight = Date.parse("2026-12-17T00:00:00+08:00") / 1000;
 const data = {from:midnight-3600,to:midnight+3600,step:3600};
-
-test("older nodes use traffic increments for the configured interval, including measured zeros", () => {
-  const source={project:"a",metric:"traffic",label:"A",values:[22,0,1]};
-  const bars={...data,sources:[source]};
-  const lines=[{...source,points:[{t:data.from,v:7},{t:midnight,v:0},{t:midnight+1800,v:15}]}];
-  const result=intervalBars(bars,lines,data.from+23,data.to,30);
-  assert.equal(result.step,1800);
-  assert.deepEqual(result.sources[0].values,[7,null,0,15,null]);
-  assert.equal(intervalBars(bars,lines,data.from,data.to,60),bars);
-  assert.equal(intervalBars(bars,lines,data.from,data.to),bars);
-});
 
 test("request overlays keep the traffic legend and never substitute bytes for missing requests", () => {
   const traffic = [

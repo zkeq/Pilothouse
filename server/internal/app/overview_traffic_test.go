@@ -49,11 +49,13 @@ func TestDefaultTrafficBoard(t *testing.T) {
 	}
 }
 
-func TestTrafficAndRequestsShareInterval(t *testing.T) {
+func TestTrafficBarsIgnoreRequestInterval(t *testing.T) {
 	a, _ := testAgent(t)
 	now := time.Now()
 	a.Store.Metrics.Add("p", "cdn.traffic_gb", now.Add(-time.Minute), 1)
-	a.Store.Metrics.Add("p", "cdn.requests", now.Add(-time.Minute), 22)
+	yesterday := (beijingDay(now.Unix())-1)*86400 - 8*3600
+	a.Store.Metrics.Add("p", "cdn.requests", time.Unix(yesterday+3600, 0), 12)
+	a.Store.Metrics.Add("p", "cdn.requests", time.Unix(yesterday+7200, 0), 22)
 	for _, minutes := range []int{5, 15, 30, 60} {
 		if err := a.Store.Write(func(s *State) error {
 			s.Settings.UsageCurve = "interval"
@@ -62,14 +64,21 @@ func TestTrafficAndRequestsShareInterval(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		for _, period := range []string{"1h", "6h", "24h", "7d", "30d"} {
+		for period, step := range map[string]int64{"1h": 300, "6h": 900, "24h": 3600, "7d": 86400, "30d": 86400} {
 			d := a.boardForRange("", period)[0].Data
 			b := d["breakdown"].(*usageBreakdown)
-			if b.Step != int64(minutes*60) || b.To-b.From != int64(metricRanges[period]/time.Second) || d["usageBucketMinutes"] != minutes {
+			if b.Step != step || d["usageBucketMinutes"] != minutes {
 				t.Fatal(minutes, period)
 			}
-			if rows := d["requestSeries"].([]map[string]any); len(rows) != 1 || rows[0]["metric"] != "cdn.requests" {
+			rows := d["requestSeries"].([]map[string]any)
+			if len(rows) != 1 || rows[0]["metric"] != "cdn.requests" {
 				t.Fatal(rows)
+			}
+			if step == 86400 {
+				pts := rows[0]["points"].([]Point)
+				if len(b.Sources[0].Values) != int(metricRanges[period]/(24*time.Hour)) || len(pts) != 1 || pts[0] != (Point{T: yesterday, V: 22}) {
+					t.Fatal(period, pts)
+				}
 			}
 		}
 	}
