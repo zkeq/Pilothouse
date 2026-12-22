@@ -536,7 +536,7 @@ function GeneralSection() {
         <Field label="对外地址" hint={`用于生成任务上报地址。检测到：${s.detectedUrl}`}>
           <input className="input mono" value={v.publicUrl} onChange={(e) => setV({ ...v, publicUrl: e.target.value })} placeholder={s.detectedUrl} />
         </Field>
-        <Field label="流量与请求数曲线" hint="默认显示累计值。切换曲线不影响采集频率，CDN 详情仍按 5 分钟显示。">
+        <Field label="流量与请求数曲线" hint="分时模式下，首页流量柱和请求数折线使用同一合并周期。采集频率不变，CDN 详情仍按 5 分钟显示。">
           <div className="arch-switch curve-setting" role="group" aria-label="流量与请求数曲线">
             {(["cumulative","interval"] as const).map(mode =>
               <button key={mode} aria-pressed={v.usageCurve===mode} onClick={()=>setV({...v,usageCurve:mode})}>
@@ -575,6 +575,10 @@ function GeneralSection() {
               await qc.cancelQueries({queryKey:["settings"]});
               qc.setQueryData(["settings"], saved);
               setV(current => current === v ? null : current);
+              // Don't flash bars from the old bucket size when returning home.
+              if (s.usageCurve !== saved.usageCurve || s.usageBucketMinutes !== saved.usageBucketMinutes) {
+                qc.removeQueries({queryKey:["overview"],type:"inactive"});
+              }
               inv("overview","project");
               toast("已保存");
             } catch(e) { toast((e as Error).message,"error") }

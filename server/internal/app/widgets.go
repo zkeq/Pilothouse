@@ -176,7 +176,7 @@ func (a *App) widgetData(w *Widget, period string, now time.Time) map[string]any
 		if list, ok := cfg["series"].([]any); ok {
 			var bars *usageBreakdown
 			if w.ProjectID == "" && len(list) > 0 {
-				bars = newUsageBreakdown(since.Unix(), now.Unix())
+				bars = display.breakdown(since.Unix(), now.Unix())
 			}
 			for _, s := range list {
 				sm, _ := s.(map[string]any)
@@ -195,12 +195,13 @@ func (a *App) widgetData(w *Widget, period string, now time.Time) map[string]any
 			}
 			if bars != nil && len(bars.Sources) == len(list) {
 				data["breakdown"] = bars
+				a.addRequestLines(w, bars, since, display, data)
 			}
 		} else if m := cfgStr(cfg, "metric"); m != "" {
 			pid, metric := metricRef(w.ProjectID, cfg, m)
 			var bars *usageBreakdown
 			if w.ProjectID == "" {
-				bars = newUsageBreakdown(since.Unix(), now.Unix())
+				bars = display.breakdown(since.Unix(), now.Unix())
 			}
 			series = append(series, a.plotSeries(pid, metric, since, cfg, nil, data, display, bars))
 			if bars != nil && len(bars.Sources) > 0 {
@@ -434,6 +435,20 @@ func (a *App) boardForRange(projectID, period string) []ResolvedWidget {
 		}
 	})
 	sort.SliceStable(ws, func(i, j int) bool { return ws[i].Order < ws[j].Order })
+	if projectID == "" {
+		hasChart := false
+		for _, w := range ws {
+			if w.Type == "chart" {
+				hasChart = true
+				break
+			}
+		}
+		if !hasChart {
+			if chart := a.defaultTrafficChart(); chart != nil {
+				ws = append(ws, chart)
+			}
+		}
+	}
 	out := make([]ResolvedWidget, len(ws))
 	now := time.Now()
 	for i, w := range ws {

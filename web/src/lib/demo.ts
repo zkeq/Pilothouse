@@ -51,7 +51,8 @@ function down(pts: { t: number; v: number }[], max: number) {
 const M: Record<string, Record<string, { t: number; v: number }[]>> = {
   prj_lingxi: {
     "cdn.visits_5m": series(1850, 0, 130, 720, 300, { floor: 20, profile: 1 }),
-    "cdn.traffic_mb_5m": series(640, 420, 160, 48, 300, { floor: 40 }),
+    "cdn.traffic_mb_5m": series(640, 420, 160, 720, 300, { floor: 40 }),
+    "cdn.requests_5m": series(3700, 0, 240, 720, 300, { floor: 40, profile: 1 }),
     "web.latency_ms": series(182, 40, 60, 24, 300, { floor: 60 }),
     "api.latency_ms": series(96, 22, 40, 24, 300, { floor: 30 }),
     "api.up": series(1, 0, 0),
@@ -62,6 +63,7 @@ const M: Record<string, Record<string, { t: number; v: number }[]>> = {
   },
   prj_chaoxi: {
     "cf.requests_5m": series(2700, 0, 200, 720, 300, { floor: 100, profile: -1 }),
+    "cf.traffic_mb_5m": series(185, 0, 40, 720, 300, { floor: 10, profile: -1 }),
     "cf.cache_hit_pct": series(91, 3, 3),
     "web.latency_ms": series(64, 12, 26, 24, 300, { floor: 20 }),
     "web.up": series(1, 0, 0),
@@ -76,7 +78,8 @@ const M: Record<string, Record<string, { t: number; v: number }[]>> = {
   },
   prj_mira: {
     "eo.visits_5m": series(970, 0, 85, 720, 300, { floor: 2, profile: 0 }),
-    "eo.traffic_mb_5m": series(84, 60, 30, 48, 300, { floor: 2 }),
+    "eo.traffic_mb_5m": series(84, 60, 30, 720, 300, { floor: 2 }),
+    "eo.requests_5m": series(1400, 0, 120, 720, 300, { floor: 2, profile: 0 }),
     "web.up": series(1, 0, 0),
   },
 };
@@ -365,13 +368,13 @@ function demoChart(c:any,period:BoardRange="24h"){
 function overviewBoard(period: BoardRange = "24h") {
   const hours = rangeHours(period);
   const to = now();
-  const step = hours <= 1 ? 300 : hours <= 6 ? 900 : hours <= 24 ? 3600 : 86400;
+  const step = demoCurve==="interval" ? demoBucketMinutes*60 : hours <= 1 ? 300 : hours <= 6 ? 900 : hours <= 24 ? 3600 : 86400;
   const from = step === 86400 ? Math.floor((to+28800)/86400)*86400-28800-(hours-24)*3600 : to-hours*3600;
   const start = step === 86400 ? from : from - from%step;
   const sources = [
-    ["prj_lingxi","cdn.visits_5m","灵犀写作"],
-    ["prj_chaoxi","cf.requests_5m","潮汐短链"],
-    ["prj_mira","eo.visits_5m","Mira 官网"],
+    ["prj_lingxi","cdn.traffic_mb_5m","灵犀写作"],
+    ["prj_chaoxi","cf.traffic_mb_5m","潮汐短链"],
+    ["prj_mira","eo.traffic_mb_5m","Mira 官网"],
   ].map(([project,metric,label]) => {
     const values = Array<number | null>(Math.floor((to-start)/step)+1).fill(null);
     for (const point of M[project][metric]) {
@@ -381,14 +384,16 @@ function overviewBoard(period: BoardRange = "24h") {
     }
     return {project,metric,label,values};
   });
+  const curves = (requests:boolean) => sources.map(({project,metric,label}) => {
+    if(requests) metric = metric.replace("traffic_mb_5m","requests_5m");
+    const raw = M[project][metric].filter(p=>p.t<=to && (demoCurve!=="interval" || p.t>=from)).map(p=>({t:p.t,v:Math.round(p.v)}));
+    const points = demoUsageCurve(raw,true).points.filter(p=>p.t >= start);
+    return {project,metric,label,counter:"daily",points:demoCurve==="cumulative" ? down(points,1200) : points};
+  });
   return [
-    w("o1", "", "项目访问趋势", "chart", "xl", false, 0, { kind: "area", usageLayout: "projectOverlay", unit: "次" }, {
+    w("o1", "", "项目流量与请求数", "chart", "xl", false, 0, { kind: "area", usageLayout: "projectOverlay", unit: "MB" }, {
       usageCurve:demoCurve, usageBucketMinutes:demoCurve==="interval"?demoBucketMinutes:undefined,
-      series: sources.map(({project,metric,label}) => {
-        const raw = M[project][metric].filter(p=>p.t<=to).map(p=>({t:p.t,v:Math.round(p.v)}));
-        const points = demoUsageCurve(raw,true).points.filter(p=>p.t >= from);
-        return {project,metric,label,counter:"daily",points:demoCurve==="cumulative" ? down(points,1200) : points};
-      }),
+      series: curves(false), requestSeries: curves(true),
       from, to,
       breakdown: {from,to,step,updatedAt:to-to%300,sources},
     }),

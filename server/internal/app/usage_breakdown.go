@@ -32,6 +32,15 @@ func newUsageBreakdown(from, to int64) *usageBreakdown {
 	return &usageBreakdown{From: from, To: to, Step: step}
 }
 
+// Interval bars and curves share the same wall-clock boundaries, including
+// the partial buckets at the edges of a rolling multi-day window.
+func (d usageDisplay) breakdown(from, to int64) *usageBreakdown {
+	if d.mode == "interval" {
+		return &usageBreakdown{From: from, To: to, Step: int64(d.minutes) * 60}
+	}
+	return newUsageBreakdown(from, to)
+}
+
 func (b *usageBreakdown) add(pid, metric, label, counter string, factor float64, prev Point, raw []Point) {
 	for _, src := range b.Sources {
 		if src.Project == pid && src.Metric == metric {

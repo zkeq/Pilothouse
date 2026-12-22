@@ -9,10 +9,11 @@ import { api } from "../lib/api";
 import { boardRange, rangeHours, type BoardRange } from "../lib/boardRange";
 import { relTime, usageCurveLabel } from "../lib/format";
 import type { Overview, Point, Widget } from "../lib/types";
-import { bucketLabels, groupUsage, projectTrends, sum, totalTrend, usageAmount, usageShare, type Breakdown, type UsageGroup } from "../lib/usageBreakdown";
+import { bucketLabels, groupUsage, intervalBars, projectTrends, sum, totalTrend, usageAmount, usageShare, type Breakdown, type UsageGroup } from "../lib/usageBreakdown";
 import "./usage-trend.css";
 
 const previewCount = 3;
+const requestTicks = new Intl.NumberFormat("zh-CN", {notation:"compact",maximumFractionDigits:2});
 const periods: BoardRange[] = ["1h", "6h", "24h", "7d", "30d"];
 const byAmount = (a: number | null, b: number | null) => (b ?? -1) - (a ?? -1);
 const projectColor = (color: string) => ({"--project-color":color} as CSSProperties);
@@ -40,7 +41,10 @@ export function UsageTrend({chart, projects}: {chart: Widget; projects: Overview
     enabled: range !== initial,
     refetchInterval: 60_000,
   });
-  const chartData = range === initial ? chart.data : query.data;
+  const raw = range === initial ? chart.data : query.data;
+  const chartData = useMemo(() => raw?.breakdown && !chart.config.view?.code && raw.usageBucketMinutes
+    ? {...raw,breakdown:intervalBars(raw.breakdown,raw.series ?? [],raw.from,raw.to,raw.usageBucketMinutes)}
+    : raw, [raw,chart.config.view?.code]);
   const data: Breakdown | undefined = chartData?.breakdown;
   const groups = useMemo(() => data ? groupUsage(data.sources,
     new Map(projects.map(({project}) => [project.id,project.name]))) : [], [data, projects]);
@@ -79,9 +83,11 @@ function ProjectUsage({chart: {config, data}, groups, range, focus, setFocus}: {
   const [preview, setPreview] = useState("");
   const unit = config.unit ?? "";
   const overlay = config.usageLayout === "projectOverlay";
+  const requests = overlay && (Array.isArray(data.requestSeries) || config.view?.requestLines === true);
   const {ranked,series} = useMemo(() => {
     const window = overlay ? data.breakdown : {from:data.from, to:data.to};
-    const trends = projectTrends(data.series ?? [], window, data.usageBucketMinutes);
+    const trends = projectTrends(data.series ?? [], window, data.usageBucketMinutes,
+      requests ? data.requestSeries ?? data.inputs ?? [] : undefined);
     const palette = [...SERIES, "var(--stack-8)", "var(--stack-9)"];
     const byId = new Map(groups.map(g => [g.id,g]));
     const series = trends.map((s,i) => {
@@ -91,7 +97,7 @@ function ProjectUsage({chart: {config, data}, groups, range, focus, setFocus}: {
     });
     const colors = new Map(series.map(s => [s.project,s.color]));
     return {series, ranked: groups.map(g => ({...g, color:colors.get(g.id) ?? g.color}))};
-  }, [data, groups, overlay]);
+  }, [data, groups, overlay, requests]);
   const single = series.find(s => s.project === focus);
   const visible = useMemo(() => single ? [single] : series, [single,series]);
   const selection: ProjectSelection = {
@@ -111,8 +117,8 @@ function ProjectUsage({chart: {config, data}, groups, range, focus, setFocus}: {
         <i style={{background:s.color}} />{s.label}
       </button>)}
     </div>
-    {overlay ? <StackedUsage key={range} data={data.breakdown} groups={ranked} selection={selection}
-      lines={visible} unit={unit} height={config.view?.height} fill={config.kind !== "line"} />
+    {overlay ? <StackedUsage key={range+":"+data.breakdown.step} data={data.breakdown} groups={ranked} selection={selection}
+      lines={visible} unit={unit} requests={requests} interval={!!data.usageBucketMinutes} height={config.view?.height} fill={config.kind !== "line"} />
     : <>
       <TimeChart key={focus} series={visible} showLegend={false} asOf
         from={data.from} to={data.to} unit={unit} showAxisUnit decimals={config.decimals}
@@ -132,22 +138,23 @@ function ticksFor(peak: number) {
 type UsageProps = {
   data: Breakdown; groups: UsageGroup[]; unit: string; height?: number;
   lines: {project:string; color:string; points:Point[]}[];
-  lineLabel?: string; fill?: boolean; selection?: ProjectSelection;
+  lineLabel?: string; fill?: boolean; selection?: ProjectSelection; requests?: boolean; interval?: boolean;
 };
 
-function StackedUsage({data,groups,unit,height,lines,lineLabel,fill = true,selection}: UsageProps) {
+function StackedUsage({data,groups,unit,height,lines,lineLabel,fill = true,selection,requests,interval}: UsageProps) {
   const gradientId = "usage-fill-" + useId().replace(/:/g, "");
   const [hover, setHover] = useState<number | null>(null);
   const [pinned, setPinned] = useState<number | null>(null);
   const [rowHover, setRowHover] = useState("");
   const highlight = selection?.highlight ?? rowHover;
-  const totals = groups[0].values.map((_, i) => sum(groups.map(g => g.values[i])));
-  const labels = totals.map((_,i) => bucketLabels(data,i));
+  const totals = useMemo(()=>groups[0].values.map((_, i) => sum(groups.map(g => g.values[i]))),[groups]);
+  const labels = useMemo(()=>totals.map((_,i) => bucketLabels(data,i)),[totals,data]);
   const tick = ticksFor(Math.max(...totals.map(t => t ?? 0)));
-  const lineTick = ticksFor(lines.reduce((max,s) => s.points.reduce((m,p) => Math.max(m,p.v),max), 0));
+  const lineStep = ticksFor(lines.reduce((max,s) => s.points.reduce((m,p) => Math.max(m,p.v),max), 0));
+  const lineTick = requests ? Math.ceil(lineStep) : lineStep;
   const start = data.step === 86400 ? data.from : data.from - data.from % data.step;
   const position = (t: number) => (t-start) / data.step;
-  const x = (t: number) => position(t) / totals.length * 100;
+  const x = (t: number) => (position(t)+(interval ? .5 : 0)) / totals.length * 100;
   const y = (v: number) => 100 - v / lineTick * 25;
   const curves = useMemo(() => lines.filter(s => s.points.length).map((s,i) => {
     const samples = new Map<number,Point>();
@@ -156,12 +163,14 @@ function StackedUsage({data,groups,unit,height,lines,lineLabel,fill = true,selec
     const path = smoothPath(s.points, x, y);
     return {...s, path, samples, last, gid:gradientId+"-"+i,
       area: s.points.length > 1 ? `${path}L${x(last.t)},100L${x(s.points[0].t)},100Z` : ""};
-  }), [lines, start, data.step, totals.length, lineTick, gradientId]);
+  }), [lines, start, data.step, totals.length, lineTick, gradientId,interval]);
   const max = tick * 4;
   const selected = pinned !== null && pinned < totals.length ? pinned : null;
   const active = hover !== null && hover < totals.length ? hover : selected;
   const sampleAt = (s: typeof curves[number]) => active === null ? s.last : s.samples.get(active);
-  const sample = curves.length === 1 ? sampleAt(curves[0]) : undefined;
+  const inspected = requests && highlight ? curves.find(s => s.project === highlight)
+    : curves.length === 1 ? curves[0] : undefined;
+  const sample = inspected && sampleAt(inspected);
   const dim = (project: string) => highlight && project && project !== highlight ? .18 : 1;
   const amount = (v: number | null) => usageAmount(v, unit);
   const value = (g: UsageGroup) => selected === null ? g.total : g.values[selected];
@@ -172,20 +181,44 @@ function StackedUsage({data,groups,unit,height,lines,lineLabel,fill = true,selec
     .sort((a,b) => byAmount(a.values[detail], b.values[detail]));
   const step = data.step === 86400 ? "每天" : data.step === 3600 ? "每小时" : "每 " + data.step/60 + " 分钟";
   const last = totals.length - 1;
+  // A month at five-minute resolution can have 8,641 buckets. Draw one
+  // path per project instead of mounting a button and N spans per bucket.
+  const dense = totals.length > 360;
+  const stacks = useMemo(() => {
+    if (!dense) return [];
+    const base = Array(totals.length).fill(0);
+    return groups.map(g => {
+      let path = "";
+      g.values.forEach((value,i) => {
+        if (!value) return;
+        const h = value/max*100;
+        path += "M"+(i+.5)+","+(100-base[i]).toFixed(3)+"v-"+h.toFixed(3);
+        base[i] += h;
+      });
+      return {id:g.id,color:g.color,path};
+    });
+  }, [dense, groups, max, totals.length]);
+  const bucketAt = (e: {clientX:number; currentTarget: Element}) => {
+    const box=e.currentTarget.getBoundingClientRect();
+    return Math.min(last,Math.max(0,Math.floor((e.clientX-box.left)/box.width*totals.length)));
+  };
 
   return <div onKeyDown={e => { if(e.key === "Escape") {setHover(null); setPinned(null);} }}>
     <div className="usage-info">
       <strong title="柱图合计，只计本窗口内可确认的增量">{amount(total)}</strong>
       {selected === null ? <span>{groups.length} 个项目 · {step}</span>
         : <button className="usage-clear" onClick={() => setPinned(null)} aria-label="取消时段筛选">{labels[selected].detail}<X size={13}/></button>}
-      {!!curves.length && (lineLabel
+      {requests ? <span className="usage-axes">左轴 · 流量　右轴 · {interval?"分时请求数":"累计请求数"}
+        {sample ? " " + usageAmount(sample.v,"次") : (!curves.length || highlight) && " 暂无数据"}
+      </span> : !!curves.length && (lineLabel
         ? <span className="usage-legend" title="右轴 · 根据原始采样汇总，累计值可能包含接入前流量">{lineLabel}{sample && " " + amount(sample.v)}</span>
         : <span className="usage-axes">左轴 · 新增用量　右轴 · 项目折线{sample && " " + amount(sample.v)}</span>)}
       {selected === null && !!data.updatedAt && <time>{relTime(data.updatedAt)}更新</time>}
     </div>
     <div className={"usage-plot"+(curves.length ? " dual" : "")} style={{height}}>
       {[0,1,2,3,4].map(i => <div className="usage-tick" key={i} style={{bottom: i*25+"%"}}><span>{amount(i*tick)}</span>
-        {!!curves.length && <span className="usage-right">{amount(i*lineTick)}</span>}
+        {!!curves.length && <span className="usage-right">{requests
+          ? requestTicks.format(i*lineTick)+" 次" : amount(i*lineTick)}</span>}
       </div>)}
       {fill && curves.length > 0 && <svg className="usage-area" aria-hidden viewBox="0 0 100 100" preserveAspectRatio="none">
         <defs>
@@ -197,7 +230,25 @@ function StackedUsage({data,groups,unit,height,lines,lineLabel,fill = true,selec
         {curves.map(s => s.area && <path key={s.project} d={s.area} opacity={dim(s.project)} fill={`url(#${s.gid})`} />)}
       </svg>}
       <div className="usage-bars" role="group" aria-label="柱形按项目堆叠，折线按右轴显示趋势，点击柱子查看时段明细" onPointerLeave={() => setHover(null)}>
-        {totals.map((v,i) => <button key={i}
+        {dense ? <svg viewBox={"0 0 "+totals.length+" 100"} width="100%" height="100%" preserveAspectRatio="none"
+          tabIndex={0} role="slider" aria-label="选择流量时段" aria-valuemin={0} aria-valuemax={last}
+          aria-valuenow={active??last} aria-valuetext={labels[active??last].detail+" "+amount(totals[active??last])}
+          onPointerMove={e=>{if(e.pointerType!=="touch")setHover(bucketAt(e));}}
+          onPointerLeave={()=>selection?.preview("")} onBlur={()=>setHover(null)}
+          onClick={e=>{const i=bucketAt(e);setPinned(selected===i?null:i);setHover(null);}}
+          onKeyDown={e=>{
+            const i=active??last;
+            if(e.key==="ArrowLeft"||e.key==="ArrowRight")setHover(Math.min(last,Math.max(0,i+(e.key==="ArrowLeft"?-1:1))));
+            else if(e.key==="Home"||e.key==="End")setHover(e.key==="Home"?0:last);
+            else if(e.key==="Enter"||e.key===" ")setPinned(selected===i?null:i);
+            else return;
+            e.preventDefault();
+          }}>
+          {stacks.map(g=><path key={g.id} stroke={g.color} opacity={dim(g.id)} d={g.path}
+            onPointerEnter={e=>{if(e.pointerType==="mouse")selection?.preview(g.id);}}
+            onPointerLeave={()=>selection?.preview("")}/>)}
+          {active!==null&&<path d={"M"+(active+.5)+",0V100"} stroke="var(--text)" vectorEffect="non-scaling-stroke" pointerEvents="none"/>}
+        </svg> : totals.map((v,i) => <button key={i}
           className={active === i ? "active" : ""}
           aria-label={labels[i].detail+"，"+(v === null ? "暂无采样" : amount(v))}
           aria-pressed={selected === i}
@@ -231,9 +282,9 @@ function StackedUsage({data,groups,unit,height,lines,lineLabel,fill = true,selec
           return p && <i key={s.project} style={{left:x(p.t)+"%", top:y(p.v)+"%", background:s.color, opacity:dim(s.project)}}/>;
         })}
       </div>}
-      {Array.from({length:7}, (_,k) => {
-        const i = Math.round(k*last/6);
-        return <span className={"usage-x"+(k%2 ? " wide" : "")} key={k} style={{left: ((i+.5)/totals.length*100)+"%"}}>{labels[i].tick}</span>;
+      {Array.from({length:Math.min(7,last+1)}, (_,k) => {
+        const i = Math.round(k*last/Math.max(1,Math.min(6,last)));
+        return <span className={"usage-x"+(last>3 && k%2 && i!==last ? " wide" : "")} key={k} style={{left: ((i+.5)/totals.length*100)+"%"}}>{labels[i].tick}</span>;
       })}
       {!curves.length && sum(totals) === null && <span className="usage-none">暂无用量记录</span>}
       {detail !== null && <div className="usage-tip" style={detail < totals.length/2

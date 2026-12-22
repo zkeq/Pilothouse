@@ -1,9 +1,39 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bucketLabels, groupUsage, projectTrends, sum, totalTrend, usageAmount, usageShare } from "./src/lib/usageBreakdown.ts";
+import { bucketLabels, groupUsage, intervalBars, projectTrends, sum, totalTrend, usageAmount, usageShare } from "./src/lib/usageBreakdown.ts";
 
 const midnight = Date.parse("2026-12-17T00:00:00+08:00") / 1000;
 const data = {from:midnight-3600,to:midnight+3600,step:3600};
+
+test("older nodes use traffic increments for the configured interval, including measured zeros", () => {
+  const source={project:"a",metric:"traffic",label:"A",values:[22,0,1]};
+  const bars={...data,sources:[source]};
+  const lines=[{...source,points:[{t:data.from,v:7},{t:midnight,v:0},{t:midnight+1800,v:15}]}];
+  const result=intervalBars(bars,lines,data.from+23,data.to,30);
+  assert.equal(result.step,1800);
+  assert.deepEqual(result.sources[0].values,[7,null,0,15,null]);
+  assert.equal(intervalBars(bars,lines,data.from,data.to,60),bars);
+  assert.equal(intervalBars(bars,lines,data.from,data.to),bars);
+});
+
+test("request overlays keep the traffic legend and never substitute bytes for missing requests", () => {
+  const traffic = [
+    {project:"a",color:"green",points:[{t:midnight,v:123}]},
+    {project:"b",points:[{t:midnight,v:99}]},
+  ];
+  const requests = [
+    {project:"other",points:[{t:midnight,v:15}]},
+    {project:"a",counter:"daily",points:[{t:midnight-1,v:100},{t:midnight,v:4}]},
+    {project:"a",counter:"daily",points:[{t:midnight+1,v:6}]},
+  ];
+  const result = projectTrends(traffic,data,undefined,requests);
+  assert.deepEqual(result.map(s=>s.project),["a","b"]);
+  assert.equal(result[0].color,"green");
+  assert.deepEqual(result[0].points.map(p=>p.v),[100,4,10]);
+  assert.deepEqual(result[1].points,[]);
+  assert.deepEqual(projectTrends(traffic,data,undefined,[]).map(s=>s.points),[[],[]]);
+  assert.deepEqual(projectTrends(traffic,data,5,requests)[0].points.map(p=>p.v),[100,10]);
+});
 
 test("one trend per project merges only its sources, respects counters and preserves order", () => {
   const lines = [
