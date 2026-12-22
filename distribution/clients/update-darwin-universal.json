@@ -1,8 +1,8 @@
 {
-  "version": "0.1.25",
-  "date": "2026-12-22T02:30:23Z",
-  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.25-darwin-universal.tar.gz",
-  "notes": "左轴显示流量，右轴显示请求次数。点选图例或排行聚焦项目，按时段查看流量明细。\n优化长时间范围的密集柱状图绘制。调整分时周期后，时间标签和悬停明细同步更新。",
-  "size": 11872728,
-  "signature": "YZOfQlhDASYYpV2d6zHbZSESt4GfFYMmsFF6HsqnMe+ovW7t2WQTtpPoPtA+D2sk5r5wMwMBY+fRoD5tQ7juBg=="
+  "version": "0.1.26",
+  "date": "2026-12-22T02:45:50Z",
+  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.26-darwin-universal.tar.gz",
+  "notes": "24 小时视图支持每小时一根流量柱，同时查看每半小时的请求数。调整折线周期不会改变流量柱。\n修正折线与柱子时间粒度不同时的点位，长周期视图显示按天统计。",
+  "size": 11872352,
+  "signature": "DmBbpt/aqnYpc2rf6aDtThNvzKsWQWJ7Okm8q00gTea1+03iq3MY1ztoh00mdr7Vxe4YoMgqsR2BnFrGULNVCw=="
 }
