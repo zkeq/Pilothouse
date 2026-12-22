@@ -1,8 +1,8 @@
 {
-  "version": "0.1.24",
-  "date": "2026-12-21T07:05:02Z",
-  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.24-darwin-universal.tar.gz",
-  "notes": "查看某一天的采样详情时，仍能看到同一行其他日期的短暂波动。\n手机和平板点按历史条即可查看整行波动，键盘聚焦历史条也有相同效果。",
-  "size": 11868973,
-  "signature": "CeAE2aHWDn8yLVUGC4kpWeT+NigLVLgdo1Rw9crGySenUNWsg9eLkwcPlvjDrsqcelKfH90kNqogx+svqEGCCQ=="
+  "version": "0.1.25",
+  "date": "2026-12-22T02:30:23Z",
+  "url": "https://server.dev-tool.cool/clients/pilothouse-0.1.25-darwin-universal.tar.gz",
+  "notes": "左轴显示流量，右轴显示请求次数。点选图例或排行聚焦项目，按时段查看流量明细。\n优化长时间范围的密集柱状图绘制。调整分时周期后，时间标签和悬停明细同步更新。",
+  "size": 11872728,
+  "signature": "YZOfQlhDASYYpV2d6zHbZSESt4GfFYMmsFF6HsqnMe+ovW7t2WQTtpPoPtA+D2sk5r5wMwMBY+fRoD5tQ7juBg=="
 }
