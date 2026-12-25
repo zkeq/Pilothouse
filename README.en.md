@@ -19,6 +19,7 @@
   <a href="https://github.com/zkeq/Pilothouse"><img alt="GitHub · zkeq/Pilothouse" src="https://img.shields.io/badge/GitHub-zkeq%2FPilothouse-b46c29?logo=github" /></a>
   <a href="https://cnb.cool/onmicrosoft/Pilothouse"><img alt="CNB · onmicrosoft/Pilothouse" src="https://img.shields.io/badge/CNB-onmicrosoft%2FPilothouse-2766bd" /></a>
   <a href="./LICENSE"><img alt="License · AGPL-3.0-only" src="https://img.shields.io/badge/License-AGPL--3.0--only-397657" /></a>
+  <a href="https://awesomemygo.dev/apps/pilothouse"><img src="https://awesomemygo.dev/badge.svg" width="143" height="20" alt="Listed on Awesome MyGo" /></a>
 </p>
 
 <p align="center">
